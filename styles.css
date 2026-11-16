@@ -19,6 +19,27 @@
   @media (min-width: 900px) { body { padding: 28px 20px; } }
   * { -webkit-tap-highlight-color: transparent; }
 
+  /* What a tap does on a phone. The rule above removes the browser's own tap
+     flash, so a press has to say so itself, and a long-ish press has to not
+     turn into a text selection over the control being pressed. */
+  @media (hover: none) and (pointer: coarse) {
+    #soft-app, .ath-side {
+      -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+    }
+    /* Words that are there to be read, and sometimes copied, rather than
+       pressed. Inputs are here because iOS needs them selectable to let you
+       put the caret anywhere but the end, and an image because holding one
+       is how you save it. */
+    :is(#soft-app, .ath-side) :is(input, textarea, [contenteditable], .asay, .quote, img) {
+      -webkit-user-select: text; user-select: text; -webkit-touch-callout: default;
+    }
+    /* The press state the tap flash used to provide. Deliberately plain: all
+       it has to say is that the screen noticed. */
+    :is(#soft-app, .ath-side) :is(button, [data-pane], [role="button"], .dtick, .linkish, .chip, .cog):active {
+      opacity: .55;
+    }
+  }
+
 /* ===== App styles (was the #soft-app <style> block) ===== */
   #soft-app {
     --bg: #2C2932;

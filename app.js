@@ -17,7 +17,7 @@
   // KEEP IN STEP WITH version.json. The running copy compares itself against
   // that file on the server, so if the two drift the check either never fires
   // or fires forever. Both change together, every release.
-  const BUILD = '2026-11-11.3';
+  const BUILD = '2026-11-16.1';
 
   // --- Supabase client & auth ---------------------------------------------
   // The publishable key is public by design; row-level security is what keeps
@@ -12569,13 +12569,27 @@
       // every other Tuesday.
       if (ev){ ev.ex = ev.ex || {}; ev.ex[d.dk] = Object.assign({}, ev.ex[d.dk], { start: s, end: en }); }
     }
-    noClick = true; save(); render();
+    swallowNextClick(); save(); render();
   });
   // If the browser takes the gesture back (a scroll after all), put the block
   // back where it was rather than leave it stranded half way.
   shell.addEventListener('pointercancel', () => { if (ddrag){ ddrag = null; render(); } });
 
-  let drag = null, noClick = false;
+  let drag = null;
+  /* Set by a gesture whose trailing click should not count, and read once by
+     the click handler. A timestamp rather than a flag, because the click it
+     is waiting for does not always arrive: see the note above pointerup. */
+  let noClickAt = 0;
+  const swallowNextClick = () => { noClickAt = Date.now(); };
+  const clickWasOurs = () => {
+    if (!noClickAt) return false;
+    const mine = Date.now() - noClickAt < 400;
+    noClickAt = 0;
+    return mine;
+  };
+  // A fresh gesture means the previous one's click is never coming. Capture,
+  // so it runs before the drag handlers below rather than after them.
+  shell.addEventListener('pointerdown', () => { noClickAt = 0; }, true);
   shell.addEventListener('pointerdown', e => {
     // weekShown(), not view === 'week'. The week lives inside the Day tab now,
     // and this check quietly stopped matching when that changed, which killed
@@ -12634,7 +12648,7 @@
         } else {
           // moved to another day
           const newDk = drag.cols[drag.newPos];
-          if (!newDk){ noClick = true; drag = null; render(); return; }
+          if (!newDk){ swallowNextClick(); drag = null; render(); return; }
           if (!ev.rrule){
             ev.date = newDk; ev.start = s; ev.end = en;
             if (ev.ex) delete ev.ex[drag.dk];
@@ -12646,7 +12660,7 @@
           }
         }
       }
-      noClick = true; save(); drag = null; render(); return;
+      swallowNextClick(); save(); drag = null; render(); return;
     }
     drag = null;
   });
@@ -12670,13 +12684,13 @@
     if (Math.abs(dx) > 70 && Math.abs(dy) < 45){
       const step = weekShown() ? (phoneGrid() ? 3 : 7) : 1;
       dayShift += (dx < 0 ? step : -step);   // swipe left = forwards
-      noClick = true;                  // swallow the click this gesture would fire
+      swallowNextClick();              // the click this gesture would fire is not hers
       render();
     }
   }, { passive: true });
 
   shell.addEventListener('click', e => {
-    if (noClick){ noClick = false; e.preventDefault(); return; }
+    if (clickWasOurs()){ e.preventDefault(); return; }
     const now = clock(), today = dayKey(now);
     const t = el => e.target.closest(el);
     let m;
