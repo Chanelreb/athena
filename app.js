@@ -17,7 +17,7 @@
   // KEEP IN STEP WITH version.json. The running copy compares itself against
   // that file on the server, so if the two drift the check either never fires
   // or fires forever. Both change together, every release.
-  const BUILD = '2026-11-16.1';
+  const BUILD = '2026-11-18.1';
 
   // --- Supabase client & auth ---------------------------------------------
   // The publishable key is public by design; row-level security is what keeps
@@ -6748,6 +6748,12 @@
      was, because a morning reshuffle is about this morning and not about every
      Monday for the rest of the year. */
   let morning = null;
+  /* The row currently proposing a slot of its own: { key, s, mins }. One at a
+     time on purpose, because two half-filled time forms on one screen is a
+     question nobody answers. */
+  let rockOwn = null;
+  /* The day whose rocks are being placed outside the morning check-in. */
+  let placing = null;
 
   const rocksAll = () => (coach().rocks || (coach().rocks = {}));
   const rocksOn = dk => rocksAll()[dk] || null;
@@ -7106,9 +7112,10 @@
   }
 
   const GAP_MIN = 45;
-  function calGaps(now, from){
+  /* Every stretch of a day that is already spoken for, blocks and meetings
+     together, merged so two things over the same hour count once. */
+  function solidSpans(now){
     const ms = meetingsOn(now).filter(m => !isBanner(m));
-    if (!ms.length) return [];
     const spans = blocksForDate(now).filter(b => !b.allDay)
       .map(b => [mins(b.s), mins(b.e)])
       .concat(ms.map(m => [m.sm, m.em]))
@@ -7119,9 +7126,33 @@
       if (last && sp[0] <= last[1]) last[1] = Math.max(last[1], sp[1]);
       else solid.push(sp.slice());
     });
+    return solid;
+  }
+
+  /* What is free, in order, however small. calGaps below asks the same
+     question with two rules on top: only on a day that has meetings, and only
+     stretches worth offering. Placing a rock wants neither rule, because a
+     day with nothing booked is exactly the day with room in it.
+
+     from is a clock reading in minutes, so a slot is never proposed in an
+     hour that has already gone. */
+  function openWindows(now, from){
     const out = [];
     let at = Math.max(DS, from == null ? DS : from);
-    solid.forEach(sp => {
+    solidSpans(now).forEach(sp => {
+      if (sp[0] - at > 0) out.push({ s: at, e: sp[0] });
+      at = Math.max(at, sp[1]);
+    });
+    if (DE - at > 0) out.push({ s: at, e: DE });
+    return out;
+  }
+
+  function calGaps(now, from){
+    const ms = meetingsOn(now).filter(m => !isBanner(m));
+    if (!ms.length) return [];
+    const out = [];
+    let at = Math.max(DS, from == null ? DS : from);
+    solidSpans(now).forEach(sp => {
       if (sp[0] - at >= GAP_MIN) out.push({ s: at, e: sp[0] });
       at = Math.max(at, sp[1]);
     });
@@ -7206,13 +7237,6 @@
       add('t:' + tk.id, tk.title, 'high priority', 'task', tk.id));
     return out;
   }
-
-  const blockOpts = (now, sel) => {
-    const list = blocksForDate(now).filter(b => !b.allDay && !b.step && !b.task);
-    return '<option value="">No particular block</option>' + list.map(b =>
-      '<option value="' + b.id + '"' + (b.id === sel ? ' selected' : '') + '>' +
-      esc(b.t) + ', ' + clockOf(b.s) + '</option>').join('');
-  };
 
   /* ---------- taking a block off today ----------
      The kids are sick, or it is the school holidays, and the day you planned
@@ -7498,16 +7522,103 @@
     const s = +bits[0], e = +bits[1];
     if (!(e > s)) return;
     markUndo('Block from a gap');
-    const homeless = morning && (morning.picks || []).find(r => !r.block);
+    // Whichever set of rocks is being asked about. Without this the offer
+    // still makes the block but hands it to nobody, which is a gap filled and
+    // a question left unanswered.
+    const pool = morning ? (morning.picks || []) : (placing ? (rocksOn(dk) || []) : []);
+    const homeless = pool.find(r => rockHomeless(r));
     const title = homeless ? homeless.text.slice(0, 60) : 'Focus';
     const ev = {
       id: 'ev_' + uid8(), title, note: '', cat: gapCat(now, homeless),
       allDay: false, start: fmtM(s), end: fmtM(e), rrule: null, date: dk, ex: {}, skip: []
     };
     S.events.push(ev);
-    if (homeless) homeless.block = ev.id;
+    if (homeless){
+      homeless.block = ev.id; homeless.anytime = false;
+      if (!morning) applyRockHome(homeless, dk);
+    }
     announce(dur(e - s) + ' blocked, ' + clockOf(fmtM(s)));
     save(); render();
+  }
+
+  /* A rock has a home once it names a block or has been told it does not need
+     one. Unset and "whenever" are not the same answer: one has been thought
+     about and the other has not, and only the second is worth asking about. */
+  const rockHomeless = r => !r.block && !r.anytime;
+
+  /* How long to give a rock a slot of its own. A task knows its own length.
+     Anything else gets 45 minutes, which is long enough to be a real go at
+     something and short enough to fit inside an ordinary day. */
+  function rockMins(r){
+    if (r && r.kind === 'task'){
+      const tk = findTask(r.ref);
+      if (tk && tk.mins) return Math.max(15, tk.mins);
+    }
+    return 45;
+  }
+
+  /* The first window today big enough to hold it, starting a few minutes from
+     now so nothing is ever proposed in an hour that has already gone. null
+     when the day genuinely has no room, which is worth saying out loud rather
+     than papering over with a slot that does not exist. */
+  function rockSlot(now, r){
+    const need = rockMins(r);
+    const nowM = now.getHours() * 60 + now.getMinutes();
+    const w = openWindows(now, nowM + 5).find(g => g.e - g.s >= need);
+    return w ? { s: w.s, e: w.s + need } : null;
+  }
+
+  /* The block Athena would suggest, if the rock is going in one at all.
+
+     A task-rock goes with its own category, earliest first, because the task
+     is the one thing here that actually knows which part of her life it
+     belongs to. Anything else goes in the longest block still ahead, on the
+     grounds that the biggest stretch is the one with room to absorb it.
+
+     Blocks that have already finished are never suggested. */
+  function rockBlockPick(now, r){
+    const nowM = now.getHours() * 60 + now.getMinutes();
+    const list = blocksForDate(now).filter(b =>
+      !b.allDay && !b.step && !b.task && mins(b.e) > nowM);
+    if (!list.length) return '';
+    if (r && r.kind === 'task'){
+      const tk = findTask(r.ref);
+      if (tk && tk.cat){
+        const hit = list.filter(b => b.c === tk.cat)
+          .sort((x, y) => mins(x.s) - mins(y.s))[0];
+        if (hit) return hit.id;
+      }
+    }
+    return list.slice().sort((x, y) =>
+      (mins(y.e) - mins(y.s)) - (mins(x.e) - mins(x.s)))[0].id;
+  }
+
+  /* A rock that is a task turns up inside its block on the day as well as at
+     the top, and the pin is the mechanism that already does that. Kept in one
+     place because it has to run every time a rock's home changes, not only
+     when the morning check-in finishes. Told to float, it lets go of the pin
+     rather than leaving the task stranded in a block she just rejected. */
+  function applyRockHome(r, dk){
+    if (!r || r.kind !== 'task') return;
+    const tk = findTask(r.ref);
+    if (!tk) return;
+    if (r.block){ tk.pin = { b: r.block, d: dk }; tk.hold = false; }
+    else tk.pin = null;
+  }
+
+  /* Where a rock is happening, in words, for whichever screen is asking.
+
+     A block named after the rock itself is one Athena made for that rock, and
+     "in Ring the dentist" is a daft thing to print under "Ring the dentist",
+     so those read as a time instead. Looked up in the day's blocks rather
+     than the events, because an occurrence moved for today only knows its own
+     start. */
+  function rockWhere(now, r){
+    if (!r.block) return r.anytime ? 'whenever it fits' : '';
+    const b = blocksForDate(now).filter(x => !x.allDay).find(x => x.id === r.block);
+    if (!b) return '';
+    if (b.t === String(r.text || '').slice(0, 60)) return clockOf(b.s) + ' to ' + clockOf(b.e);
+    return 'in ' + b.t + ', ' + clockOf(b.s);
   }
 
   function morningRocksHTML(now){
@@ -7522,7 +7633,6 @@
         h += '<div class="mrow"><span class="rk-n">' + (i + 1) + '</span>' +
           '<span class="mr-t' + (r.from ? ' carried' : '') + '">' + esc(r.text) +
             (r.why ? '<em>' + esc(r.why) + '</em>' : '') + '</span>' +
-          '<select class="mr-when" data-rockblock="' + i + '">' + blockOpts(now, r.block) + '</select>' +
           '<button class="del" data-rockdrop="' + i + '" aria-label="Take it off">×</button></div>';
       });
     }
@@ -7540,8 +7650,6 @@
       });
     }
 
-    h += gapOfferHTML(now);
-
     if (!full){
       h += '<div class="gform" style="margin-top:10px">' +
         '<input id="rk_own" type="text" placeholder="Or name one yourself" autocomplete="off">' +
@@ -7552,17 +7660,161 @@
     return h;
   }
 
+  /* Where a rock can go, as a list of choices.
+
+     "When?" is only offered while the question is still open, so it cannot be
+     chosen back into: once she has answered, the answer is the selection and
+     there is nothing to go back to. */
+  function whenOptsHTML(blocks, r){
+    let h = '';
+    if (rockHomeless(r)) h += '<option value="" selected>When?</option>';
+    h += '<option value="-"' + (r.anytime ? ' selected' : '') + '>Whenever it fits</option>';
+    h += blocks.map(b => '<option value="' + b.id + '"' +
+      (b.id === r.block ? ' selected' : '') + '>' +
+      esc(b.t) + ', ' + clockOf(b.s) + '</option>').join('');
+    return h;
+  }
+
+  /* One row per rock.
+
+     scope is 'm' while the morning check-in still holds the rocks and nothing
+     has been written, and 'p' once they are today's rocks on disk. The markup
+     is identical either way, which is the whole reason the index travels in
+     the attribute with its scope attached. */
+  function whenRowsHTML(now, list, scope){
+    const blocks = blocksForDate(now).filter(b => !b.allDay && !b.step && !b.task);
+    let h = '';
+    list.forEach((r, i) => {
+      const key = scope + '|' + i;
+      const state = rockWhere(now, r);
+      h += '<div class="rkw' + (rockHomeless(r) ? '' : ' set') + '">' +
+        '<div class="wr-top"><span class="rk-n">' + (i + 1) + '</span>' +
+        '<span class="wr-t">' + esc(r.text) +
+          (state ? '<em>' + esc(state) + '</em>' : '') + '</span></div>' +
+        '<div class="wr-ctl">' +
+        '<select class="mr-when" data-rwblock="' + key + '" ' +
+          'aria-label="When ' + esc(r.text) + ' happens">' +
+          whenOptsHTML(blocks, r) + '</select>' +
+        // Worked out while drawing rather than on the press, so a day with
+        // nothing free left never offers a button that cannot do anything.
+        (rockSlot(now, r)
+          ? '<button class="ghost wr-own" data-rwown="' + key + '">Its own time</button>'
+          : '<button class="ghost wr-own" disabled ' +
+            'title="Nothing free left in today">Day is full</button>') +
+        '</div>';
+      if (rockOwn && rockOwn.key === key){
+        // Her own lengths as well as the usual ones, so a 20 minute task does
+        // not silently become 15 or 30 on the way through here.
+        const opts = [15, 30, 45, 60, 90];
+        if (opts.indexOf(rockOwn.mins) < 0) opts.push(rockOwn.mins);
+        opts.sort((x, y) => x - y);
+        h += '<div class="wown">' +
+          '<input type="time" data-rwtime value="' + fmtM(rockOwn.s) + '" aria-label="Start">' +
+          '<select data-rwmins aria-label="How long">' + opts.map(mn =>
+            '<option value="' + mn + '"' + (mn === rockOwn.mins ? ' selected' : '') + '>' +
+            mn + ' min</option>').join('') + '</select>' +
+          '<button class="go" data-rwgo="' + key + '">Block it out</button>' +
+          '<button class="linkish" data-rwback>Back</button></div>';
+      } else if (rockHomeless(r)){
+        const sug = rockBlockPick(now, r);
+        const sb = sug && blocks.find(x => x.id === sug);
+        if (sb) h += '<div class="wsug"><button class="linkish" data-rwsug="' + key + '">' +
+          'Put it in ' + esc(sb.t) + ', ' + clockOf(sb.s) + '</button></div>';
+      }
+      h += '</div>';
+    });
+    return h;
+  }
+
+  function whenHTML(now, list, scope){
+    if (!list.length) return '<p class="ai-intro">No rocks to place.</p>';
+    let h = '<p class="ai-intro">These are your rocks. When are you doing them? ' +
+      'Each one either goes in a block you already have, or gets a slot of its ' +
+      'own. Whenever it fits is a real answer too.</p>';
+    h += whenRowsHTML(now, list, scope);
+    h += gapOfferHTML(now);
+    return h;
+  }
+
+  /* Which list a row belongs to, worked out fresh from the attribute rather
+     than remembered, because the screen can be rebuilt between the press and
+     the handler reading it. */
+  function whenTarget(key){
+    const bits = String(key).split('|');
+    const scope = bits[0], i = +bits[1];
+    const dk = dayKey(clock());
+    const list = scope === 'm' ? ((morning && morning.picks) || []) : (rocksOn(dk) || []);
+    return { scope: scope, i: i, dk: dk, list: list, r: list[i] };
+  }
+
+  /* The one place a rock's home changes, so the pin, the undo and the save
+     cannot drift apart across the three ways of setting it. Nothing is written
+     during the morning check-in: those rocks are not real until it finishes,
+     and morningFinish does the pinning for the lot of them. */
+  function setRockHome(w, val){
+    if (!w.r || val === '') return;
+    if (w.scope === 'p') markUndo('Where a rock goes');
+    if (val === '-'){ w.r.block = ''; w.r.anytime = true; }
+    else { w.r.block = val; w.r.anytime = false; }
+    if (w.scope === 'p'){ applyRockHome(w.r, w.dk); save(); }
+    rockOwn = null;
+    render();
+  }
+
+  /* A slot of its own: a real block on the day named after the rock, which is
+     the same thing the gap offer has always made. A label would have been less
+     code and would not have shown up in the timetable, which is the entire
+     point of asking. */
+  function rockOwnBlock(now, w){
+    if (!w.r || !rockOwn) return;
+    const s = rockOwn.s, e = s + rockOwn.mins;
+    if (!(e > s) || s < DS || e > DE){ announce('That will not fit inside your day'); return; }
+    markUndo('A slot for a rock');
+    const ev = {
+      id: 'ev_' + uid8(), title: w.r.text.slice(0, 60), note: '', cat: gapCat(now, w.r),
+      allDay: false, start: fmtM(s), end: fmtM(e), rrule: null,
+      date: dayKey(now), ex: {}, skip: []
+    };
+    S.events.push(ev);
+    w.r.block = ev.id; w.r.anytime = false;
+    if (w.scope === 'p') applyRockHome(w.r, w.dk);
+    rockOwn = null;
+    announce(dur(e - s) + ' blocked, ' + clockOf(fmtM(s)));
+    save(); render();
+  }
+
+  /* The same question asked about rocks that are already today's. A rock added
+     at eleven in the morning never went through the check-in, so without this
+     it would never be asked at all. */
+  function placingHTML(now){
+    let h = '<div class="modal-back" data-pclose></div>';
+    h += '<div class="modal sit"><div class="modal-h">When are these happening?</div>';
+    h += whenHTML(now, rocksOn(dayKey(now)) || [], 'p');
+    h += '<div class="modal-actions"><span style="flex:1"></span>' +
+      '<button class="go" data-pclose>Done</button></div>';
+    return h + '</div>';
+  }
+
   function morningHTML(now){
     let h = '<div class="modal-back" data-mclose></div>';
     h += '<div class="modal sit"><div class="modal-h">' + DAYS[now.getDay()] + ' morning</div>';
-    h += morning.step === 'day' ? morningDayHTML(now) : morningRocksHTML(now);
+    h += morning.step === 'day' ? morningDayHTML(now)
+       : morning.step === 'when' ? whenHTML(now, morning.picks, 'm')
+       : morningRocksHTML(now);
     h += '<div class="modal-actions">';
     if (morning.step === 'day'){
       h += '<button class="ghost" data-mnone>No rocks today</button><span style="flex:1"></span>' +
         '<button class="go" data-mnext>Pick my rocks</button>';
-    } else {
+    } else if (morning.step === 'when'){
       h += '<button class="ghost" data-mback>Back</button><span style="flex:1"></span>' +
-        '<button class="go" data-mdone>' + (morning.picks.length ? 'That is the day set' : 'Skip the rocks') + '</button>';
+        '<button class="go" data-mdone>That is the day set</button>';
+    } else {
+      // Picking rocks and saying when they happen are two questions, so the
+      // button only promises the next one when there is something to place.
+      h += '<button class="ghost" data-mback>Back</button><span style="flex:1"></span>' +
+        (morning.picks.length
+          ? '<button class="go" data-mwhen>Next, when?</button>'
+          : '<button class="go" data-mdone>Skip the rocks</button>');
     }
     return h + '</div></div>';
   }
@@ -7572,19 +7824,12 @@
     markUndo('Morning check-in');
     const list = (morning.picks || []).map(r => ({
       id: 'rk_' + uid8(), text: r.text, why: r.why || '', kind: r.kind, ref: r.ref || '',
-      block: r.block || '', doneAt: null,
+      block: r.block || '', anytime: !!r.anytime, doneAt: null,
       // How many mornings this has been asked for. Carried through so the
       // next one can say so, and so it keeps counting rather than resetting.
       runs: r.runs || 1
     }));
-    // A rock that is a task gets pinned to its block, so it turns up inside the
-    // block on the day as well as at the top. The pin is the mechanism that
-    // already exists for exactly this.
-    list.forEach(r => {
-      if (r.kind !== 'task' || !r.block) return;
-      const tk = findTask(r.ref);
-      if (tk){ tk.pin = { b: r.block, d: dk }; tk.hold = false; }
-    });
+    list.forEach(r => applyRockHome(r, dk));
     rocksAll()[dk] = list;
     announce(list.length ? list.length + (list.length === 1 ? ' rock set for today' : ' rocks set for today') : 'Morning checked in');
     morning = null;
@@ -7644,22 +7889,31 @@
     const dk = dayKey(now);
     const list = rocksOn(dk);
     if (!list || !list.length) return '';
-    const evOf = id => { const e = findEvent(id); return e ? e.title : ''; };
+
     const kept = list.filter(r => rockDone(r, now)).length;
     let h = '<div class="rocks"><div class="rk-main"><div class="rk-h">Today’s rocks' +
       '<button class="pomo-q" data-why="rocks" aria-label="Why three rocks" title="Why three rocks">?</button>' +
       '</div>';
     list.forEach((r, i) => {
       const done = rockDone(r, now);
-      const where = r.block ? evOf(r.block) : '';
+      const where = rockWhere(now, r);
       h += '<div class="rkrow' + (done ? ' done' : '') + (justDone === r.id ? ' just' : '') + '">' +
         '<button class="rk-tick" data-rocktick="' + dk + '|' + i + '" aria-label="Tick off ' + esc(r.text) + '">' +
           (done ? TICK : (i + 1)) + '</button>' +
         '<button class="rk-t" data-rockedit="' + i + '" aria-label="Change ' + esc(r.text) + '">' +
         '<b>' + esc(r.text) + '</b>' +
-        (where ? '<em>in ' + esc(where) + '</em>' : (r.why ? '<em>' + esc(r.why) + '</em>' : '')) +
+        (where ? '<em>' + esc(where) + '</em>' : (r.why ? '<em>' + esc(r.why) + '</em>' : '')) +
         '</button></div>';
     });
+    /* Rocks with no time on them. Only the ones still open: something already
+       ticked off plainly found a moment, and asking when it is happening is a
+       silly question to put to a job that is done. */
+    const loose = list.filter(r => rockHomeless(r) && !rockDone(r, now)).length;
+    if (loose && !rockEdit){
+      h += '<button class="rk-place" data-rockplace>' +
+        '<span>' + (loose === 1 ? 'One rock has no time yet' : loose + ' rocks have no time yet') + '</span>' +
+        '<em>Place ' + (loose === 1 ? 'it' : 'them') + '</em></button>';
+    }
     // The one moment in the day that has actually earned a sentence.
     if (kept && kept === list.length){
       h += '<div class="rk-all">' + (list.length === 1 ? 'That was the one thing.'
@@ -9440,8 +9694,19 @@
         }
         render(); return;
       }
-      const rb = e.target && e.target.dataset && e.target.dataset.rockblock;
-      if (rb && morning){ morning.picks[+rb].block = e.target.value; return; }
+      const ds = (e.target && e.target.dataset) || {};
+      if (ds.rwblock){ setRockHome(whenTarget(ds.rwblock), e.target.value); return; }
+      // Not re-rendered: the field she is typing in is the field that would be
+      // thrown away and rebuilt, and the value is read again when she commits.
+      if (ds.rwtime !== undefined && rockOwn){
+        const v = String(e.target.value || '');
+        if (/^\d{1,2}:\d{2}$/.test(v)) rockOwn.s = mins(v);
+        return;
+      }
+      if (ds.rwmins !== undefined && rockOwn){
+        rockOwn.mins = Math.max(5, +e.target.value || 45);
+        return;
+      }
       const k = e.target && e.target.dataset && e.target.dataset.nudgeval;
       if (!k) return;
       if (k.indexOf('sit_') === 0){ setSessionWhen(k.slice(4), 'time', e.target.value); render(); return; }
@@ -9811,6 +10076,7 @@
     if (habEdit) h += habitEditorHTML();
     if (noteEdit) h += noteEditorHTML();
     if (morning) h += morningHTML(now);
+    else if (placing) h += placingHTML(now);
     if (sitting) h += sessionHTML(now);
     if (askChanges) h += askChangesHTML();
     if (tomorrowOpen) h += tomorrowHTML();
@@ -12889,7 +13155,33 @@
     if (t('[data-mopen]')){ openMorning(now); return; }
     if (t('[data-mclose]')){ morning = null; clearDraft('rk_own'); render(); return; }
     if (t('[data-mnext]')){ morning.step = 'rocks'; render(); return; }
-    if (t('[data-mback]')){ morning.step = 'day'; render(); return; }
+    if (t('[data-mwhen]')){ morning.step = 'when'; rockOwn = null; render(); return; }
+    if (t('[data-mback]')){
+      morning.step = morning.step === 'when' ? 'rocks' : 'day';
+      rockOwn = null; render(); return;
+    }
+    if (t('[data-rockplace]')){ placing = dayKey(now); rockOwn = null; render(); return; }
+    if (t('[data-pclose]')){ placing = null; rockOwn = null; render(); return; }
+    if ((m = t('[data-rwown]'))){
+      const w = whenTarget(m.dataset.rwown);
+      if (!w.r) return;
+      const sl = rockSlot(now, w.r);
+      // Unreachable while the button above is drawn disabled, and kept so that
+      // a day which fills up between the draw and the press cannot invent a
+      // slot that is not there.
+      if (!sl) return;
+      rockOwn = { key: m.dataset.rwown, s: sl.s, mins: sl.e - sl.s };
+      render(); return;
+    }
+    if (t('[data-rwback]')){ rockOwn = null; render(); return; }
+    if ((m = t('[data-rwgo]'))){ rockOwnBlock(now, whenTarget(m.dataset.rwgo)); return; }
+    if ((m = t('[data-rwsug]'))){
+      const w = whenTarget(m.dataset.rwsug);
+      if (!w.r) return;
+      const id = rockBlockPick(now, w.r);
+      if (id) setRockHome(w, id);
+      return;
+    }
     if (t('[data-mcarry]')){
       const now = clock();
       const left = rocksCarried(now);
