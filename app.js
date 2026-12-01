@@ -17,7 +17,7 @@
   // KEEP IN STEP WITH version.json. The running copy compares itself against
   // that file on the server, so if the two drift the check either never fires
   // or fires forever. Both change together, every release.
-  const BUILD = '2026-12-02.1';
+  const BUILD = '2026-12-02.2';
 
   // --- Supabase client & auth ---------------------------------------------
   // The publishable key is public by design; row-level security is what keeps
@@ -8075,6 +8075,11 @@
      nothing is getting done and no use at all in getting it done.
      ========================================================================== */
   let areaCat = null;
+  /* The cadence sticks between adds, the way the full form's does. Setting up
+     a section is usually three or four recurring things in a row, and that
+     should be three or four names rather than three or four trips through the
+     same dropdown. */
+  let areaRep = 'once';
 
   /* A commitment is anything done on a cadence, and Athena stores two kinds:
      habits, and tasks that repeat. They are the same idea to a person, so they
@@ -8315,16 +8320,31 @@
         '</span></div>';
     };
 
-    let L = '';
-    if (needs.length) L += '<h3 class="ar-h">Needs you</h3>' + needs.map(taskRow).join('');
-    if (daily.length) L += '<h3 class="ar-h">Every day</h3>' + daily.map(comRow).join('');
-    if (other.length) L += '<h3 class="ar-h">Every week or month</h3>' + other.map(comRow).join('');
-    if (rest.length) L += '<h3 class="ar-h">The rest</h3>' + rest.map(taskRow).join('');
-    if (goals.length) L += '<h3 class="ar-h">Goals</h3>' + goals.map(g =>
+    /* The section is in the attribute rather than read back from areaCat when
+       the button is pressed, so what she was looking at is what it is added
+       to, whatever else has happened since. */
+    let L = '<div class="ar-add">' +
+      '<input id="ar_title" type="text" autocomplete="off" placeholder="Add to ' +
+        esc(catOf(cid).label) + '\u2026">' +
+      '<select id="ar_rep" aria-label="How often">' +
+        [['once','One-off'],['daily','Every day'],['weekly','Every week'],['monthly','Every month']]
+          .map(r => '<option value="' + r[0] + '"' + (areaRep === r[0] ? ' selected' : '') + '>' +
+            r[1] + '</option>').join('') +
+      '</select>' +
+      '<button class="go" data-aradd="' + esc(cid) + '">Add</button></div>';
+    let body = '';
+    if (needs.length) body += '<h3 class="ar-h">Needs you</h3>' + needs.map(taskRow).join('');
+    if (daily.length) body += '<h3 class="ar-h">Every day</h3>' + daily.map(comRow).join('');
+    if (other.length) body += '<h3 class="ar-h">Every week or month</h3>' + other.map(comRow).join('');
+    if (rest.length) body += '<h3 class="ar-h">The rest</h3>' + rest.map(taskRow).join('');
+    if (goals.length) body += '<h3 class="ar-h">Goals</h3>' + goals.map(g =>
       '<div class="ar-row"><button class="ar-t wide" data-gotogoal="' + esc(g.id) + '">' +
       esc(g.title) + (g.by ? '<em>by ' + esc(goalDate(g.by)) + '</em>' : '') + '</button></div>').join('');
-    if (!L) L = '<p class="ar-empty">Nothing in ' + esc(catOf(cid).label) + ' yet. ' +
-      'Anything you give this section, one-off or recurring, turns up here.</p>';
+    if (!body) body = '<p class="ar-empty">Nothing in ' + esc(catOf(cid).label) + ' yet. ' +
+      'Add something above. Give it a cadence and it becomes one of the things ' +
+      'this section is measured by.</p>';
+
+    L += body;
 
     let R = areaSlipHTML(com, now);
     R += com.map(c => areaStripHTML(c, cid, now)).join('');
@@ -13793,6 +13813,33 @@
     if ((m = t('[data-daymode]'))){ dayMode = m.dataset.daymode; openDay = null; render(); return; }
     if ((m = t('[data-growmode]'))){ growMode = m.dataset.growmode; openGoal = null; render(); return; }
     if ((m = t('[data-area]'))){ areaCat = m.dataset.area; render(); return; }
+    if ((m = t('[data-aradd]'))){
+      const ti = ((document.getElementById('ar_title') || {}).value || '').trim();
+      if (!ti) return;
+      const cid = m.dataset.aradd;
+      const rep = (document.getElementById('ar_rep') || {}).value || 'once';
+      markUndo('Added to ' + catOf(cid).label);
+      S.tasks = S.tasks || [];
+      const nt = {
+        id: 'tk_' + uid8(), title: ti.slice(0, 140), note: '', cat: cid,
+        priority: 'normal', due: null, dateType: 'by', mins: null,
+        /* No days on a weekly one, which the full form treats as once a week
+           on whichever day she gets to it. Naming days turns one job into
+           three, and that is a decision to make in the editor rather than by
+           not noticing a row of checkboxes. */
+        repeat: rep === 'once' ? null : { freq: rep, interval: 1, days: [], monthday: 0 },
+        at: null, createdAt: new Date().toISOString(), doneAt: null
+      };
+      S.tasks.push(nt);
+      lastAdded = nt.id;
+      // The section she added to becomes the one she is looking at, so adding
+      // to a quiet section does not bounce her back to the loud one.
+      areaCat = cid;
+      clearDraft('ar_title');
+      save(); render();
+      const i = document.getElementById('ar_title'); if (i) i.focus();
+      return;
+    }
 
     // ---- routines ----
     if ((m = t('[data-gotoroutine]'))){ view = 'grow'; growMode = 'routines'; render(); return; }
@@ -14415,6 +14462,9 @@
       return;
     }
     if (e.target.id === 'tk_rep'){ addRep = e.target.value; render(); }
+    // No render: nothing on the screen changes with it, and redrawing would
+    // throw away the name she has already typed beside it.
+    if (e.target.id === 'ar_rep'){ areaRep = e.target.value; }
     if (taskEdit && e.target.id === 'te_rep'){ syncTaskEditor(); clearModalDrafts(); render(); }
   });
 
@@ -14501,6 +14551,7 @@
     if (e.key === 'Enter' && e.target.id === 'ask_q'){ e.preventDefault(); askAthena(); return; }
     if (e.key === 'Enter' && e.target.id === 'cm_text'){ e.preventDefault(); const b = app.querySelector('[data-cmadd]'); if (b) b.click(); return; }
     if (e.key === 'Enter' && e.target.id === 'tk_title'){ e.preventDefault(); const b = app.querySelector('[data-addtask]'); if (b) b.click(); return; }
+    if (e.key === 'Enter' && e.target.id === 'ar_title'){ e.preventDefault(); const b = app.querySelector('[data-aradd]'); if (b) b.click(); return; }
     if (e.key === 'Enter' && e.target.id === 'nt_quick'){ e.preventDefault(); const b = app.querySelector('[data-notequick]'); if (b) b.click(); return; }
     if (e.key === 'Enter' && e.target.id === 'fd_name'){ e.preventDefault(); const b = app.querySelector('[data-foldersave]'); if (b) b.click(); return; }
     if (e.key === 'Enter' && e.target.id === 'ne_newfolder'){ e.preventDefault(); const b = app.querySelector('[data-foldermake]'); if (b) b.click(); return; }

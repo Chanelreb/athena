@@ -98,5 +98,31 @@ ok('not the whole row', /\.ar-row\.on \.ar-t \{ color: var\(--dim\); text-decora
 // A week with three busy days should not look like a chart of three days.
 ok('an empty bar is still drawn', /\.ar-bars i\.nil/.test(css), true);
 
-console.log(bad ? '\n' + bad + ' failed' : '\n33 sections tests pass');
+// ---- adding to a section from inside it ----
+/* The full add form asks eight questions and the first is which category,
+   which is the one thing this screen already knows. This is the short
+   version: a name, how often, done. */
+ok('there is an add box', /id="ar_title"/.test(A), true);
+ok('with a cadence beside it', /id="ar_rep"/.test(A), true);
+ok('and a button that carries its section', /data-aradd="' \+ esc\(cid\)/.test(A), true);
+// Read back from the attribute, not from areaCat, so what she was looking at
+// is what it lands in whatever else has happened since.
+ok('the section comes from the button', /const cid = m\.dataset\.aradd;/.test(A), true);
+ok('and is what the task is filed under', /id: 'tk_' \+ uid8\(\)[\s\S]{0,120}cat: cid,/.test(A), true);
+// A weekly task that names days is three jobs a week. That is a decision for
+// the editor, not something to acquire by not noticing a row of checkboxes.
+ok('a weekly one names no days', /repeat: rep === 'once' \? null : \{ freq: rep, interval: 1, days: \[\], monthday: 0 \}/.test(A), true);
+ok('it is undoable', /markUndo\('Added to ' \+ catOf\(cid\)\.label\)/.test(A), true);
+ok('the field clears afterwards', /clearDraft\('ar_title'\)/.test(A), true);
+ok('and keeps the cursor for the next one', /getElementById\('ar_title'\); if \(i\) i\.focus\(\)/.test(A), true);
+ok('adding moves her to that section', /areaCat = cid;/.test(A), true);
+ok('return adds it too', /e\.target\.id === 'ar_title'\)\{ e\.preventDefault\(\)/.test(A), true);
+// The cadence sticks between adds, and changing it must not redraw: the name
+// she has already typed beside it would go with the redraw.
+ok('the cadence is remembered', /let areaRep = 'once';/.test(A), true);
+ok('and changing it does not redraw', /if \(e\.target\.id === 'ar_rep'\)\{ areaRep = e\.target\.value; \}/.test(A), true);
+// Three controls do not fit across a phone.
+ok('the add row wraps on a phone', /max-width: 520px[\s\S]{0,200}\.ar-add \{ flex-wrap: wrap; \}/.test(css), true);
+
+console.log(bad ? '\n' + bad + ' failed' : '\n47 sections tests pass');
 process.exit(bad ? 1 : 0);
