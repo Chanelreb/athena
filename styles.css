@@ -3359,6 +3359,121 @@
   }
   #soft-app .mrow .del { flex: 0 0 auto; }
 
+  /* ==========================================================================
+     Sections
+
+     --ac is the section colour, set on the cards and on the wrapper, so every
+     rule below can reach for one variable rather than having the colour
+     written into the markup in fifteen places.
+     ========================================================================== */
+  #soft-app .ar-cards {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 10px; margin-bottom: 18px;
+  }
+  #soft-app .ar-card {
+    display: grid; grid-template-columns: 34px 1fr; grid-template-rows: auto auto;
+    column-gap: 10px; row-gap: 1px; align-items: center; text-align: left;
+    padding: 11px 12px; cursor: pointer; font: inherit;
+    background: var(--bg); color: var(--text);
+    border: 1px solid var(--line); border-radius: 12px;
+  }
+  /* The chosen one is lifted by its own colour rather than by a generic
+     highlight, so the section you are in is recognisable before you read it. */
+  #soft-app .ar-card.on { border-color: var(--ac); box-shadow: inset 0 0 0 1px var(--ac); }
+  #soft-app .ar-mark {
+    grid-row: 1 / 3; width: 34px; height: 34px; border-radius: 10px;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--ac); color: var(--on-live);
+    font-weight: 700; font-size: 15px;
+  }
+  #soft-app .ar-cn { font-size: 14px; font-weight: 600; }
+  #soft-app .ar-cs { font-size: 12px; color: var(--dim); }
+
+  /* One column until there is genuinely room for two. The right-hand column is
+     the one that goes underneath, because the left is the half you act on. */
+  #soft-app .ar-wrap { display: grid; grid-template-columns: 1fr; gap: 22px; }
+  @media (min-width: 860px) {
+    #soft-app .ar-wrap { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; }
+  }
+  #soft-app .ar-col { min-width: 0; }
+  #soft-app .ar-h {
+    font-size: 11.5px; text-transform: uppercase; letter-spacing: .08em;
+    color: var(--ghost); font-weight: 600; margin: 16px 0 6px;
+  }
+  #soft-app .ar-col > .ar-h:first-child { margin-top: 0; }
+
+  #soft-app .ar-row {
+    display: flex; align-items: flex-start; gap: 10px;
+    padding: 8px 0; border-bottom: 1px solid var(--line);
+  }
+  #soft-app .ar-tick {
+    flex: 0 0 auto; width: 18px; height: 18px; margin-top: 1px; position: relative;
+    border: 1.5px solid var(--line); border-radius: 50%;
+    background: none; cursor: pointer; padding: 0;
+  }
+  /* The same trick the day blocks use: the circle stays small enough to look
+     like a mark and the thing a finger has to hit is 34px across. */
+  #soft-app .ar-tick::before { content: ''; position: absolute; inset: -8px; border-radius: 50%; }
+  #soft-app .ar-row.on .ar-tick { background: var(--ac); border-color: var(--ac); }
+  #soft-app .ar-row.late .ar-tick { border-color: var(--warn); }
+  #soft-app .ar-t {
+    flex: 1; min-width: 0; text-align: left; font: inherit; font-size: 14px;
+    background: none; border: 0; padding: 0; color: var(--text); cursor: pointer;
+  }
+  #soft-app .ar-t em {
+    display: block; font-style: normal; font-size: 12px;
+    color: var(--dim); margin-top: 1px;
+  }
+  #soft-app .ar-row.late .ar-t em { color: var(--warn); }
+  #soft-app .ar-row.on .ar-t { color: var(--dim); }
+  /* The name only. Its cadence is not a thing that gets done. */
+  #soft-app .ar-row.on .ar-n { text-decoration: line-through; }
+  /* Not due today. Still shown, because knowing it is not your problem this
+     morning is worth as much as knowing it is. */
+  #soft-app .ar-row.na { opacity: .5; }
+  #soft-app .ar-row.na .ar-tick { cursor: default; }
+  #soft-app .ar-empty { font-size: 13.5px; color: var(--dim); margin: 0; }
+
+  /* ---- the seeing half ---- */
+  #soft-app .ar-strip, #soft-app .ar-chart { margin-bottom: 18px; }
+  #soft-app .ar-sl { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+  #soft-app .ar-sl b { font-size: 13.5px; font-weight: 600; }
+  #soft-app .ar-sl small { font-size: 12px; color: var(--dim); }
+  #soft-app .ar-sl em { font-style: normal; color: var(--ac); font-weight: 600; }
+  #soft-app .ar-cells { display: flex; gap: 3px; flex-wrap: wrap; }
+  #soft-app .ar-cells i {
+    width: 11px; height: 11px; border-radius: 3px;
+    border: 1px solid var(--line); background: none;
+  }
+  /* A weekly or monthly history has twelve cells rather than twenty-eight, so
+     they can afford to be squares you can actually see. */
+  #soft-app .ar-strip.wide .ar-cells i { width: 18px; height: 18px; border-radius: 4px; }
+  /* A day it was never asked for. Flat, so a gym habit on three days a week
+     does not read as four misses. */
+  #soft-app .ar-cells i.na { border-style: dotted; opacity: .5; }
+  #soft-app .ar-cells i.td { outline: 1.5px solid var(--ac); outline-offset: 1px; }
+
+  #soft-app .ar-bars {
+    display: flex; align-items: flex-end; gap: 4px; height: 54px;
+  }
+  #soft-app .ar-bars i {
+    flex: 1; min-width: 0; background: var(--ac); border-radius: 3px 3px 0 0; opacity: .75;
+  }
+  /* A day that got nothing. Present, so the week reads as seven. */
+  #soft-app .ar-bars i.nil { background: var(--line); opacity: 1; }
+  #soft-app .ar-xl {
+    display: flex; gap: 4px; margin-top: 4px;
+    font-size: 10.5px; color: var(--ghost);
+  }
+  #soft-app .ar-xl span { flex: 1; min-width: 0; text-align: center; }
+
+  /* The only thing on this side allowed an opinion, so it looks like one. */
+  #soft-app .ar-slip {
+    padding: 10px 12px; margin-bottom: 18px; border-radius: 10px;
+    background: var(--warn-soft); color: var(--text); font-size: 13px; line-height: 1.45;
+  }
+  #soft-app .ar-slip b { color: var(--warn); }
+
   /* ---- when the rocks are happening ----
      A row wraps, because the slot form and the suggestion are both full width
      underneath rather than squeezed onto the end of a line that is already

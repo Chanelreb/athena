@@ -17,7 +17,7 @@
   // KEEP IN STEP WITH version.json. The running copy compares itself against
   // that file on the server, so if the two drift the check either never fires
   // or fires forever. Both change together, every release.
-  const BUILD = '2026-11-18.1';
+  const BUILD = '2026-12-02.1';
 
   // --- Supabase client & auth ---------------------------------------------
   // The publishable key is public by design; row-level security is what keeps
@@ -8060,6 +8060,283 @@
     if (taskEdit){ taskEdit.fromPark = i; taskEdit.guessed = guessed; taskEdit.appt = appt; render(); }
   }
 
+  /* ==========================================================================
+     Sections
+
+     Everything in Athena already carries a category, and until now nothing
+     anywhere was ever filtered by one: all the habits together, all the tasks
+     together, all the goals together. So there was no way to ask what is going
+     on in one part of a life, which is how a part of a life goes quiet without
+     anyone noticing.
+
+     Two columns. The left is for doing and every row on it is tappable. The
+     right is for seeing and nothing on it is. That split is the whole design:
+     a screen that only showed the numbers would be very good at explaining why
+     nothing is getting done and no use at all in getting it done.
+     ========================================================================== */
+  let areaCat = null;
+
+  /* A commitment is anything done on a cadence, and Athena stores two kinds:
+     habits, and tasks that repeat. They are the same idea to a person, so they
+     are one list here. Splitting them on screen would only be showing her how
+     they happen to be filed.
+
+     per is the unit a run is counted in, which is not the same as the stated
+     frequency: a weekly task that names its days is three separate jobs a week,
+     ticked per day, so its run counts in days. */
+  function areaCommitments(cid){
+    const out = [];
+    habitList().filter(d => d.c === cid).forEach(d => out.push({
+      key: d.id, label: d.l, target: d.target, kind: d.goal ? 'goal' : 'habit',
+      per: d.w ? 'week' : 'day', days: null,
+      note: d.goal ? 'a step of a goal' : (d.w ? 'Weekly' : 'Every day')
+    }));
+    (S.tasks || []).filter(tk => tk.cat === cid && tk.repeat).forEach(tk => {
+      const days = repDays(tk);
+      out.push({
+        key: 't:' + tk.id, label: tk.title, target: 0, kind: 'task', days: days,
+        per: days ? 'day' : (tk.repeat.freq === 'monthly' ? 'month'
+             : tk.repeat.freq === 'weekly' ? 'week' : 'day'),
+        note: repeatLabel(tk.repeat)
+      });
+    });
+    return out;
+  }
+
+  // Which bucket a date falls in, for this commitment.
+  const commitKeyOn = (c, d) =>
+    c.per === 'week' ? weekKey(d) : c.per === 'month' ? monKey(d) : dayKey(d);
+  /* Only days it was actually asked for. A gym habit on Monday, Wednesday and
+     Friday has not missed anything on a Tuesday, and counting Tuesday against
+     it turns a kept promise into a 3 out of 7. */
+  const commitDue = (c, d) => !c.days || c.days.indexOf(d.getDay()) >= 0;
+  const commitOn = (c, d) => isDone(c.key, commitKeyOn(c, d), c.target);
+
+  /* The history of one commitment: a cell per period, the run it is on, the
+     best it has managed, and the two halves of the window compared so a thing
+     that has quietly stopped can say so.
+
+     A period still open does not break a run. Not having posted yet at nine in
+     the morning is not a failure, and a screen that says it is will be wrong
+     every morning. */
+  function commitStats(c, now){
+    const n = c.per === 'day' ? 28 : c.per === 'week' ? 12 : 6;
+    const cells = [];
+    for (let i = n - 1; i >= 0; i--){
+      const d = new Date(now);
+      if (c.per === 'day') d.setDate(now.getDate() - i);
+      else if (c.per === 'week') d.setDate(now.getDate() - i * 7);
+      else d.setMonth(now.getMonth() - i);
+      const due = c.per === 'day' ? commitDue(c, d) : true;
+      cells.push({ due: due, on: due && commitOn(c, d), now: i === 0 });
+    }
+    const live = cells.filter(x => x.due);
+    let run = 0, i = live.length - 1;
+    if (i >= 0 && !live[i].on) i--;
+    for (; i >= 0 && live[i].on; i--) run++;
+    let best = 0, cur = 0;
+    live.forEach(x => { if (x.on){ cur++; if (cur > best) best = cur; } else cur = 0; });
+    const half = Math.floor(live.length / 2);
+    const recent = live.slice(live.length - half), early = live.slice(0, half);
+    return {
+      cells: cells, of: live.length, hit: live.filter(x => x.on).length,
+      run: run, best: best,
+      rHit: recent.filter(x => x.on).length, rOf: recent.length,
+      eHit: early.filter(x => x.on).length, eOf: early.length
+    };
+  }
+
+  // Open one-off tasks in a section. Repeating ones are commitments, above.
+  function areaTasks(cid, now){
+    return (S.tasks || [])
+      .filter(tk => tk.cat === cid && !tk.repeat && !taskDone(tk, now))
+      .sort(taskSorter(now))
+      .map(tk => {
+        const lab = tk.due ? dueLabel(tk.due, now, tk.dateType) : null;
+        return { tk: tk, lab: lab, late: !!(lab && lab.late), soon: !!(lab && lab.soon) };
+      });
+  }
+
+  // Hours actually blocked out for a section, a day at a time.
+  function areaHours(cid, now){
+    const out = [];
+    for (let i = 6; i >= 0; i--){
+      const d = new Date(now); d.setDate(now.getDate() - i);
+      let m = 0;
+      blocksForDate(d).forEach(b => {
+        if (b.c === cid && !b.allDay && !b.step && !b.task) m += mins(b.e) - mins(b.s);
+      });
+      out.push({ d: d, m: m });
+    }
+    return out;
+  }
+
+  // One-off tasks closed, by week. Repeating ones are left out on purpose:
+  // they would swamp the count and they already have a strip of their own.
+  function areaClosed(cid, now){
+    const out = [];
+    for (let i = 7; i >= 0; i--){
+      const d = new Date(now); d.setDate(now.getDate() - i * 7);
+      const wk = weekKey(d);
+      out.push({ wk: wk, n: (S.tasks || []).filter(tk =>
+        tk.cat === cid && !tk.repeat && tk.doneAt && weekKey(parseDay(tk.doneAt)) === wk).length });
+    }
+    return out;
+  }
+
+  // The line on a section card. What needs her first, then how today is going.
+  function areaPulse(cid, now){
+    const tasks = areaTasks(cid, now);
+    const due = tasks.filter(x => x.late || x.soon).length;
+    const today = areaCommitments(cid).filter(c => c.per === 'day' && commitDue(c, now));
+    const kept = today.filter(c => commitOn(c, now)).length;
+    const bits = [];
+    if (due) bits.push(due + (due === 1 ? ' needs you' : ' need you'));
+    if (today.length) bits.push(kept + ' of ' + today.length + ' today');
+    if (!bits.length) bits.push(tasks.length ? tasks.length + ' open' : 'clear');
+    return bits.join(' \u00b7 ');
+  }
+
+  function areaStripHTML(c, cid, now){
+    const st = commitStats(c, now);
+    const col = catColor(cid);
+    const unit = c.per === 'day' ? 'days' : c.per === 'week' ? 'weeks' : 'months';
+    const one = c.per === 'day' ? 'day' : c.per === 'week' ? 'week' : 'month';
+    const cells = st.cells.map(x =>
+      '<i class="' + (x.due ? (x.on ? 'on' : '') : 'na') + (x.now ? ' td' : '') + '"' +
+      (x.on ? ' style="background:' + col + ';border-color:' + col + '"' : '') + '></i>').join('');
+    return '<div class="ar-strip' + (c.per === 'day' ? '' : ' wide') + '">' +
+      '<div class="ar-sl"><b>' + esc(c.label) + '</b><small>' +
+        st.hit + ' of ' + st.of + ' ' + unit +
+        (st.run > 1 ? ' \u00b7 <em>' + st.run + ' ' + one + ' run</em>' : '') +
+        (st.best > st.run && st.best > 1 ? ' \u00b7 best ' + st.best : '') +
+      '</small></div><div class="ar-cells">' + cells + '</div></div>';
+  }
+
+  /* The one thing on the right that is allowed to have an opinion. Compares
+     the recent half of a commitment's window against the half before it, and
+     only speaks when something has genuinely fallen off rather than merely
+     being imperfect. */
+  function areaSlipHTML(com, now){
+    const slips = com.map(c => ({ c: c, s: commitStats(c, now) }))
+      .filter(x => x.s.eOf >= 3 && x.s.eHit > 0 &&
+        (x.s.rHit / x.s.rOf) < (x.s.eHit / x.s.eOf) - 0.25)
+      .sort((p, q) => (p.s.rHit / p.s.rOf - p.s.eHit / p.s.eOf) -
+                      (q.s.rHit / q.s.rOf - q.s.eHit / q.s.eOf));
+    if (!slips.length) return '';
+    const x = slips[0];
+    const unit = x.c.per === 'day' ? 'days' : x.c.per === 'week' ? 'weeks' : 'months';
+    return '<div class="ar-slip"><b>' + esc(x.c.label) + '</b> has slipped. ' +
+      x.s.rHit + ' of the last ' + x.s.rOf + ' ' + unit + ', where it was ' +
+      x.s.eHit + ' of ' + x.s.eOf + ' before that.</div>';
+  }
+
+  function areaChartsHTML(cid, now){
+    let h = '';
+    const days = areaHours(cid, now);
+    const total = days.reduce((t, x) => t + x.m, 0);
+    if (total){
+      const max = Math.max.apply(null, days.map(x => x.m));
+      h += '<div class="ar-chart"><div class="ar-sl"><b>Hours blocked out</b>' +
+        '<small>' + dur(total) + ' over seven days</small></div><div class="ar-bars">' +
+        days.map(x => '<i class="' + (x.m ? '' : 'nil') + '" style="height:' +
+          (x.m ? Math.max(8, Math.round(x.m / max * 100)) : 4) + '%"' +
+          ' title="' + SD[x.d.getDay()] + ', ' + (x.m ? dur(x.m) : 'nothing') + '"></i>').join('') +
+        '</div><div class="ar-xl">' + days.map(x => '<span>' + SD[x.d.getDay()].charAt(0) + '</span>').join('') +
+        '</div></div>';
+    }
+    const wks = areaClosed(cid, now);
+    const closed = wks.reduce((t, x) => t + x.n, 0);
+    if (closed){
+      const max = Math.max.apply(null, wks.map(x => x.n));
+      const nowW = wks[wks.length - 1].n, lastW = wks.length > 1 ? wks[wks.length - 2].n : 0;
+      h += '<div class="ar-chart"><div class="ar-sl"><b>Closed per week</b>' +
+        '<small>' + nowW + ' this week, ' + lastW + ' last</small></div><div class="ar-bars">' +
+        wks.map(x => '<i class="' + (x.n ? '' : 'nil') + '" style="height:' +
+          (x.n ? Math.max(8, Math.round(x.n / max * 100)) : 4) + '%"' +
+          ' title="' + x.n + '"></i>').join('') + '</div></div>';
+    }
+    return h;
+  }
+
+  function areaWeight(cid, now){
+    const tasks = areaTasks(cid, now);
+    const com = areaCommitments(cid);
+    const late = tasks.filter(x => x.late).length;
+    const soon = tasks.filter(x => x.soon).length;
+    const waiting = com.filter(c => c.per === 'day' && commitDue(c, now) && !commitOn(c, now)).length;
+    return late * 100 + soon * 50 + waiting * 10 + tasks.length + com.length;
+  }
+
+  function areasView(now){
+    const cats = S.categories || [];
+    if (!cats.length) return '<p class="ai-intro">No sections yet. Add one in settings.</p>';
+    const cid = cats.some(c => c.id === areaCat) ? areaCat
+      : cats.slice().sort((x, y) => areaWeight(y.id, now) - areaWeight(x.id, now))[0].id;
+
+    let h = '<div class="ar-cards">' + cats.map(c =>
+      '<button class="ar-card' + (c.id === cid ? ' on' : '') + '" data-area="' + esc(c.id) + '"' +
+      ' style="--ac:' + catColor(c.id) + '">' +
+      '<span class="ar-mark">' + esc(String(c.label || '?').trim().charAt(0).toUpperCase()) + '</span>' +
+      '<span class="ar-cn">' + esc(c.label) + '</span>' +
+      '<span class="ar-cs">' + esc(areaPulse(c.id, now)) + '</span></button>').join('') + '</div>';
+
+    const tasks = areaTasks(cid, now);
+    const needs = tasks.filter(x => x.late || x.soon);
+    const rest = tasks.filter(x => !x.late && !x.soon);
+    const com = areaCommitments(cid);
+    const daily = com.filter(c => c.per === 'day');
+    const other = com.filter(c => c.per !== 'day');
+    const goals = (S.goals || []).filter(g => g.cat === cid);
+
+    const dk = dayKey(now);
+    const taskRow = x => '<div class="ar-row' + (x.late ? ' late' : '') + '">' +
+      '<button class="ar-tick" data-tasktoggle="' + x.tk.id + '|' + dk + '"' +
+        ' aria-label="Tick off ' + esc(x.tk.title) + '"></button>' +
+      '<button class="ar-t" data-taskedit="' + x.tk.id + '">' +
+        '<span class="ar-n">' + esc(x.tk.title) + '</span>' +
+        (x.lab ? '<em>' + esc(x.lab.text) + '</em>' : '') + '</button></div>';
+
+    /* Pips only for habits. The pip handler splits its attribute on colons and
+       a repeating task's key is "t:" and an id, so a counted repeating task
+       would tear its own key in half. They cannot be counted anyway. */
+    const comRow = c => {
+      const k = commitKeyOn(c, now);
+      const due = c.per !== 'day' || commitDue(c, now);
+      const on = commitOn(c, now);
+      return '<div class="ar-row' + (on ? ' on' : '') + (due ? '' : ' na') + '">' +
+        (c.target > 1 && c.kind === 'habit'
+          ? '<button class="ar-tick" data-pip="' + c.key + ':' + c.target + ':' + k + '"' +
+            ' aria-label="' + esc(c.label) + '"></button>'
+          : '<button class="ar-tick" data-done="' + c.key + '|' + k + '"' +
+            ' aria-label="' + esc(c.label) + '"></button>') +
+        '<span class="ar-t"><span class="ar-n">' + esc(c.label) + '</span>' +
+          (c.note ? '<em>' + esc(due ? c.note : c.note + ', not today') + '</em>' : '') +
+        '</span></div>';
+    };
+
+    let L = '';
+    if (needs.length) L += '<h3 class="ar-h">Needs you</h3>' + needs.map(taskRow).join('');
+    if (daily.length) L += '<h3 class="ar-h">Every day</h3>' + daily.map(comRow).join('');
+    if (other.length) L += '<h3 class="ar-h">Every week or month</h3>' + other.map(comRow).join('');
+    if (rest.length) L += '<h3 class="ar-h">The rest</h3>' + rest.map(taskRow).join('');
+    if (goals.length) L += '<h3 class="ar-h">Goals</h3>' + goals.map(g =>
+      '<div class="ar-row"><button class="ar-t wide" data-gotogoal="' + esc(g.id) + '">' +
+      esc(g.title) + (g.by ? '<em>by ' + esc(goalDate(g.by)) + '</em>' : '') + '</button></div>').join('');
+    if (!L) L = '<p class="ar-empty">Nothing in ' + esc(catOf(cid).label) + ' yet. ' +
+      'Anything you give this section, one-off or recurring, turns up here.</p>';
+
+    let R = areaSlipHTML(com, now);
+    R += com.map(c => areaStripHTML(c, cid, now)).join('');
+    R += areaChartsHTML(cid, now);
+    if (!R) R = '<p class="ar-empty">Once this section has something that repeats, ' +
+      'its run turns up here.</p>';
+
+    return h + '<div class="ar-wrap" style="--ac:' + catColor(cid) + '">' +
+      '<div class="ar-col do">' + L + '</div>' +
+      '<div class="ar-col see">' + R + '</div></div>';
+  }
+
   /* ---------- tasks view ---------- */
   let showDone = false;
 
@@ -8851,6 +9128,7 @@
     const items = [
       ['blocks', 'Blocks',  'The shape of your week'],
       ['tasks',  'Tasks',   'Everything on your list'],
+      ['areas',  'Sections', 'One part of your life at a time, and how it is going'],
       ['grow',   'Grow',    'Habits, goals, routines and what you said you would do'],
       ['notes',  'Notes',   'What you have kept']
     ];
@@ -8987,8 +9265,10 @@
     if (!L || !R) return;
     const busy = loadFailed || bootBroken || ob || needsOnboarding() || (cloud && !session);
     // Seven days side by side is a different job from one day, and it needs
-    // the whole screen to be readable or draggable at all.
-    const solo = weekShown();
+    // the whole screen to be readable or draggable at all. A section is the
+    // other one: two columns of it squeezed into the middle third of the
+    // screen is one column of it twice.
+    const solo = weekShown() || view === 'areas';
     if (shell.classList) shell.classList.toggle('solo', solo && panelsOn() && !busy);
     if (!panelsOn() || busy || solo){
       L.hidden = R.hidden = true; L.innerHTML = R.innerHTML = '';
@@ -9975,7 +10255,7 @@
     // and a toggle instead of spending two slots in the row.
     const seg =
       (paned() ? '' : '<div class="seg">'+
-        [['day','Day'],['blocks','Blocks'],['tasks','Tasks'],['grow','Grow'],['notes','Notes']].map(v =>
+        [['day','Day'],['blocks','Blocks'],['tasks','Tasks'],['areas','Sections'],['grow','Grow'],['notes','Notes']].map(v =>
           '<button data-view="'+v[0]+'"'+(view===v[0]?' class="on"':'')+'>'+v[1]+'</button>').join('')+
         '</div>')+
       // The day and the week are two views of the same calendar, so the toggle
@@ -10042,6 +10322,7 @@
     }
     else if (view === 'blocks') h += blocksManagerHTML(now);
     else if (view === 'tasks')  h += tasksView(now);
+    else if (view === 'areas')  h += areasView(now);
     else if (view === 'grow')   h += growMode === 'goals' ? goalsView(now)
                                    : growMode === 'routines' ? routinesView(now)
                                    : growMode === 'commitments' ? commitmentsView(now)
@@ -13511,6 +13792,7 @@
     if (t('[data-today]')){ dayShift = 0; openDay = null; render(); return; }
     if ((m = t('[data-daymode]'))){ dayMode = m.dataset.daymode; openDay = null; render(); return; }
     if ((m = t('[data-growmode]'))){ growMode = m.dataset.growmode; openGoal = null; render(); return; }
+    if ((m = t('[data-area]'))){ areaCat = m.dataset.area; render(); return; }
 
     // ---- routines ----
     if ((m = t('[data-gotoroutine]'))){ view = 'grow'; growMode = 'routines'; render(); return; }
