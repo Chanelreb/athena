@@ -33,8 +33,19 @@ const A = code(app);
 
 // ---- the screen exists and is reachable ----
 ok('there is a sections view', /function areasView\(now\)/.test(A), true);
-ok('it has a tab', /\['areas','Sections'\]/.test(A), true);
-ok('and a row in the phone More sheet', /\['areas',\s*'Sections'/.test(A), true);
+ok('it has a tab', /\['areas','Areas'\]/.test(A), true);
+ok('and a row in the phone More sheet', /\['areas',\s*'Areas'/.test(A), true);
+/* One word for one idea. Settings used to call these Categories, so the app
+   was teaching two names for the same thing and a new tab would have made
+   that worse rather than better. */
+ok('settings calls them the same thing', /margin-top:8px">Areas<\/div>/.test(A), true);
+ok('and so does its note', /An area is a part of your life/.test(A), true);
+ok('and its button', /\+ Add area/.test(A), true);
+/* But not the assistant. Its JSON schema field is `category` and one of its
+   actions is `recategorise`, so describing areas to it while it answers in
+   categories is how a prompt and a schema quietly stop agreeing. */
+ok('the assistant still speaks of categories', /'Their categories: '/.test(A), true);
+ok('and its action keeps its name', /'recategorise'/.test(A), true);
 ok('it is drawn when chosen', /view === 'areas'\)\s*h \+= areasView\(now\)/.test(A), true);
 ok('and the section cards switch between them', /data-area\]/.test(A), true);
 
@@ -124,5 +135,5 @@ ok('and changing it does not redraw', /if \(e\.target\.id === 'ar_rep'\)\{ areaR
 // Three controls do not fit across a phone.
 ok('the add row wraps on a phone', /max-width: 520px[\s\S]{0,200}\.ar-add \{ flex-wrap: wrap; \}/.test(css), true);
 
-console.log(bad ? '\n' + bad + ' failed' : '\n47 sections tests pass');
+console.log(bad ? '\n' + bad + ' failed' : '\n54 sections tests pass');
 process.exit(bad ? 1 : 0);

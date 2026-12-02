@@ -17,7 +17,7 @@
   // KEEP IN STEP WITH version.json. The running copy compares itself against
   // that file on the server, so if the two drift the check either never fires
   // or fires forever. Both change together, every release.
-  const BUILD = '2026-12-02.2';
+  const BUILD = '2026-12-02.3';
 
   // --- Supabase client & auth ---------------------------------------------
   // The publishable key is public by design; row-level security is what keeps
@@ -8275,7 +8275,7 @@
 
   function areasView(now){
     const cats = S.categories || [];
-    if (!cats.length) return '<p class="ai-intro">No sections yet. Add one in settings.</p>';
+    if (!cats.length) return '<p class="ai-intro">No areas yet. Add one in settings.</p>';
     const cid = cats.some(c => c.id === areaCat) ? areaCat
       : cats.slice().sort((x, y) => areaWeight(y.id, now) - areaWeight(x.id, now))[0].id;
 
@@ -8342,14 +8342,14 @@
       esc(g.title) + (g.by ? '<em>by ' + esc(goalDate(g.by)) + '</em>' : '') + '</button></div>').join('');
     if (!body) body = '<p class="ar-empty">Nothing in ' + esc(catOf(cid).label) + ' yet. ' +
       'Add something above. Give it a cadence and it becomes one of the things ' +
-      'this section is measured by.</p>';
+      'this area is measured by.</p>';
 
     L += body;
 
     let R = areaSlipHTML(com, now);
     R += com.map(c => areaStripHTML(c, cid, now)).join('');
     R += areaChartsHTML(cid, now);
-    if (!R) R = '<p class="ar-empty">Once this section has something that repeats, ' +
+    if (!R) R = '<p class="ar-empty">Once this area has something that repeats, ' +
       'its run turns up here.</p>';
 
     return h + '<div class="ar-wrap" style="--ac:' + catColor(cid) + '">' +
@@ -9148,7 +9148,7 @@
     const items = [
       ['blocks', 'Blocks',  'The shape of your week'],
       ['tasks',  'Tasks',   'Everything on your list'],
-      ['areas',  'Sections', 'One part of your life at a time, and how it is going'],
+      ['areas',  'Areas',    'One part of your life at a time, and how it is going'],
       ['grow',   'Grow',    'Habits, goals, routines and what you said you would do'],
       ['notes',  'Notes',   'What you have kept']
     ];
@@ -10275,7 +10275,7 @@
     // and a toggle instead of spending two slots in the row.
     const seg =
       (paned() ? '' : '<div class="seg">'+
-        [['day','Day'],['blocks','Blocks'],['tasks','Tasks'],['areas','Sections'],['grow','Grow'],['notes','Notes']].map(v =>
+        [['day','Day'],['blocks','Blocks'],['tasks','Tasks'],['areas','Areas'],['grow','Grow'],['notes','Notes']].map(v =>
           '<button data-view="'+v[0]+'"'+(view===v[0]?' class="on"':'')+'>'+v[1]+'</button>').join('')+
         '</div>')+
       // The day and the week are two views of the same calendar, so the toggle
@@ -12650,9 +12650,9 @@
       [['dark','Dark'],['light','Light'],['system','Match device']].map(t =>
         '<button class="themebtn'+(th===t[0]?' on':'')+'" data-settheme="'+t[0]+'">'+t[1]+'</button>').join('')+
       '</div></div>';
-    h += '<div class="modal-h" style="margin-top:8px">Categories</div>';
-    h += '<p class="setnote">A category is a part of your life. Everything in Athena carries one: blocks, tasks, habits, goals and routines. '+
-      'It is also what does the matching, because a task has no time of its own and turns up in whichever blocks share its category.</p>';
+    h += '<div class="modal-h" style="margin-top:8px">Areas</div>';
+    h += '<p class="setnote">An area is a part of your life. Everything in Athena carries one: blocks, tasks, habits, goals and routines. '+
+      'It is also what does the matching, because a task has no time of its own and turns up in whichever blocks share its area.</p>';
     h += '<div class="catlist">';
     S.categories.forEach(c => {
       h += '<div class="catrow">'+
@@ -12662,7 +12662,7 @@
         '</div>';
     });
     h += '</div>';
-    h += '<button class="go" data-addcat>+ Add category</button>';
+    h += '<button class="go" data-addcat>+ Add area</button>';
     h += '<div class="modal-h" style="margin-top:8px">Your week</div>';
     h += '<label class="fld chk"><input id="s_autofill" type="checkbox" data-autofill'+(autofillOn()?' checked':'')+'>'+
       '<span>Fill blocks with matching tasks</span></label>';
