@@ -103,7 +103,7 @@ export function planSchema(cats){
     dateType: z.enum(['by', 'on']),
     minutes: z.number(),
     at: z.string(),
-    repeat: z.enum(['once', 'daily', 'weekly', 'monthly']),
+    repeat: z.enum(['once', 'daily', 'weekly', 'fortnightly', 'monthly']),
     // Which days a weekly task belongs to. Empty means once a week on
     // whichever day they get to it, which is what it always used to mean.
     weekdays: z.array(z.number()),
@@ -160,7 +160,7 @@ export function anythingSchema(cats){
     tasks: z.array(z.object({
       title: z.string(), category: Cat(), priority: z.enum(['high', 'normal', 'low']),
       due: z.string(), dateType: z.enum(['by', 'on']), minutes: z.number(),
-      at: z.string(), repeat: z.enum(['once', 'daily', 'weekly', 'monthly']),
+      at: z.string(), repeat: z.enum(['once', 'daily', 'weekly', 'fortnightly', 'monthly']),
       weekdays: z.array(z.number()), monthday: z.number(), note: z.string()
     })),
     habits: z.array(z.object({ label: z.string(), category: Cat(), timesPerDay: z.number() })),
@@ -330,6 +330,7 @@ export default async function handler(req, res){
     'On a task, dateType says what its date means: "on" if it must happen that day, "by" if it only has to be done by then. Default to "by".',
     'minutes is a rough estimate of how long a task takes, so it can be fitted into a block. Estimate it when you reasonably can.',
     'at is an "HH:MM" time, and only for a task that must happen at a set time, like an appointment. Leave it empty otherwise: most tasks have no time and Athena places them itself.',
+    'A task can repeat fortnightly, meaning every other week; the browser decides which week from the due date or the day it is added, so you only need the word.',
     'On a weekly task, weekdays says which days it belongs to, 0 for Sunday through 6 for Saturday: "bins out every Sunday" is [0], "gym Monday Wednesday Friday" is [1,3,5]. Leave it empty when they only meant once a week, on whichever day suits.',
     'On a monthly task, monthday is the date it falls on, 1 to 31: "pay the rates on the 15th" is 15. Use 0 when they only meant once a month, whenever suits.',
     'Habits are small daily things worth a streak. Goals are bigger, with a target date and repeatable steps.',

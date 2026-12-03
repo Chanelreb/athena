@@ -17,7 +17,7 @@
   // KEEP IN STEP WITH version.json. The running copy compares itself against
   // that file on the server, so if the two drift the check either never fires
   // or fires forever. Both change together, every release.
-  const BUILD = '2026-12-03.3';
+  const BUILD = '2026-12-03.4';
 
   // --- Supabase client & auth ---------------------------------------------
   // The publishable key is public by design; row-level security is what keeps
@@ -1279,6 +1279,8 @@
     // A date on a repeating task is the earliest it applies from, and nothing
     // more. It used to also decide which days, which is what broke this.
     if (tk.due && dk < tk.due) return false;
+    // The off week of a fortnight is nobody's day.
+    if (!fortnightOn(tk, D)) return false;
     // Named days win whenever they are there. Weekdays means those five,
     // whatever date happens to be attached to the task.
     const days = repDays(tk);
@@ -1630,6 +1632,33 @@
     ? tk.repeat.days : null;
   const taskPeriod = (tk, d) => repDays(tk) ? dayKey(d) : periodKeyFor(tk.repeat.freq, d);
 
+  /* The one place a word from a dropdown or the assistant becomes a repeat,
+     so the five places that make tasks cannot drift apart over it. */
+  const REP_WORDS = ['daily', 'weekly', 'fortnightly', 'monthly'];
+  function repeatFrom(rep, days, monthday, dk){
+    if (REP_WORDS.indexOf(rep) < 0) return null;
+    const weekly = rep === 'weekly' || rep === 'fortnightly';
+    const r = { freq: rep === 'fortnightly' ? 'weekly' : rep,
+      interval: rep === 'fortnightly' ? 2 : 1,
+      days: weekly ? (days || []).slice().sort() : [],
+      monthday: rep === 'monthly' ? (+monthday || 0) : 0 };
+    if (rep === 'fortnightly') r.anchor = weekKey(dk ? parseDay(dk) : clock());
+    return r;
+  }
+  // And back again, for a dropdown that has to show what a task already is.
+  const repWord = r => !r ? 'once' : (r.freq === 'weekly' && +r.interval === 2 ? 'fortnightly' : r.freq);
+  const isFortnightly = r => !!r && r.freq === 'weekly' && +r.interval === 2;
+
+  /* Which week of the two. Counted in whole weeks from the anchor Monday, so
+     a date anywhere in an on-week says on and anywhere in the other says off.
+     The double modulo is for dates before the anchor, where % goes negative. */
+  function fortWeekOn(anchor, d){
+    const n = Math.round(daysBetween(anchor, weekKey(d)) / 7);
+    return ((n % 2) + 2) % 2 === 0;
+  }
+  const fortnightOn = (tk, d) => !isFortnightly(tk.repeat) ||
+    fortWeekOn(tk.repeat.anchor || weekKey(tk.createdAt ? new Date(tk.createdAt) : d), d);
+
   function taskDone(tk, d){
     if (!tk.repeat) return !!tk.doneAt;
     return isDone('t:' + tk.id, taskPeriod(tk, d));
@@ -1647,6 +1676,10 @@
     // A weekly task that named its days belongs to those days and no others.
     const days = repDays(tk);
     if (days && days.indexOf(d.getDay()) === -1) return false;
+    // A fortnightly one belongs to every other week and does not surface in
+    // between, which is also what keeps its tick per fortnight: the week key
+    // of an on-week is never shared with another on-week.
+    if (!fortnightOn(tk, d)) return false;
     // A monthly one is more forgiving, because missing its day costs a whole
     // month rather than a few days. It shows from that date to the end of the
     // month, and ticking it anywhere in there finishes the month.
@@ -8304,10 +8337,7 @@
           if (spec.dateType === 'on') tk.dateType = 'on';
           if (+spec.minutes > 0) tk.mins = Math.min(600, Math.round(+spec.minutes));
           if (spec.note) tk.note = String(spec.note).slice(0, 200);
-          if (['daily','weekly','monthly'].indexOf(spec.repeat) >= 0)
-            tk.repeat = { freq: spec.repeat, interval: 1,
-              days: (spec.repeat === 'weekly' ? specDays(spec) : []),
-              monthday: (spec.repeat === 'monthly' ? specMonthday(spec) : 0) };
+          tk.repeat = repeatFrom(spec.repeat, specDays(spec), specMonthday(spec), tk.due || '') || tk.repeat;
           tk.at = normaliseAt(typeof spec.at === 'string' ? spec.at : '', tk);
           guessed = true;
         }
@@ -8371,7 +8401,10 @@
       out.push({
         key: 't:' + tk.id, label: tk.title, target: 0, kind: 'task', days: days,
         per: days ? 'day' : (tk.repeat.freq === 'monthly' ? 'month'
+             : isFortnightly(tk.repeat) ? 'fortnight'
              : tk.repeat.freq === 'weekly' ? 'week' : 'day'),
+        every2: isFortnightly(tk.repeat),
+        anchor: tk.repeat.anchor || weekKey(tk.createdAt ? new Date(tk.createdAt) : clock()),
         note: repeatLabel(tk.repeat)
       });
     });
@@ -8380,11 +8413,12 @@
 
   // Which bucket a date falls in, for this commitment.
   const commitKeyOn = (c, d) =>
-    c.per === 'week' ? weekKey(d) : c.per === 'month' ? monKey(d) : dayKey(d);
+    (c.per === 'week' || c.per === 'fortnight') ? weekKey(d) : c.per === 'month' ? monKey(d) : dayKey(d);
   /* Only days it was actually asked for. A gym habit on Monday, Wednesday and
      Friday has not missed anything on a Tuesday, and counting Tuesday against
      it turns a kept promise into a 3 out of 7. */
-  const commitDue = (c, d) => !c.days || c.days.indexOf(d.getDay()) >= 0;
+  const commitDue = (c, d) => (!c.days || c.days.indexOf(d.getDay()) >= 0) &&
+    (!c.every2 || fortWeekOn(c.anchor, d));
   const commitOn = (c, d) => isDone(c.key, commitKeyOn(c, d), c.target);
 
   /* The history of one commitment: a cell per period, the run it is on, the
@@ -8395,13 +8429,16 @@
      the morning is not a failure, and a screen that says it is will be wrong
      every morning. */
   function commitStats(c, now){
-    const n = c.per === 'day' ? 28 : c.per === 'week' ? 12 : 6;
+    const n = c.per === 'day' ? 28 : c.per === 'month' ? 6 : 12;
+    const from = new Date(now);
+    if (c.per === 'fortnight' && !fortWeekOn(c.anchor, from)) from.setDate(from.getDate() - 7);
     const cells = [];
     for (let i = n - 1; i >= 0; i--){
-      const d = new Date(now);
-      if (c.per === 'day') d.setDate(now.getDate() - i);
-      else if (c.per === 'week') d.setDate(now.getDate() - i * 7);
-      else d.setMonth(now.getMonth() - i);
+      const d = new Date(from);
+      if (c.per === 'day') d.setDate(from.getDate() - i);
+      else if (c.per === 'week') d.setDate(from.getDate() - i * 7);
+      else if (c.per === 'fortnight') d.setDate(from.getDate() - i * 14);
+      else d.setMonth(from.getMonth() - i);
       const due = c.per === 'day' ? commitDue(c, d) : true;
       cells.push({ due: due, on: due && commitOn(c, d), now: i === 0 });
     }
@@ -8475,8 +8512,8 @@
   function areaStripHTML(c, cid, now){
     const st = commitStats(c, now);
     const col = catColor(cid);
-    const unit = c.per === 'day' ? 'days' : c.per === 'week' ? 'weeks' : 'months';
-    const one = c.per === 'day' ? 'day' : c.per === 'week' ? 'week' : 'month';
+    const unit = c.per === 'day' ? 'days' : c.per === 'week' ? 'weeks' : c.per === 'fortnight' ? 'fortnights' : 'months';
+    const one = c.per === 'day' ? 'day' : c.per === 'week' ? 'week' : c.per === 'fortnight' ? 'fortnight' : 'month';
     const cells = st.cells.map(x =>
       '<i class="' + (x.due ? (x.on ? 'on' : '') : 'na') + (x.now ? ' td' : '') + '"' +
       (x.on ? ' style="background:' + col + ';border-color:' + col + '"' : '') + '></i>').join('');
@@ -8500,7 +8537,7 @@
                       (q.s.rHit / q.s.rOf - q.s.eHit / q.s.eOf));
     if (!slips.length) return '';
     const x = slips[0];
-    const unit = x.c.per === 'day' ? 'days' : x.c.per === 'week' ? 'weeks' : 'months';
+    const unit = x.c.per === 'day' ? 'days' : x.c.per === 'week' ? 'weeks' : x.c.per === 'fortnight' ? 'fortnights' : 'months';
     return '<div class="ar-slip"><b>' + esc(x.c.label) + '</b> has slipped. ' +
       x.s.rHit + ' of the last ' + x.s.rOf + ' ' + unit + ', where it was ' +
       x.s.eHit + ' of ' + x.s.eOf + ' before that.</div>';
@@ -8597,7 +8634,7 @@
       '<input id="ar_title" type="text" autocomplete="off" placeholder="Add to ' +
         esc(catOf(cid).label) + '\u2026">' +
       '<select id="ar_rep" aria-label="How often">' +
-        [['once','One-off'],['daily','Every day'],['weekly','Every week'],['monthly','Every month']]
+        [['once','One-off'],['daily','Every day'],['weekly','Every week'],['fortnightly','Every fortnight'],['monthly','Every month']]
           .map(r => '<option value="' + r[0] + '"' + (areaRep === r[0] ? ' selected' : '') + '>' +
             r[1] + '</option>').join('') +
       '</select>' +
@@ -8634,13 +8671,16 @@
     if (!rep) return '';
     if (rep.freq === 'daily') return 'Daily';
     if (rep.freq === 'monthly') return +rep.monthday >= 1 ? 'Monthly, ' + ord(+rep.monthday) : 'Monthly';
+    const fort = isFortnightly(rep);
     const d = (rep.days || []).slice().sort();
-    if (!d.length) return 'Weekly';
-    if (d.length === 7) return 'Every day';
-    if (d.length === 5 && d.indexOf(0) === -1 && d.indexOf(6) === -1) return 'Weekdays';
-    if (d.length === 2 && d.indexOf(0) !== -1 && d.indexOf(6) !== -1) return 'Weekends';
-    if (d.length === 1) return 'Every ' + DAYS[d[0]];
-    return d.map(x => SD[x]).join(', ');
+    if (!d.length) return fort ? 'Fortnightly' : 'Weekly';
+    const base = d.length === 7 ? 'every day'
+      : (d.length === 5 && d.indexOf(0) === -1 && d.indexOf(6) === -1) ? 'weekdays'
+      : (d.length === 2 && d.indexOf(0) !== -1 && d.indexOf(6) !== -1) ? 'weekends'
+      : d.length === 1 ? 'every ' + DAYS[d[0]]
+      : d.map(x => SD[x]).join(', ');
+    if (fort) return 'Fortnightly, ' + base;
+    return base.charAt(0).toUpperCase() + base.slice(1);
   }
   function dueLabel(due, d, type){
     const on = type === 'on';
@@ -8784,16 +8824,17 @@
         '<input id="tk_at" type="time" aria-label="At a set time (optional)">'+
       '</div>'+
       '<div class="frow">'+
-        '<select id="tk_rep">'+['once','daily','weekly','monthly'].map(r =>
+        '<select id="tk_rep">'+['once','daily','weekly','fortnightly','monthly'].map(r =>
           "<option value='"+r+"'"+(addRep===r?' selected':'')+">"+
-          ({once:'One-off',daily:'Daily',weekly:'Weekly',monthly:'Monthly'})[r]+"</option>").join('')+'</select>'+
+          ({once:'One-off',daily:'Daily',weekly:'Weekly',fortnightly:'Fortnightly',monthly:'Monthly'})[r]+"</option>").join('')+'</select>'+
         '<select id="tk_mins">'+MINOPTS.map(o => "<option value='"+o[0]+"'>"+o[1]+"</option>").join('')+'</select>'+
       '</div>'+
-      (addRep === 'weekly'
+      (addRep === 'weekly' || addRep === 'fortnightly'
         ? weekdayRowHTML(addDays, 'awd', 'awdall') +
           '<small class="gform-hint">' + (addDays.length
             ? 'It will turn up on those days only, and each one is its own tick.'
-            : 'Pick the days, or leave them and it repeats once a week.') + '</small>'
+            : 'Pick the days, or leave them and it repeats once a ' +
+              (addRep === 'fortnightly' ? 'fortnight, starting the week you add it, or the week it is due.' : 'week.')) + '</small>'
         : '')+
       '<label class="fld chk taskhard"><input id="tk_hard" type="checkbox">'+
         '<span>Must not miss</span></label>'+
@@ -8950,7 +8991,7 @@
     taskEdit = { id: tk.id, title: tk.title, note: tk.note || '', cat: tk.cat,
       priority: tk.priority || 'normal', due: tk.due || '',
       dateType: tk.dateType || 'by', mins: tk.mins || 0, at: tk.at || '',
-      repeat: tk.repeat ? tk.repeat.freq : 'once',
+      repeat: repWord(tk.repeat),
       days: (tk.repeat && tk.repeat.days) ? tk.repeat.days.slice() : [],
       monthday: (tk.repeat && +tk.repeat.monthday >= 1) ? +tk.repeat.monthday : 0,
       hard: !!tk.hard, by: tk.by || HARD_BY };
@@ -8966,7 +9007,7 @@
   function taskEditorHTML(){
     const e = taskEdit;
     const CATOPTS = S.categories.map(c => "<option value='"+c.id+"'"+(c.id===e.cat?' selected':'')+">"+esc(c.label)+"</option>").join('');
-    const REPS = [['once','One-off'],['daily','Daily'],['weekly','Weekly'],['monthly','Monthly']];
+    const REPS = [['once','One-off'],['daily','Daily'],['weekly','Weekly'],['fortnightly','Fortnightly'],['monthly','Monthly']];
     // Athena can estimate five minutes, and the dropdown only offers ten
     // presets. Without this the estimate is silently thrown away the moment
     // the editor is saved, because the select has no option to hold it.
@@ -8987,11 +9028,12 @@
     h += '<div class="fld two">'+
       '<label><span>Priority</span><select id="te_prio">'+PRIOS.map(p=>"<option value='"+p[0]+"'"+(p[0]===e.priority?' selected':'')+">"+p[1]+"</option>").join('')+'</select></label>'+
       '<label><span>Repeat</span><select id="te_rep">'+REPS.map(r=>"<option value='"+r[0]+"'"+(r[0]===e.repeat?' selected':'')+">"+r[1]+"</option>").join('')+'</select></label></div>';
-    if (e.repeat === 'weekly'){
+    if (e.repeat === 'weekly' || e.repeat === 'fortnightly'){
       h += weekdayRowHTML(e.days, 'twd', 'twdall');
       h += '<small class="gform-hint">'+(e.days.length
         ? 'It will only turn up on those days, and each one is its own tick.'
-        : 'Pick none and it means once a week, on whichever day you get to it.')+'</small>';
+        : 'Pick none and it means once a ' + (e.repeat === 'fortnightly' ? 'fortnight' : 'week') +
+          ', on whichever day you get to it.')+'</small>';
     }
     if (e.repeat === 'monthly'){
       h += '<label class="fld"><span>Day of the month</span>'+
@@ -9046,10 +9088,11 @@
     tk.mins = +((g('te_mins') || {}).value || 0) || null;
     const rep = (g('te_rep') || {}).value || 'once';
     const mdv = Math.max(0, Math.min(31, Math.round(+((g('te_monthday') || {}).value) || 0)));
-    tk.repeat = rep === 'once' ? null
-      : { freq: rep, interval: 1,
-          days: (rep === 'weekly' ? (taskEdit.days || []).slice() : []),
-          monthday: (rep === 'monthly' ? mdv : 0) };
+    // A fortnightly task that was already fortnightly keeps its week. Saving
+    // a new title must not move it to the other one.
+    const was = tk.repeat;
+    tk.repeat = repeatFrom(rep, taskEdit.days, mdv, tk.due);
+    if (isFortnightly(tk.repeat) && isFortnightly(was) && was.anchor) tk.repeat.anchor = was.anchor;
     tk.at = normaliseAt((g('te_at') || {}).value, tk);
     // The flag only means anything with a date and without a repeat, so it
     // comes off by itself rather than sitting there quietly doing nothing.
@@ -10886,7 +10929,7 @@
       if (tk.due) bits.push((tk.dateType === 'on' ? 'do on ' : 'due by ') + tk.due);
       if (tk.mins) bits.push(tk.mins + ' min');
       if (tk.priority && tk.priority !== 'normal') bits.push(tk.priority + ' priority');
-      if (tk.repeat) bits.push('repeats ' + tk.repeat.freq);
+      if (tk.repeat) bits.push('repeats ' + repWord(tk.repeat));
       if (tk.at) bits.push('at ' + tk.at);
       L.push('  ' + tk.id + ' ' + tk.title + ' [' + bits.join(', ') + ']');
     });
@@ -12786,7 +12829,7 @@
     h += reps.length
       ? reps.map(t => {
           const r = t.repeat || {};
-          const parts = [r.freq || '?'];
+          const parts = [r.freq ? repWord(r) : '?'];
           if ((r.days || []).length) parts.push('days ' + r.days.join(','));
           if (r.monthday) parts.push('on the ' + r.monthday);
           parts.push(t.due ? (t.dateType === 'on' ? 'do on ' : 'due by ') + t.due : 'no date');
@@ -12981,7 +13024,7 @@
       'Reply with ONLY a JSON object in this exact shape, with no other words:',
       '{',
       '  "events": [ { "title": "", "category": "'+cats+'", "start": "HH:MM", "end": "HH:MM", "repeat": "once|daily|weekdays|weekly|fortnightly|monthly", "weekdays": [0,1,2,3,4,5,6], "date": "YYYY-MM-DD", "note": "" } ],',
-      '  "tasks":  [ { "title": "", "category": "'+cats+'", "priority": "high|normal|low", "due": "YYYY-MM-DD", "dateType": "by|on", "minutes": 30, "at": "HH:MM", "repeat": "once|daily|weekly|monthly", "note": "" } ],',
+      '  "tasks":  [ { "title": "", "category": "'+cats+'", "priority": "high|normal|low", "due": "YYYY-MM-DD", "dateType": "by|on", "minutes": 30, "at": "HH:MM", "repeat": "once|daily|weekly|fortnightly|monthly", "note": "" } ],',
       '  "habits": [ { "label": "", "category": "'+cats+'", "timesPerDay": 1 } ],',
       '  "goals":  [ { "title": "", "targetDate": "YYYY-MM-DD", "category": "'+cats+'", "steps": [ { "label": "", "freq": "daily|weekly|monthly" } ] } ]',
       '}',
@@ -13065,9 +13108,8 @@
         due: (typeof x.due === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x.due)) ? x.due : null,
         dateType: (x.dateType === 'on' ? 'on' : 'by'),
         mins: (typeof x.minutes === 'number' && x.minutes > 0) ? Math.min(600, Math.round(x.minutes)) : null,
-        repeat: (['daily','weekly','monthly'].indexOf(rep) >= 0)
-          ? { freq: rep, interval: 1, days: (rep === 'weekly' ? specDays(x) : []),
-              monthday: (rep === 'monthly' ? specMonthday(x) : 0) } : null,
+        repeat: repeatFrom(rep, specDays(x), specMonthday(x),
+          (typeof x.due === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x.due)) ? x.due : ''),
         at: null, createdAt: new Date().toISOString(), doneAt: null
       };
       out.at = normaliseAt(typeof x.at === 'string' ? x.at : '', out);
@@ -13697,10 +13739,7 @@
         due: (document.getElementById('tk_due') || {}).value || null,
         dateType: (document.getElementById('tk_when') || {}).value || 'by',
         mins: +((document.getElementById('tk_mins') || {}).value || 0) || null,
-        repeat: rep === 'once' ? null
-          : { freq: rep, interval: 1,
-              days: (rep === 'weekly' ? addDays.slice().sort() : []),
-              monthday: 0 },
+        repeat: repeatFrom(rep, addDays, 0, (document.getElementById('tk_due') || {}).value || ''),
         at: null, createdAt: new Date().toISOString(), doneAt: null
       };
       nt.at = normaliseAt((document.getElementById('tk_at') || {}).value, nt);
@@ -14097,7 +14136,7 @@
            on whichever day she gets to it. Naming days turns one job into
            three, and that is a decision to make in the editor rather than by
            not noticing a row of checkboxes. */
-        repeat: rep === 'once' ? null : { freq: rep, interval: 1, days: [], monthday: 0 },
+        repeat: repeatFrom(rep, [], 0, ''),
         at: null, createdAt: new Date().toISOString(), doneAt: null
       };
       S.tasks.push(nt);

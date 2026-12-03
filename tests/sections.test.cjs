@@ -68,11 +68,11 @@ ok('and repeating tasks', /tk\.cat === cid && tk\.repeat/.test(A), true);
 // A weekly task that names its days is three jobs a week, ticked per day.
 ok('named days count in days, not weeks', /per: days \? 'day'/.test(A), true);
 ok('a weekly habit counts in weeks', /per: d\.w \? 'week' : 'day'/.test(A), true);
-ok('and the bucket follows per', /c\.per === 'week' \? weekKey\(d\) : c\.per === 'month' \? monKey\(d\) : dayKey\(d\)/.test(A), true);
+ok('and the bucket follows per', /\(c\.per === 'week' \|\| c\.per === 'fortnight'\) \? weekKey\(d\) : c\.per === 'month' \? monKey\(d\) : dayKey\(d\)/.test(A), true);
 
 // ---- counting a run honestly ----
 ok('a day it was never asked for is not a miss',
-  /const commitDue = \(c, d\) => !c\.days \|\| c\.days\.indexOf\(d\.getDay\(\)\) >= 0;/.test(A), true);
+  /const commitDue = \(c, d\) => \(!c\.days \|\| c\.days\.indexOf\(d\.getDay\(\)\) >= 0\) &&\s*\n\s*\(!c\.every2 \|\| fortWeekOn\(c\.anchor, d\)\);/.test(A), true);
 ok('and those days are left out of the total', /const live = cells\.filter\(x => x\.due\);/.test(A), true);
 // Not having posted yet at nine in the morning is not a broken streak, and a
 // screen that says it is will be wrong every single morning.
@@ -122,7 +122,7 @@ ok('the section comes from the button', /const cid = m\.dataset\.aradd;/.test(A)
 ok('and is what the task is filed under', /id: 'tk_' \+ uid8\(\)[\s\S]{0,120}cat: cid,/.test(A), true);
 // A weekly task that names days is three jobs a week. That is a decision for
 // the editor, not something to acquire by not noticing a row of checkboxes.
-ok('a weekly one names no days', /repeat: rep === 'once' \? null : \{ freq: rep, interval: 1, days: \[\], monthday: 0 \}/.test(A), true);
+ok('a weekly one names no days', /repeat: repeatFrom\(rep, \[\], 0, ''\),/.test(A), true);
 ok('it is undoable', /markUndo\('Added to ' \+ catOf\(cid\)\.label\)/.test(A), true);
 ok('the field clears afterwards', /clearDraft\('ar_title'\)/.test(A), true);
 ok('and keeps the cursor for the next one', /getElementById\('ar_title'\); if \(i\) i\.focus\(\)/.test(A), true);
