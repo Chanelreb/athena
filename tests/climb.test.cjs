@@ -97,10 +97,13 @@ ok('the rings are gone from both', /ringHTML\(pct, col, (46|58)\)/.test(A), fals
 ok('the ridge is faint and dashed', /\.clm-ridge \{[^}]*stroke-dasharray/.test(css), true);
 ok('the terrain is a wash, not a block', /\.clm-terrain \{ fill: var\(--gc\); fill-opacity: \.10; \}/.test(css), true);
 ok('the cap is white', /\.clm-peak \{ fill: var\(--bg\)/.test(css), true);
-ok('clouds sit in the line colour, so they work in both themes', /\.clm-cloud \{ fill: var\(--line\); \}/.test(css), true);
+// A filled shape in a drawing made of lines looks pasted on. A cloud is an
+// outline, with the card colour inside so it sits in front of the sky.
+ok('a cloud is drawn, not filled', /\.clm-cloud \{ fill: var\(--bg\); stroke: var\(--ghost\)/.test(css), true);
+ok('as one path, not a pile of discs', /class="clm-cloud" transform=[^>]*d="' \+ CLOUD/.test(A), true);
 ok('reduced motion is respected', /prefers-reduced-motion: reduce\) \{ #soft-app \.clm-flag\.just \{ animation: none; \} \}/.test(css), true);
 ok('a thumbnail has a fixed width', /\.gcard-h \.clm\.thumb \{ width: 108px/.test(css), true);
 ok('and nothing unused is left behind', /clm-plant/.test(css), false);
 
-console.log(bad ? '\n' + bad + ' failed' : '\n54 climb tests pass');
+console.log(bad ? '\n' + bad + ' failed' : '\n55 climb tests pass');
 process.exit(bad ? 1 : 0);

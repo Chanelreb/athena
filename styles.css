@@ -3515,9 +3515,10 @@
   #soft-app .clm-hiker .pole { stroke: var(--text); stroke-width: 1.3; }
   #soft-app .clm-hiker .head { fill: var(--gc); }
   #soft-app .clm-hiker .pack { fill: var(--text); fill-opacity: .55; }
-  /* Weather. Clouds in the line colour so they sit in the sky in both themes
-     without arguing with the area colour. */
-  #soft-app .clm-cloud { fill: var(--line); }
+  /* Weather. A cloud is an outline in the same thin grey as the birds, with
+     the card colour inside, so it is drawn rather than filled and sits in
+     front of the sky in both themes without arguing with the area colour. */
+  #soft-app .clm-cloud { fill: var(--bg); stroke: var(--ghost); stroke-width: 1.3; stroke-opacity: .75; stroke-linejoin: round; }
   #soft-app .clm-bird { fill: none; stroke: var(--ghost); stroke-width: 1.1; stroke-linecap: round; }
   #soft-app .clm-sun circle { fill: var(--gc); fill-opacity: .22; }
   #soft-app .clm-sun.out circle { fill-opacity: .9; }
