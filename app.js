@@ -17,7 +17,7 @@
   // KEEP IN STEP WITH version.json. The running copy compares itself against
   // that file on the server, so if the two drift the check either never fires
   // or fires forever. Both change together, every release.
-  const BUILD = '2026-12-03.2';
+  const BUILD = '2026-12-03.3';
 
   // --- Supabase client & auth ---------------------------------------------
   // The publishable key is public by design; row-level security is what keeps
@@ -5509,7 +5509,7 @@
       // One outlined path each: a flat base and three bumps.
       const CLOUD = 'M-16,6 C-21,6 -21,-2 -13,-2 C-13,-10 -1,-12 1,-4 C6,-10 16,-6 13,0 C19,0 19,6 13,6 Z';
       for (let i = 0; i < 2; i++){
-        const cx = m.PL + 30 + rnd(i) * (m.W * 0.45), cy = m.PT + 8 + rnd(i + 3) * 16, s = 0.7 + rnd(i + 6) * 0.4;
+        const cx = m.PL + 30 + rnd(i) * (m.W * 0.45), cy = m.PT - 6 + rnd(i + 3) * 12, s = 0.7 + rnd(i + 6) * 0.4;
         h += '<path class="clm-cloud" transform="translate(' + cx.toFixed(1) + ' ' + cy.toFixed(1) + ') scale(' + s.toFixed(2) + ')" d="' + CLOUD + '"/>';
       }
       // A bird or two, higher and further along.
