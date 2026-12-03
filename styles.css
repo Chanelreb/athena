@@ -3491,6 +3491,66 @@
   }
   #soft-app .ar-slip b { color: var(--warn); }
 
+  /* ==========================================================================
+     The climb
+     --gc is the goal's area colour, set on the svg itself.
+     ========================================================================== */
+  #soft-app .clm-wrap { margin: 4px 0 18px; }
+  #soft-app .clm { display: block; width: 100%; height: auto; overflow: visible; }
+  #soft-app .clm-terrain { fill: var(--gc); fill-opacity: .10; }
+  /* The ridge is the schedule. Faint on purpose: what you have climbed is
+     the part drawn strong. */
+  #soft-app .clm-ridge { fill: none; stroke: var(--gc); stroke-opacity: .55; stroke-width: 1.5; stroke-dasharray: 3 4; stroke-linejoin: round; }
+  #soft-app .clm-base { stroke: var(--line); stroke-width: 1; }
+  #soft-app .clm-trail { fill: none; stroke: var(--gc); stroke-width: 3; stroke-linecap: round; }
+  #soft-app .clm-camp { fill: var(--bg); stroke: var(--gc); stroke-width: 1.5; }
+  #soft-app .clm-camp.next { stroke-width: 2; }
+  #soft-app .clm-peak { fill: var(--bg); stroke: var(--gc); stroke-width: 1.5; stroke-linejoin: round; }
+  #soft-app .clm-flag line { stroke: var(--text); stroke-width: 1.5; stroke-linecap: round; }
+  #soft-app .clm-flag path { fill: var(--gc); }
+  #soft-app .clm-you { fill: var(--gc); stroke: var(--bg); stroke-width: 2.5; }
+  /* The walker. Line weight to match the trail, so it reads as part of the
+     same drawing rather than a sticker on it. */
+  #soft-app .clm-hiker line { stroke: var(--gc); stroke-width: 1.9; stroke-linecap: round; }
+  #soft-app .clm-hiker .pole { stroke: var(--text); stroke-width: 1.3; }
+  #soft-app .clm-hiker .head { fill: var(--gc); }
+  #soft-app .clm-hiker .pack { fill: var(--text); fill-opacity: .55; }
+  /* Weather. Clouds in the line colour so they sit in the sky in both themes
+     without arguing with the area colour. */
+  #soft-app .clm-cloud { fill: var(--line); }
+  #soft-app .clm-bird { fill: none; stroke: var(--ghost); stroke-width: 1.1; stroke-linecap: round; }
+  #soft-app .clm-sun circle { fill: var(--gc); fill-opacity: .22; }
+  #soft-app .clm-sun.out circle { fill-opacity: .9; }
+  #soft-app .clm-ray { stroke: var(--gc); stroke-width: 1.6; stroke-linecap: round; }
+  #soft-app .clm-txt { font-size: 10.5px; fill: var(--ghost); font-family: inherit; }
+  #soft-app .clm-txt.you { fill: var(--gc); font-weight: 700; font-size: 11px; }
+  /* A flag goes in from the ground up, once, when it is planted. */
+  #soft-app .clm-flag.just { transform-box: fill-box; transform-origin: bottom; animation: clm-pop .45s cubic-bezier(.2,.9,.3,1.4); }
+  @keyframes clm-pop { 0% { opacity: 0; } 40% { opacity: 1; } 100% { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { #soft-app .clm-flag.just { animation: none; } }
+
+  /* Small, on a card. */
+  #soft-app .gcard-h .clm.thumb { width: 108px; height: 46px; flex: 0 0 auto; }
+  #soft-app .clm.thumb .clm-trail { stroke-width: 4; }
+  #soft-app .clm.thumb .clm-ridge { stroke-width: 2; stroke-dasharray: 4 5; }
+  #soft-app .clm.thumb .clm-base { display: none; }
+
+  #soft-app .clm-next { font-size: 14px; color: var(--dim); margin: 8px 0 0; line-height: 1.45; }
+  #soft-app .clm-next b { color: var(--text); font-weight: 600; }
+  #soft-app .clm-next.summit { color: var(--text); font-weight: 600; }
+
+  /* A step and its history. */
+  #soft-app .clm-step { padding: 6px 0 10px; border-bottom: 1px solid var(--line); }
+  #soft-app .clm-step .clm-hist { margin: 4px 0 0 30px; }
+  #soft-app .clm-step .clm-hist .ar-sl { margin-bottom: 4px; }
+  #soft-app .clm-step .clm-hist .ar-sl em { color: var(--gc, var(--live)); }
+
+  /* The readings, as a line. */
+  #soft-app .clm-spark { display: block; width: 100%; max-width: 360px; height: auto; margin: 8px 0 4px; }
+  #soft-app .clm-spark polyline { fill: none; stroke: var(--gc); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  #soft-app .clm-spark circle { fill: var(--gc); }
+  #soft-app .clm-spark-t { stroke: var(--line); stroke-dasharray: 2 3; }
+
   /* ---- when the rocks are happening ----
      A row wraps, because the slot form and the suggestion are both full width
      underneath rather than squeezed onto the end of a line that is already

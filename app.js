@@ -17,7 +17,7 @@
   // KEEP IN STEP WITH version.json. The running copy compares itself against
   // that file on the server, so if the two drift the check either never fires
   // or fires forever. Both change together, every release.
-  const BUILD = '2026-12-02.3';
+  const BUILD = '2026-12-03.1';
 
   // --- Supabase client & auth ---------------------------------------------
   // The publishable key is public by design; row-level security is what keeps
@@ -1411,6 +1411,17 @@
       } else if (kind === 'rock'){
         tingNote(n, 0, 0.085);
         tingNote(n + 7, 0.055, 0.06, 0.42);
+      } else if (kind === 'flag'){
+        // A flag going in: two notes, the second a fifth up and left to ring.
+        // Brighter than a rock, because a milestone is bigger than a day.
+        tingNote(n, 0, 0.08);
+        tingNote(n + 7, 0.09, 0.075, 0.6);
+      } else if (kind === 'summit'){
+        // The top. The same three note rise a kept day gets, held longer, and
+        // it can only happen once per goal.
+        tingNote(TING[0], 0, 0.075);
+        tingNote(TING[2], 0.1, 0.075);
+        tingNote(TING[4], 0.2, 0.09, 0.9);
       } else {
         tingNote(n, 0, 0.085);
       }
@@ -1419,7 +1430,8 @@
 
   /* How a thing feels, as against how it sounds. Shorter than it reads: 12
      milliseconds is a tap you register rather than a buzz you notice. */
-  const TING_BUZZ = { habit: 12, block: 16, task: 12, step: 14, rock: [10, 40, 18], undo: 8 };
+  const TING_BUZZ = { habit: 12, block: 16, task: 12, step: 14, rock: [10, 40, 18], undo: 8,
+    flag: [10, 30, 14], summit: [14, 60, 24] };
 
   let justDone = null, justDoneTimer = null;
   // Set only on the tick that completes the set, so the jar settles once
@@ -5390,6 +5402,267 @@
     return h;
   }
 
+  /* When the goal began. Written down for new goals; for older ones the
+     earliest thing that happened to it, failing that a season before its
+     date, failing that a month ago. Stable across renders, which matters
+     more here than being exactly right: a start that moves draws a mountain
+     that slides. */
+  function goalSince(g, now){
+    if (g.since) return g.since;
+    const seen = [];
+    (g.log || []).forEach(e => { if (e && e.d) seen.push(e.d); });
+    (g.milestones || []).forEach(m => { if (m.doneAt) seen.push(m.doneAt); });
+    if (seen.length) return seen.sort()[0];
+    const d = new Date(now);
+    if (g.by){
+      const by = parseDay(g.by), guess = new Date(by); guess.setDate(by.getDate() - 90);
+      return dayKey(guess < d ? guess : new Date(d.getFullYear(), d.getMonth(), d.getDate() - 30));
+    }
+    d.setDate(d.getDate() - 30);
+    return dayKey(d);
+  }
+
+  /* Everything the drawing needs, worked out once. Pure layout: nothing in
+     here touches the DOM, so it can be drawn full size on the page and small
+     on a card from the same numbers. */
+  function climbModel(g, now){
+    const W = 400, H = 170, PL = 14, PR = 22, PT = 22, PB = 26;
+    const today = dayKey(now);
+    const since = goalSince(g, now);
+    const ms = goalMs(g);
+    // The far edge. The goal's date, or if it has none, far enough past its
+    // last dated milestone and never less than a season, so the mountain has
+    // somewhere to go.
+    let end = g.by || '';
+    if (!end){
+      const dated = ms.map(m => m.by).filter(Boolean).sort();
+      const base = parseDay(dated.length ? dated[dated.length - 1] : since);
+      base.setDate(base.getDate() + (dated.length ? 30 : 90));
+      end = dayKey(base);
+      if (end <= today){ const t = new Date(now); t.setDate(t.getDate() + 30); end = dayKey(t); }
+    }
+    if (end <= since){ const t = parseDay(since); t.setDate(t.getDate() + 30); end = dayKey(t); }
+    const span = Math.max(1, daysBetween(since, end));
+    const xOf = d => PL + Math.max(0, Math.min(1, daysBetween(since, d) / span)) * (W - PL - PR);
+    const yOf = p => H - PB - Math.max(0, Math.min(1, p)) * (H - PT - PB);
+
+    // Camps along the ridge. Each dated milestone sits at its date; an undated
+    // one is spread evenly between the last known point and the summit, so a
+    // plan with no dates still reads as a sequence rather than a pile.
+    const n = ms.length;
+    const camps = [];
+    let lastX = xOf(since);
+    ms.forEach((m, i) => {
+      let x;
+      if (m.by) x = xOf(m.by);
+      else {
+        // How many undated ones follow this, up to the next dated or the end.
+        let j = i, left = 0; while (j < n && !ms[j].by){ left++; j++; }
+        const nextX = j < n ? xOf(ms[j].by) : xOf(end);
+        x = lastX + (nextX - lastX) / (left + 1);
+      }
+      x = Math.max(lastX, x); lastX = x;
+      camps.push({ id: m.id, label: m.label, x: x, y: yOf((i + 1) / (n + 1)), done: !!m.doneAt, by: m.by || '' });
+    });
+    const ridge = [{ x: xOf(since), y: yOf(0) }].concat(camps.map(c => ({ x: c.x, y: c.y })))
+      .concat([{ x: xOf(end), y: yOf(1) }]);
+
+    // You: at today across, at your real progress up.
+    const p = goalPct(g, now);
+    const youX = xOf(today), youY = yOf(p);
+    // Where the ridge is at today, so the gap can be said in words.
+    let pace = 0;
+    for (let i = 1; i < ridge.length; i++){
+      const a0 = ridge[i - 1], a1 = ridge[i];
+      if (youX <= a1.x || i === ridge.length - 1){
+        const t = a1.x === a0.x ? 1 : Math.max(0, Math.min(1, (youX - a0.x) / (a1.x - a0.x)));
+        pace = ((H - PB) - (a0.y + (a1.y - a0.y) * t)) / (H - PT - PB);
+        break;
+      }
+    }
+    const nextCamp = camps.find(c => !c.done) || null;
+    return { W: W, H: H, PL: PL, PR: PR, PT: PT, PB: PB, since: since, end: end, today: today,
+      camps: camps, ridge: ridge, p: p, pace: pace, you: { x: youX, y: youY },
+      next: nextCamp, summit: p >= 0.999, dated: !!g.by, base: yOf(0), top: yOf(1), xEnd: xOf(end), xStart: xOf(since) };
+  }
+
+  /* The drawing. thumb leaves the words off and draws lighter, for a card. */
+  function climbHTML(g, now, thumb){
+    const m = climbModel(g, now), col = catColor(g.cat);
+    const pt = p => p.x.toFixed(1) + ',' + p.y.toFixed(1);
+    // The terrain: the ridge, closed down to the base line and back.
+    const terrain = 'M' + pt(m.ridge[0]) + ' L' + m.ridge.map(pt).join(' L') +
+      ' L' + m.xEnd.toFixed(1) + ',' + m.base.toFixed(1) + ' Z';
+    const ridgePath = 'M' + m.ridge.map(pt).join(' L');
+    // What you have climbed: a gentle curve from the start up to you. Drawn
+    // strong, because this is the part that is yours.
+    const start = m.ridge[0];
+    const cx = start.x + (m.you.x - start.x) * 0.55, cy = m.base;
+    const trail = 'M' + pt(start) + ' Q' + cx.toFixed(1) + ',' + cy.toFixed(1) + ' ' + pt(m.you);
+    let h = '<svg class="clm' + (thumb ? ' thumb' : '') + '" viewBox="0 0 ' + m.W + ' ' + m.H + '" ' +
+      'style="--gc:' + col + '" aria-hidden="true">';
+    if (!thumb){
+      // Fixed by the goal's id: the same sky every time this goal is drawn.
+      const seed = String(g.id || '').split('').reduce((v, ch) => (v * 31 + ch.charCodeAt(0)) >>> 0, 7);
+      const rnd = i => (((seed + i * 97) * 2654435761) >>> 0) / 4294967296;
+      // Clouds, in the wide part of the sky on the left where the ridge is low.
+      for (let i = 0; i < 3; i++){
+        const cx = m.PL + 18 + rnd(i) * (m.W * 0.5), cy = m.PT + 4 + rnd(i + 3) * 20, s = 0.8 + rnd(i + 6) * 0.5;
+        h += '<g class="clm-cloud" transform="translate(' + cx.toFixed(1) + ' ' + cy.toFixed(1) + ') scale(' + s.toFixed(2) + ')">' +
+          '<circle cx="-8" cy="2" r="6"/><circle cx="0" cy="-2" r="8"/><circle cx="9" cy="2" r="6"/>' +
+          '<rect x="-12" y="2" width="25" height="6" rx="3"/></g>';
+      }
+      // A bird or two, higher and further along.
+      for (let i = 0; i < 2; i++){
+        const bx = m.W * 0.45 + rnd(i + 9) * m.W * 0.3, by = m.PT + rnd(i + 11) * 18;
+        h += '<path class="clm-bird" transform="translate(' + bx.toFixed(1) + ' ' + by.toFixed(1) + ')" d="M-4,0 q2,-3 4,0 q2,-3 4,0"/>';
+      }
+      // The sun, above the summit. Pale until the summit is reached.
+      const sx = m.W - m.PR - 6, sy = m.PT - 8;
+      h += '<g class="clm-sun' + (m.summit ? ' out' : '') + '" transform="translate(' + sx + ' ' + sy + ')">' +
+        (m.summit ? [0,45,90,135,180,225,270,315].map(dg => '<line class="clm-ray" x1="0" y1="-10" x2="0" y2="-13.5" transform="rotate(' + dg + ')"/>').join('') : '') +
+        '<circle r="6.5"/></g>';
+    }
+    h += '<path class="clm-terrain" d="' + terrain + '"/>';
+    h += '<path class="clm-ridge" d="' + ridgePath + '"/>';
+    h += '<line class="clm-base" x1="' + m.PL + '" y1="' + m.base.toFixed(1) + '" x2="' + (m.W - m.PR) + '" y2="' + m.base.toFixed(1) + '"/>';
+    if (m.you.x > start.x + 1 || m.p > 0) h += '<path class="clm-trail" d="' + trail + '"/>';
+    // Camps. A planted flag where a milestone is done, a hollow mark where it
+    // is not, and the next one slightly larger so the eye knows where to go.
+    m.camps.forEach(c => {
+      const isNext = m.next && m.next.id === c.id;
+      if (c.done){
+        const just = justDone === c.id ? ' just' : '';
+        h += '<g class="clm-flag' + just + '" transform="translate(' + c.x.toFixed(1) + ' ' + c.y.toFixed(1) + ')">' +
+          '<title>' + esc(c.label) + '</title>' +
+          '<line x1="0" y1="0" x2="0" y2="-16"/>' +
+          '<path d="M0,-16 L11,-12.5 L0,-9 Z"/></g>';
+      } else {
+        h += '<circle class="clm-camp' + (isNext ? ' next' : '') + '" cx="' + c.x.toFixed(1) + '" cy="' + c.y.toFixed(1) + '" r="' + (isNext ? 5 : 3.5) + '">' +
+          '<title>' + esc(c.label) + '</title></circle>';
+      }
+    });
+    // The summit. A peak mark, and a flag on it once the goal is done.
+    const top = m.ridge[m.ridge.length - 1];
+    if (m.summit){
+      h += '<g class="clm-flag summit' + (justDone === 'summit:' + g.id ? ' just' : '') + '" transform="translate(' + top.x.toFixed(1) + ' ' + top.y.toFixed(1) + ')">' +
+        '<line x1="0" y1="0" x2="0" y2="-20"/><path d="M0,-20 L14,-15.5 L0,-11 Z"/></g>';
+    } else {
+      h += '<path class="clm-peak" d="M' + (top.x - 6).toFixed(1) + ',' + (top.y + 3).toFixed(1) + ' L' + top.x.toFixed(1) + ',' + (top.y - 6).toFixed(1) + ' L' + (top.x + 6).toFixed(1) + ',' + (top.y + 3).toFixed(1) + ' Z"/>';
+    }
+    // You. A dot on a card, a walker on the page: head, pack, stride, pole,
+    // feet on the line, facing the summit.
+    if (thumb){
+      h += '<circle class="clm-you" cx="' + m.you.x.toFixed(1) + '" cy="' + m.you.y.toFixed(1) + '" r="5"/>';
+    } else {
+      h += '<g class="clm-hiker' + (m.summit ? ' up' : '') + '" transform="translate(' + m.you.x.toFixed(1) + ' ' + m.you.y.toFixed(1) + ')">' +
+        '<rect class="pack" x="-4.2" y="-12" width="3" height="5" rx="1.2"/>' +
+        '<line x1="0" y1="-12" x2="0" y2="-5"/>' +
+        '<line x1="0" y1="-5" x2="-3.6" y2="0.4"/><line x1="0" y1="-5" x2="3.2" y2="0.4"/>' +
+        '<line x1="0" y1="-10" x2="3.8" y2="-7"/><line class="pole" x1="3.8" y1="-7.5" x2="5.4" y2="0.6"/>' +
+        (m.summit ? '<line x1="0" y1="-10" x2="-3.6" y2="-14.5"/>' : '') +
+        '<circle class="head" cx="0" cy="-15" r="2.8"/></g>';
+    }
+    if (!thumb){
+      h += '<text class="clm-txt" x="' + m.PL + '" y="' + (m.H - 8) + '">' + esc(goalDate(m.since)) + '</text>';
+      h += '<text class="clm-txt" x="' + (m.W - m.PR) + '" y="' + (m.H - 8) + '" text-anchor="end">' +
+        esc(m.dated ? goalDate(m.end) : 'no date yet') + '</text>';
+      h += '<text class="clm-txt you" x="' + m.you.x.toFixed(1) + '" y="' + (m.you.y - 22).toFixed(1) + '" text-anchor="middle">' +
+        Math.round(m.p * 100) + '%</text>';
+    }
+    return h + '</svg>';
+  }
+
+  /* The sentence under the mountain. Always the next camp and what moves it,
+     never the size of the gap: the drawing has already shown that, and a
+     screen that says it twice is nagging. */
+  function climbNextHTML(g, now){
+    const m = climbModel(g, now);
+    if (m.summit) return '<p class="clm-next summit">Summit. ' + esc(g.title) + ', done.</p>';
+    let line;
+    if (m.next){
+      line = 'Next camp: <b>' + esc(m.next.label) + '</b>' +
+        (m.next.by ? ', ' + esc(goalDate(m.next.by)) : '');
+    } else {
+      const st = (g.steps || []).filter(x => !stepDone(x, now))[0];
+      line = st ? 'Nothing between you and the top but the steps. <b>' + esc(st.label) + '</b> is still open.'
+                : 'No camps on this climb yet. A milestone is a point you can name on the way.';
+    }
+    // Said gently, and only one way: ahead is worth hearing, behind is already
+    // visible, and on the line is the quiet default.
+    const gap = m.p - m.pace;
+    const mood = gap > 0.08 ? ' You are ahead of the path.' : '';
+    return '<p class="clm-next">' + line + mood + '</p>';
+  }
+
+  /* Reaching the top, once. Stored on the goal so a second look, a reload or
+     an undone-and-redone milestone cannot play the summit twice. */
+  function maybeSummit(g, now){
+    if (!g || g.summitAt) return;
+    if (goalPct(g, now) < 0.999) return;
+    g.summitAt = dayKey(now);
+    justDone = 'summit:' + g.id;
+    celebrate = 'Summit. ' + g.title + ', done.';
+    tingPlay('summit');
+    buzz(TING_BUZZ.summit);
+    clearTimeout(celebrateTimer);
+    celebrateTimer = setTimeout(() => { celebrate = null; render(); }, 5200);
+  }
+
+  /* A step, read the way Areas reads a commitment, so the same history can be
+     drawn. The keys match stepDone exactly: a daily step is ticked under its
+     own id, a weekly one under w: and a monthly one under m:. */
+  const stepCommit = st => ({
+    key: st.freq === 'daily' ? st.id : st.freq === 'weekly' ? 'w:' + st.id : 'm:' + st.id,
+    label: st.label, target: 0, kind: 'step', days: null,
+    per: st.freq === 'daily' ? 'day' : st.freq === 'weekly' ? 'week' : 'month',
+    note: freqText(st)
+  });
+
+  /* One step: the tick it always had, and underneath it the last 28 days, 12
+     weeks or 6 months, so whether it is actually happening is visible at a
+     glance rather than something to remember. */
+  function stepRowHTML(g, st, now, col){
+    const on = stepDone(st, now);
+    const c = stepCommit(st), s = commitStats(c, now);
+    const unit = c.per === 'day' ? 'days' : c.per === 'week' ? 'weeks' : 'months';
+    const one = c.per === 'day' ? 'day' : c.per;
+    const cells = s.cells.map(x =>
+      '<i class="' + (x.on ? 'on' : '') + (x.now ? ' td' : '') + '"' +
+      (x.on ? ' style="background:' + col + ';border-color:' + col + '"' : '') + '></i>').join('');
+    return '<div class="clm-step' + (on ? ' on' : '') + '">' +
+      '<div class="grow2"><button class="mini' + (on ? ' on' : '') + '" data-step="' + g.id + ':' + st.id + '">' +
+        '<span class="mark" style="' + (on ? 'background:' + col + ';border-color:' + col : '') + '"></span>' +
+        '<span>' + esc(st.label) + '</span><span class="day">' + esc(freqText(st)) + '</span></button>' +
+        '<button class="del" data-delstep="' + g.id + ':' + st.id + '" aria-label="Remove step">×</button></div>' +
+      '<div class="ar-strip clm-hist' + (c.per === 'day' ? '' : ' wide') + '">' +
+        '<div class="ar-sl"><small>' + s.hit + ' of ' + s.of + ' ' + unit +
+          (s.run > 1 ? ' \u00b7 <em>' + s.run + ' ' + one + ' run</em>' : '') +
+          (s.best > s.run && s.best > 1 ? ' \u00b7 best ' + s.best : '') + '</small></div>' +
+        '<div class="ar-cells">' + cells + '</div></div></div>';
+  }
+
+  /* The readings, as the line they make. Across is time from the first
+     reading to today; up is from where you started to the target. A bar says
+     where you are. This says how you got there, which is the part that keeps
+     a person logging. */
+  function measureSparkHTML(g, now, col){
+    const m = measureOf(g), log = (g.log || []).filter(e => e && e.d && e.v != null);
+    if (!m || log.length < 2) return '';
+    const W = 240, H = 44, P = 4;
+    const d0 = log[0].d, d1 = dayKey(now);
+    const span = Math.max(1, daysBetween(d0, d1));
+    const lo = Math.min(m.start, m.target), hi = Math.max(m.start, m.target);
+    const xOf = d => P + Math.max(0, Math.min(1, daysBetween(d0, d) / span)) * (W - 2 * P);
+    const yOf = v => H - P - Math.max(0, Math.min(1, (v - lo) / ((hi - lo) || 1))) * (H - 2 * P);
+    const pts = log.map(e => xOf(e.d).toFixed(1) + ',' + yOf(+e.v).toFixed(1));
+    const last = log[log.length - 1];
+    return '<svg class="clm-spark" viewBox="0 0 ' + W + ' ' + H + '" style="--gc:' + col + '" aria-hidden="true">' +
+      '<line class="clm-spark-t" x1="' + P + '" y1="' + yOf(m.target).toFixed(1) + '" x2="' + (W - P) + '" y2="' + yOf(m.target).toFixed(1) + '"/>' +
+      '<polyline points="' + pts.join(' ') + '"/>' +
+      '<circle cx="' + xOf(last.d).toFixed(1) + '" cy="' + yOf(+last.v).toFixed(1) + '" r="3.5"/></svg>';
+  }
+
   function goalCardHTML(g, now){
     const today = dayKey(now), col = catColor(g.cat);
     const pct = goalPct(g, now), late = goalLate(g, today, now), nxt = goalNext(g, now);
@@ -5402,8 +5675,9 @@
           : left === 0 ? 'Today is the day'
           : 'Date passed · '+goalDate(g.by);
     }
+    sub = Math.round(pct * 100) + '% \u00b7 ' + sub;
     let h = '<div class="gcard'+(late ? ' late' : '')+'" style="--gc:'+col+'">'+
-      '<button class="gcard-h" data-goalopen="'+g.id+'">'+ringHTML(pct, col, 46)+
+      '<button class="gcard-h" data-goalopen="'+g.id+'">'+climbHTML(g, now, true)+
       '<span class="gc-l"><b>'+esc(g.title)+'</b>'+
       '<small'+(late ? ' class="late"' : '')+'>'+esc(sub)+'</small></span>'+
       '<span class="gc-go" aria-hidden="true">›</span></button>';
@@ -5453,10 +5727,11 @@
     }
 
     let h = '<button class="gp-back" data-goalback>‹ All goals</button>'+
-      '<div class="gp-h" style="--gc:'+col+'">'+ringHTML(pct, col, 58)+
+      '<div class="gp-h" style="--gc:'+col+'">'+
       '<div class="gp-ht"><h1>'+esc(g.title)+'</h1>'+
       '<p'+(late ? ' class="late"' : '')+'>'+esc(catOf(g.cat).label)+' · '+esc(when)+'</p></div></div>';
     if (g.why) h += '<p class="gp-why">'+esc(g.why)+'</p>';
+    h += '<div class="clm-wrap">' + climbHTML(g, now, false) + climbNextHTML(g, now) + '</div>';
 
     if (m){
       const v = goalValue(g), span = m.target - m.start;
@@ -5464,6 +5739,7 @@
       h += '<div class="gp-meas"><div class="gp-mh"><span>'+esc(m.label)+'</span>'+
         '<b>'+fmtNum(v)+' of '+fmtNum(m.target)+(m.unit ? ' '+esc(m.unit) : '')+'</b></div>'+
         '<div class="gmeter"><i style="width:'+w.toFixed(1)+'%;background:'+col+'"></i></div>'+
+        measureSparkHTML(g, now, col)+
         '<div class="gp-log"><input id="lg_'+g.id+'" type="number" step="any" inputmode="decimal" '+
           'placeholder="Where are you now?" autocomplete="off">'+
           '<button class="ghostbtn" data-goallog="'+g.id+'">Log it</button></div>';
@@ -5490,15 +5766,9 @@
       '<div class="frow"><input id="mld_'+g.id+'" type="date">'+
       '<button class="go" data-addms="'+g.id+'">Add milestone</button></div></div>';
 
-    h += '<h2>Every week</h2>';
+    h += '<h2>The steps</h2>';
     if (!steps.length) h += '<p class="park-empty">No repeating steps yet. What will you do daily, weekly or monthly to get there?</p>';
-    steps.forEach(st => {
-      const on = stepDone(st, now);
-      h += '<div class="grow2"><button class="mini'+(on ? ' on' : '')+'" data-step="'+g.id+':'+st.id+'">'+
-        '<span class="mark" style="'+(on ? 'background:'+col+';border-color:'+col : '')+'"></span>'+
-        '<span>'+esc(st.label)+'</span><span class="day">'+esc(freqText(st))+'</span></button>'+
-        '<button class="del" data-delstep="'+g.id+':'+st.id+'" aria-label="Remove step">×</button></div>';
-    });
+    steps.forEach(st => { h += stepRowHTML(g, st, now, col); });
     h += '<div class="gform">'+
       '<input id="sl_'+g.id+'" type="text" placeholder="A step you will repeat" autocomplete="off">'+
       '<div class="frow">'+
@@ -5793,7 +6063,7 @@
         unit: String(p.measureUnit || '').slice(0, 16),
         target: +p.measureTarget, start: +p.measureStart || 0
       } : null,
-      log: [], milestones: [], steps: []
+      log: [], milestones: [], steps: [], since: dayKey(clock())
     };
     (p.milestones || []).forEach((ms, i) => {
       if (!gaiOn('ms:'+i)) return;
@@ -14204,7 +14474,7 @@
       const ms = g && (g.milestones || []).find(x => x.id === mid);
       if (!ms) return;
       ms.doneAt = ms.doneAt ? null : today;
-      if (ms.doneAt) markJustDone(mid, 'step');
+      if (ms.doneAt){ markJustDone(mid, 'flag'); maybeSummit(g, now); }
       else tingPlay('undo');
       save(); render(); return;
     }
@@ -14233,7 +14503,7 @@
       if (v == null || isNaN(v)){ if (el) el.focus(); return; }
       clearDraft('lg_'+gid);
       g.log = (g.log || []).concat([{ d:today, v:v }]);
-      buzz(10); save(); render(); return;
+      buzz(10); maybeSummit(g, now); save(); render(); return;
     }
     if ((m = t('[data-goalsave]'))){
       const gid = m.dataset.goalsave, g = S.goals.find(x => x.id === gid); if (!g) return;
@@ -14321,7 +14591,7 @@
       const id = 'g_'+uid8();
       S.goals.push({ id, title:ti.trim().slice(0,120), by:(document.getElementById('gb')||{}).value||'',
         cat:(document.getElementById('gc')||{}).value||(S.categories[0]||{}).id,
-        why:'', measure:null, log:[], milestones:[], steps:[] });
+        why:'', measure:null, log:[], milestones:[], steps:[], since: today });
       openGoal = id; save(); render(); return;
     }
     if ((m = t('[data-addstep]'))){
