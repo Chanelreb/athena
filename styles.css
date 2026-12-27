@@ -3709,3 +3709,241 @@
   #soft-app .rsrow span:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
   #soft-app .rsrow.rshead { color: var(--ghost); font-size: 12px; text-transform: uppercase; letter-spacing: .07em; }
   #soft-app .rsrow.diff span:last-child { color: var(--live); font-weight: 600; }
+
+  /* ==========================================================================
+     The house
+     Pastels for the cards. Four, soft enough that an area's own colour is
+     still the loudest thing on any of them. --bg is redefined with each one so
+     that chips, inputs and rings inside a tinted card sit on it properly.
+     ========================================================================== */
+  :root { --blush: #3D3037; --lilac: #35324A; --butter: #3D362F; --mint: #2D3A38; }
+  html[data-theme="light"] { --blush: #FBEBED; --lilac: #EEEAF8; --butter: #FAF1E2; --mint: #E8F2EC; }
+
+  /* The page itself. Pearl still, with a little of the rose let into one end. */
+  html[data-theme="light"] body {
+    background: linear-gradient(155deg, #F7E9EC 0%, #F0EAF1 42%, #EAE9ED 100%) no-repeat #EAE9ED;
+    min-height: 100vh;
+  }
+
+  /* ---- the rail ---- */
+  @media (min-width: 1000px) {
+    #ath-house:not([hidden]) {
+      display: flex; flex-direction: column; gap: 14px; flex: 0 0 196px;
+      position: sticky; top: 20px; max-height: calc(100vh - 40px); overflow-y: auto; scrollbar-width: none;
+      background: color-mix(in srgb, var(--bg) 72%, transparent);
+      border: 1px solid var(--line); border-radius: 20px; padding: 18px 12px;
+    }
+    #ath-house.slim:not([hidden]) { flex-basis: 58px; padding: 16px 8px; }
+  }
+  #ath-house .hs-brand { display: flex; align-items: center; gap: 9px; padding: 0 6px; min-width: 0; }
+  #ath-house .hs-brand b { font-family: var(--serif, Georgia, serif); font-weight: 400; font-size: 19px; line-height: 1.15; overflow-wrap: anywhere; }
+  #ath-house .hs-brand em { color: var(--live); }
+  #ath-house .hs-brand .amark { width: 24px; height: 24px; flex: 0 0 auto; color: var(--live); }
+  #ath-house .hs-ask {
+    display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; flex: 0 0 auto;
+    border: 0; border-radius: 12px; cursor: pointer; font: inherit; font-size: 14px; font-weight: 600;
+    background: var(--live); color: var(--on-live);
+  }
+  #ath-house .hs-ask .amark { width: 18px; height: 18px; }
+  #ath-house .hs-g { display: flex; flex-direction: column; gap: 1px; }
+  #ath-house h6 {
+    margin: 0 0 4px; padding: 0 10px; font-size: 10.5px; font-weight: 600; letter-spacing: .09em;
+    text-transform: uppercase; color: var(--dim);
+  }
+  #ath-house .hs-r {
+    display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 6px 10px; width: 100%;
+    background: none; border: 0; border-radius: 10px; cursor: pointer; text-align: left;
+    font: inherit; font-size: 14px; color: var(--dim);
+  }
+  #ath-house .hs-r svg { width: 18px; height: 18px; flex: 0 0 auto; }
+  #ath-house .hs-r:hover { background: var(--raise); color: var(--text); }
+  #ath-house .hs-r.on { background: var(--blush); color: var(--text); font-weight: 600; }
+  #ath-house .hs-r.on svg { color: var(--live); }
+  #ath-house button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
+  #ath-house .hs-foot { border-top: 1px solid var(--line); padding-top: 10px; }
+  #ath-house.slim :is(.hs-brand b, .hs-ask span, h6, .hs-r span) { display: none; }
+  #ath-house.slim :is(.hs-brand, .hs-r) { justify-content: center; padding-left: 0; padding-right: 0; }
+
+  /* ---- the name over the door ---- */
+  #soft-app .rm-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px 20px; flex-wrap: wrap; margin: 2px 0 20px; }
+  #soft-app .rm-head h1, #soft-app .hm-hi h1 {
+    font-family: var(--serif); font-weight: 400; margin: 0; letter-spacing: -.015em; line-height: 1.1; text-wrap: balance;
+  }
+  #soft-app .rm-head h1 { font-size: clamp(28px, 4vw, 38px); }
+  #soft-app :is(.rm-head h1, .hm-hi h1, .hm-h h3) em { color: var(--live); font-style: italic; }
+  #soft-app .rm-head p { margin: 6px 0 0; color: var(--dim); font-size: 14.5px; }
+  #soft-app .ar-add .go { border: 0; border-radius: 9px; cursor: pointer; background: var(--live); color: var(--on-live); font-family: inherit; font-weight: 600; }
+  #soft-app .rm-head .go {
+    flex: 0 0 auto; min-height: 42px; padding: 0 18px; border: 0; border-radius: 12px; cursor: pointer;
+    background: var(--live); color: var(--on-live); font: inherit; font-size: 14.5px; font-weight: 600;
+  }
+
+  /* Cards straight on the page, with nothing behind them. */
+  #soft-app.airy, html[data-theme] #soft-app.airy { background: none; border-radius: 0; }
+  @media (max-width: 999px) { #soft-app.airy { padding: 6px 2px 40px; max-width: 760px; } }
+  @media (min-width: 1000px) { #soft-app.airy { padding: 0 6px 40px; } }
+  #soft-app.airy.hasbar { padding-bottom: calc(82px + env(safe-area-inset-bottom)); }
+
+  /* ---- Home ---- */
+  #soft-app .hm-strip {
+    display: flex; gap: 10px; margin-bottom: 22px; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity;
+  }
+  #soft-app .hm-strip::-webkit-scrollbar { display: none; }
+  #soft-app .hm-strip > button {
+    flex: 1 0 112px; height: 118px; padding: 0; border: 0; border-radius: 16px; overflow: hidden;
+    background: var(--blush); cursor: pointer; scroll-snap-align: start;
+  }
+  #soft-app .hm-strip img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  #soft-app .hm-strip.empty { position: relative; width: 100%; padding: 0; border: 0; background: none; cursor: pointer; font: inherit; overflow: hidden; }
+  #soft-app .hm-strip.empty span { flex: 1; height: 92px; border-radius: 16px; background: var(--blush); }
+  #soft-app .hm-strip.empty span:nth-child(2) { background: var(--lilac); }
+  #soft-app .hm-strip.empty span:nth-child(3) { background: var(--butter); }
+  #soft-app .hm-strip.empty span:nth-child(4) { background: var(--mint); }
+  #soft-app .hm-strip.empty b {
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); white-space: nowrap;
+    background: var(--bg); color: var(--text); border-radius: 999px; padding: 8px 16px; font-size: 14px; font-weight: 600;
+  }
+  #soft-app .hm-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; margin-bottom: 20px; }
+  #soft-app .hm-hi { min-width: 0; }
+  #soft-app .hm-hi h1 { font-size: clamp(33px, 5.2vw, 52px); }
+  #soft-app .hm-hi p { margin: 8px 0 0; color: var(--dim); font-size: 14.5px; font-variant-numeric: tabular-nums; }
+  #soft-app .hm-hi .hm-line { font-family: var(--serif); font-size: 17px; color: var(--text); max-width: 46ch; line-height: 1.4; }
+  #soft-app .hm-line cite { font: 12.5px var(--sans); color: var(--dim); white-space: nowrap; }
+  #soft-app .hm-ring { flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; padding-top: 6px; }
+  #soft-app .hm-ring .hprog { margin: 0; }
+
+  #soft-app .hm-week {
+    display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-bottom: 18px;
+    background: var(--bg); border-radius: 18px; padding: 8px;
+  }
+  #soft-app .hm-week button {
+    display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 0 7px; min-width: 0;
+    background: none; border: 0; border-radius: 13px; cursor: pointer; font: inherit; color: var(--text);
+  }
+  #soft-app .hm-week button:hover { background: var(--raise); }
+  #soft-app .hm-week button.was { color: var(--dim); }
+  #soft-app .hm-week small { font-size: 11.5px; color: var(--dim); }
+  #soft-app .hm-week b { font-family: var(--serif); font-weight: 400; font-size: 20px; line-height: 1.2; font-variant-numeric: lining-nums tabular-nums; }
+  #soft-app .hm-week button.on { background: var(--live); color: var(--on-live); }
+  #soft-app .hm-week button.on small { color: inherit; }
+  #soft-app .hm-week span { display: flex; gap: 3px; height: 8px; align-items: center; }
+  #soft-app .hm-week i { width: 5px; height: 5px; border-radius: 50%; }
+  #soft-app .hm-week button.on i:not(.star) { background: var(--on-live) !important; }
+  #soft-app .hm-week i.star { width: auto; height: auto; font-style: normal; font-size: 11px; line-height: 1; color: var(--live); }
+  #soft-app .hm-week button.on i.star { color: inherit; }
+
+  #soft-app .hm-grid { display: grid; grid-template-columns: 1fr; gap: 16px; align-items: start; margin-top: 16px; }
+  #soft-app .hm-grid > div { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  @media (min-width: 720px) { #soft-app .hm-grid { grid-template-columns: 1fr 1fr; } }
+  @media (min-width: 1240px) { #soft-app .hm-grid { grid-template-columns: 1.15fr 1fr 1fr; } }
+  #soft-app .hm-card { background: var(--bg); border: 0; border-radius: 20px; padding: 18px 18px 16px; color: var(--text); font: inherit; text-align: left; min-width: 0; }
+  #soft-app :is(.blush, .lilac, .butter, .mint) { --line: color-mix(in srgb, var(--text) 13%, transparent); }
+  #soft-app .hm-card.blush { background: var(--blush); }
+  #soft-app .hm-card.lilac { background: var(--lilac); }
+  #soft-app .hm-card.butter { background: var(--butter); }
+  /* The accent on a tint is a shade under what small text needs. */
+  html[data-theme="light"] #soft-app :is(.blush, .lilac, .butter) { --live: #8C4F4C; }
+  #soft-app .hm-h { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; }
+  #soft-app .hm-h h3 { font-family: var(--serif); font-weight: 400; font-size: 21px; margin: 0; line-height: 1.2; }
+  #soft-app .hm-h small { color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
+  #soft-app .hm-h .linkish { margin-left: auto; font-size: 13px; }
+  #soft-app .hm-card h4 { font-size: 13px; font-weight: 600; margin: 14px 0 8px; color: var(--dim); }
+  #soft-app .hm-card .chips { margin: 0; padding: 0; }
+  #soft-app .hm-card .chip:not(.on) { background: var(--bg); }
+  #soft-app .hm-card .ar-row:last-child { border-bottom: 0; padding-bottom: 2px; }
+  #soft-app .hm-calm { margin: 0; color: var(--dim); font-size: 14.5px; }
+  #soft-app .hm-more { align-self: flex-start; font-size: 13.5px; margin-top: 8px; }
+  #soft-app .hm-grid > div > .hm-more { margin: -6px 0 0 6px; }
+  #soft-app .hm-grid .rocks { margin: 0; border: 0; border-radius: 20px; background: var(--bg); padding: 18px; }
+  #soft-app .hm-grid .sitprompt { margin: 0; }
+  #soft-app .hm-next { list-style: none; margin: 0; padding: 0; }
+  #soft-app .hm-next li { display: flex; align-items: baseline; gap: 10px; padding: 7px 0; font-size: 14.5px; }
+  #soft-app .hm-next i { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 auto; }
+  #soft-app .hm-next b { flex: 1; min-width: 0; font-weight: 400; overflow-wrap: anywhere; }
+  #soft-app .hm-next .now b { font-weight: 600; }
+  #soft-app .hm-next span { color: var(--dim); font-size: 13px; white-space: nowrap; }
+  #soft-app button.hm-card { cursor: pointer; width: 100%; }
+  #soft-app .hm-blank b { font-family: var(--serif); font-weight: 400; font-size: 22px; line-height: 1.25; display: block; }
+  #soft-app .hm-blank p { margin: 6px 0 0; color: var(--dim); font-size: 14.5px; max-width: 52ch; }
+  #soft-app .hm-goal { display: block; width: 100%; background: none; border: 0; padding: 0; font: inherit; color: var(--text); text-align: left; cursor: pointer; }
+  #soft-app .hm-goal > b { display: block; font-weight: 600; font-size: 14.5px; margin-bottom: 4px; }
+  #soft-app .hm-areas { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 16px 0; }
+  #soft-app .hm-areas button {
+    border: 0; border-radius: 16px; padding: 14px 16px; text-align: left; cursor: pointer; font: inherit; color: var(--text);
+    background: color-mix(in srgb, var(--ac) 20%, var(--bg));
+  }
+  #soft-app .hm-areas b { display: block; font-family: var(--serif); font-weight: 400; font-size: 17px; }
+  #soft-app .hm-areas small { color: var(--dim); font-size: 13px; }
+  #soft-app .hm-do button { background: var(--bg); border: 0; }
+  #soft-app .hm-do button.go { background: var(--live); color: var(--on-live); }
+  @media (max-width: 560px) {
+    #soft-app .hm-hi h1 { font-size: 29px; }
+    #soft-app .hm-top { gap: 10px; }
+    #soft-app .hm-do { display: grid; grid-template-columns: 1fr 1fr; }
+    #soft-app .hm-strip > button { flex-basis: 96px; height: 104px; }
+    #soft-app .hm-areas { grid-template-columns: 1fr 1fr; }
+    #soft-app .hm-week { padding: 5px; gap: 0; }
+  }
+
+  /* ---- countdowns ---- */
+  #soft-app .cdn-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 16px; }
+  #soft-app .cdn {
+    position: relative; overflow: hidden; width: 100%; min-height: 190px; display: flex; align-items: flex-end;
+    border: 0; border-radius: 20px; padding: 18px; text-align: left; cursor: pointer; font: inherit; color: var(--text);
+    background: color-mix(in srgb, var(--ac) 24%, var(--bg));
+  }
+  #soft-app .cdn-in { position: relative; display: block; min-width: 0; }
+  #soft-app .cdn-n { font-family: var(--serif); font-weight: 400; font-size: 60px; line-height: 1; letter-spacing: -.02em; font-variant-numeric: lining-nums; }
+  #soft-app .cdn-n.word { font-size: 38px; font-style: italic; }
+  #soft-app .cdn small { margin-left: 7px; font-size: 15px; }
+  #soft-app .cdn-t { display: block; font-size: 17px; font-weight: 600; margin-top: 8px; line-height: 1.3; overflow-wrap: anywhere; }
+  #soft-app .cdn-d { display: block; font-size: 13.5px; margin-top: 2px; }
+  #soft-app .cdn.big { min-height: 230px; }
+  #soft-app .cdn.big .cdn-n:not(.word) { font-size: 78px; }
+  #soft-app .cdn img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  /* Words over a photograph cannot rely on which photograph it is. */
+  #soft-app .cdn.haspic { color: #FFFFFF; background: #3A3340; }
+  #soft-app .cdn.haspic::after { content: ''; position: absolute; inset: 0; background: linear-gradient(to top, rgba(24,18,26,.82) 0%, rgba(24,18,26,.6) 60%, rgba(24,18,26,.22) 100%); }
+  #soft-app .cdn.haspic .cdn-in { z-index: 1; }
+  #soft-app .cdn .note-img.missing { display: none; }
+  #soft-app .cdn-gone > div { display: flex; align-items: center; gap: 10px; padding: 4px 0; }
+  #soft-app .cdn-gone span { margin-left: auto; color: var(--dim); font-size: 13.5px; }
+  #soft-app .cd-pics { display: flex; gap: 8px; overflow-x: auto; padding: 3px; }
+  #soft-app .cd-pic { flex: 0 0 60px; height: 60px; padding: 0; border: 0; border-radius: 12px; overflow: hidden; cursor: pointer; background: var(--raise); color: var(--dim); font: inherit; font-size: 13px; }
+  #soft-app .cd-pic.on { box-shadow: 0 0 0 2.5px var(--live); }
+  #soft-app .cd-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+  /* ---- the vision board ---- */
+  #soft-app .vb-wall { columns: 2; column-gap: 14px; }
+  @media (min-width: 720px) { #soft-app .vb-wall { columns: 3; } }
+  @media (min-width: 1240px) { #soft-app .vb-wall { columns: 4; } }
+  #soft-app .vb { position: relative; margin: 0 0 14px; break-inside: avoid; border-radius: 18px; overflow: hidden; background: var(--bg); }
+  #soft-app .vb-pic { display: block; width: 100%; padding: 0; border: 0; background: var(--blush); cursor: pointer; }
+  #soft-app .vb-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  #soft-app .vb figcaption { font-family: var(--serif); font-size: 16px; padding: 10px 14px 12px; line-height: 1.3; }
+  #soft-app .vb-fav {
+    position: absolute; right: 8px; top: 8px; width: 36px; height: 36px; border: 0; border-radius: 50%; cursor: pointer; padding: 8px;
+    background: rgba(255,255,255,.88); color: #5B5A60;
+  }
+  #soft-app .vb-fav svg { width: 20px; height: 20px; display: block; }
+  #soft-app .vb-fav.on { color: #A05F5C; }
+  #soft-app .vb-fav.on path { fill: currentColor; }
+  #soft-app .vb-big img { display: block; max-width: 100%; max-height: 52vh; margin: 0 auto 16px; border-radius: 14px; }
+  #soft-app .vb-note { color: var(--dim); margin: 0 0 14px; }
+
+  /* ---- the rooms, on a phone ---- */
+  #soft-app .more-sheet h4 { margin: 14px 0 8px; font-size: 13px; font-weight: 600; color: var(--dim); }
+  #soft-app .more-rooms { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  #soft-app .more-rooms button {
+    display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 10px 12px; border: 0; border-radius: 13px;
+    background: var(--raise); color: var(--text); font: inherit; font-size: 14.5px; text-align: left; cursor: pointer;
+  }
+  #soft-app .more-rooms button.on { background: var(--blush); }
+  #soft-app .more-rooms svg { width: 19px; height: 19px; flex: 0 0 auto; color: var(--live); }
+
+  /* The assistant on Home is one line in a room full of cards, not the room. */
+  #soft-app.airy .askbig { margin: 0; background: var(--bg); border: 0; border-radius: 20px; padding: 14px; }
+  #soft-app.airy .askbig :is(.asklabel, .askhint) { display: none; }
+  #soft-app.airy .askbig .askbar input { background: var(--raise); border-color: transparent; }
+  #soft-app.airy .askbig .asktip { background: var(--raise); border-color: transparent; }
+  #soft-app .hm-grid .rk-h { font-family: var(--serif); font-size: 21px; letter-spacing: 0; text-transform: none; color: var(--text); }

@@ -17,7 +17,7 @@
   // KEEP IN STEP WITH version.json. The running copy compares itself against
   // that file on the server, so if the two drift the check either never fires
   // or fires forever. Both change together, every release.
-  const BUILD = '2026-12-03.4';
+  const BUILD = '2026-12-27.1';
 
   // --- Supabase client & auth ---------------------------------------------
   // The publishable key is public by design; row-level security is what keeps
@@ -440,7 +440,7 @@
     return tz ? wallIn(new Date(), tz) : new Date();
   }
   let ok = true;
-  let view = 'day';
+  let view = 'home';
 
   /* ---------- the phone's own navigation ---------- */
   let pane = 'today';                  // today | grid | ask | capture
@@ -971,7 +971,7 @@
     obApplyChanges(obPlanChanges(ob.start || '07:00', ob.end || '21:00'));
     obSeedHabits();
     S.profile.onboarded = true;
-    ob = null; view = 'day';
+    ob = null; view = 'home';
     save(); render();
   }
 
@@ -1016,7 +1016,7 @@
     S.profile.name = (ob && ob.name ? ob.name : '').trim().slice(0, 40);
     S.categories = DEFAULT_CATS.map(c => Object.assign({}, c));
     firstRun();                 // generic starter, marks onboarded
-    ob = null; view = 'day';
+    ob = null; view = 'home';
     save(); render();
   }
 
@@ -8664,6 +8664,497 @@
       '<div class="ar-col see">' + R + '</div></div>';
   }
 
+  /* ==========================================================================
+     The house
+
+     Athena was an app with tabs. It is a house with rooms now: somewhere to
+     arrive, a list of the parts down the side, and each part a screen of its
+     own. ROOMS is the one list both navigations are drawn from, the rail on a
+     wide screen and the More sheet on a phone, so a room cannot exist in one
+     and be missing from the other.
+
+     A room is not a view. Goals and habits are two rooms in one view, and
+     today and the week are two rooms in another. roomNow and goRoom are the
+     only two places that know that.
+     ========================================================================== */
+  const ROOMS = [
+    { h: 'Every day', r: [
+      ['home', 'Home', 'All of it, at a glance'],
+      ['day', 'Today', 'What today asks of you'],
+      ['week', 'The week', 'Seven days, side by side'],
+      ['tasks', 'Tasks', 'Everything on your list'],
+      ['blocks', 'Blocks', 'The shape of your week'],
+      ['notes', 'Notes', 'What you have kept'] ] },
+    { h: 'Your life', r: [
+      ['areas', 'Areas', 'One part of your life at a time'],
+      ['goals', 'Goals', 'What you are climbing'],
+      ['habits', 'Habits', 'The small things, kept'],
+      ['routines', 'Routines', 'How the day runs'],
+      ['commitments', 'Commitments', 'What you said you would do'] ] },
+    { h: 'Looking forward', r: [
+      ['vision', 'Vision board', 'The life you are building, in pictures'],
+      ['countdowns', 'Countdowns', 'How many sleeps'] ] }
+  ];
+  const GROW_ROOMS = ['habits', 'goals', 'routines', 'commitments'];
+  // These own the whole screen: no schedule beside them, no scratchpad, and
+  // cards sitting straight on the page rather than on one big sheet.
+  const AIRY = ['home', 'vision', 'countdowns'];
+  const isAiry = () => AIRY.indexOf(view) >= 0;
+
+  const roomNow = () => view === 'day' ? (dayMode === 'week' ? 'week' : 'day')
+    : view === 'grow' ? growMode : view;
+
+  function goRoom(where){
+    const cut = String(where).indexOf(':');
+    const id = cut < 0 ? where : where.slice(0, cut);
+    const arg = cut < 0 ? '' : where.slice(cut + 1);
+    moreOpen = false; openDay = null; lastAdded = null;
+    if (id === 'day' || id === 'week'){
+      // Walking into Today means today, not whichever Thursday was being
+      // looked at the last time this room was open.
+      view = 'day'; dayShift = 0; dayMode = id === 'week' ? 'week' : 'today';
+      pane = id === 'week' ? 'grid' : 'today';
+    } else if (GROW_ROOMS.indexOf(id) >= 0){ view = 'grow'; growMode = id; openGoal = null; }
+    else { view = id; if (id === 'areas' && arg) areaCat = arg; }
+    if (typeof window !== 'undefined' && window.scrollTo) window.scrollTo(0, 0);
+    render();
+  }
+
+  const RI = d => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" ' +
+    'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
+  const ROOM_ICON = {
+    home: RI('<path d="M4 11.2 12 4.5l8 6.7"/><path d="M6 9.8V19h12V9.8"/><path d="M10 19v-5h4v5"/>'),
+    day: RI('<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/>'),
+    week: RI('<rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/>'),
+    tasks: RI('<path d="M4 7l1.6 1.6L8.5 5.7M4 16.5l1.6 1.6 2.9-2.9M12 7.5h8M12 17h8"/>'),
+    blocks: RI('<rect x="4" y="4" width="16" height="6" rx="2"/><rect x="4" y="13" width="9" height="7" rx="2"/><rect x="16" y="13" width="4" height="7" rx="1.6"/>'),
+    notes: RI('<path d="M6 4h9l4 4v12H6z"/><path d="M14.5 4v4.5H19M9 13h6M9 16.5h4"/>'),
+    areas: RI('<path d="M12 12V4a8 8 0 1 1-6.9 12z"/><path d="M12 12 5.1 16A8 8 0 0 1 12 4"/>'),
+    goals: RI('<path d="M3 19 9.5 8l4 6.5L16 11l5 8z"/><path d="M9.5 8V4l3 1.2-3 1.2"/>'),
+    habits: RI('<path d="M12 20c0-6 0-8 0-9M12 13c-4 0-6-2-6-6 4 0 6 2 6 6zM12 11c0-3.4 1.8-5.4 5.6-5.4C17.6 9.200 15.800 11 12 11z"/>'),
+    routines: RI('<path d="M19 9a7.500 7.500 0 1 0 .5 5"/><path d="M19.500 4.500V9H15"/>'),
+    commitments: RI('<path d="M12 20 5 13.200a4.300 4.300 0 0 1 6.100-6l.9.9.9-.9a4.300 4.300 0 0 1 6.100 6z"/>'),
+    vision: RI('<rect x="4" y="5" width="16" height="14" rx="3"/><circle cx="9" cy="10" r="1.600"/><path d="m5 17 4.500-4 3 2.500 3-3L20 17"/>'),
+    countdowns: RI('<path d="M7 4h10M7 20h10M8 4c0 5 8 6 8 11v5M16 4c0 5-8 6-8 11v5"/>')
+  };
+
+  // Whose house it is. Every account has its own, so it says so.
+  const hqName = () => {
+    const n = ((S.profile && S.profile.name) || '').trim();
+    return n ? esc(n) + '\u2019s' : 'Athena';
+  };
+
+  /* The rail. Built here rather than written into index.html, because the
+     service worker can hand a phone last week's page with this week's script,
+     and a room list that depends on both arriving together would vanish. */
+  function paintHouse(show){
+    let el = document.getElementById('ath-house');
+    if (!el){
+      if (!show || shell === app) return;
+      el = document.createElement('nav');
+      el.id = 'ath-house'; el.className = 'ath-side house';
+      el.setAttribute('aria-label', 'Rooms');
+      shell.insertBefore(el, shell.firstChild);
+    }
+    el.hidden = !show;
+    if (!show){ el.innerHTML = ''; return; }
+    const here = roomNow();
+    /* Today carries three columns already. On a laptop a fourth full width one
+       would squeeze all of them, so there the rail folds down to its icons and
+       every other room gets the names. */
+    el.classList.toggle('slim', !soloRoom() && window.innerWidth < 1500);
+    el.innerHTML = '<div class="hs-brand">' + HELM + '<b>' + hqName() + ' <em>HQ</em></b></div>' +
+      '<button class="hs-ask" data-houseask title="Ask Athena">' + HELM + '<span>Ask Athena</span></button>' +
+      ROOMS.map(g => '<div class="hs-g"><h6>' + g.h + '</h6>' + g.r.map(r =>
+        '<button class="hs-r' + (here === r[0] ? ' on' : '') + '" data-room="' + r[0] + '" title="' + r[1] + '"' +
+          (here === r[0] ? ' aria-current="page"' : '') + '>' + ROOM_ICON[r[0]] + '<span>' + r[1] + '</span></button>'
+        ).join('') + '</div>').join('') +
+      '<div class="hs-g hs-foot">' +
+        '<button class="hs-r" data-search title="Find anything">' + MAG + '<span>Find anything</span></button>' +
+        '<button class="hs-r" data-settings title="Settings">' + COG + '<span>Settings</span></button></div>';
+  }
+  const soloRoom = () => weekShown() || view === 'areas' || isAiry();
+
+  /* The name over the door. One word of it leans, always the word that matters,
+     which is the whole of the trick those pretty planners are doing. */
+  const ROOM_HEAD = {
+    tasks: ['Everything', 'waiting'], blocks: ['The shape of your', 'week'], notes: ['Worth', 'keeping'],
+    areas: ['The parts of your', 'life'], goals: ['What you are', 'climbing'], habits: ['Small things,', 'kept'],
+    routines: ['How your day', 'runs'], commitments: ['What you', 'said'],
+    vision: ['Vision', 'board'], countdowns: ['How many', 'sleeps']
+  };
+  function roomHeadHTML(sub, extra){
+    const t = ROOM_HEAD[roomNow()];
+    if (!t) return '';
+    return '<div class="rm-head"><div><h1>' + t[0] + ' <em>' + t[1] + '</em></h1>' +
+      (sub ? '<p>' + sub + '</p>' : '') + '</div>' + (extra || '') + '</div>';
+  }
+
+  /* ---------- countdowns ----------
+     { id, title, date:'YYYY-MM-DD', yearly, cat, pic, createdAt }
+     pic is the id of a photo on the vision board, so a trip can wear a picture
+     of where it is going without the same photo being kept twice. */
+  const cdAll = () => (S.countdowns || (S.countdowns = []));
+  const cdFind = id => cdAll().find(c => c.id === id);
+  let cdEdit = null, cdErr = '';
+
+  /* The day it next lands on. A birthday is typed once with whatever year she
+     has, often the year somebody was born, and rolls itself forward. The 29th
+     of February lands on the 28th in a year that has not got one. */
+  function cdNext(c, now){
+    const today = dayKey(now);
+    if (!c.yearly) return c.date;
+    if (c.date >= today) return c.date;
+    const p = c.date.split('-').map(Number);
+    for (let y = now.getFullYear(); ; y++){
+      const last = new Date(y, p[1], 0).getDate();
+      const k = y + '-' + pad(p[1]) + '-' + pad(Math.min(p[2], last));
+      if (k >= today) return k;
+    }
+  }
+  const cdDays = (c, now) => daysBetween(dayKey(now), cdNext(c, now));
+  const cdAhead = now => cdAll().filter(c => cdDays(c, now) >= 0)
+    .sort((a, b) => cdDays(a, now) - cdDays(b, now) || a.title.localeCompare(b.title));
+  const cdGone = now => cdAll().filter(c => cdDays(c, now) < 0)
+    .sort((a, b) => cdDays(b, now) - cdDays(a, now));
+
+  // How many years it makes, for the ones where that is a thing to know.
+  function cdYears(c, now){
+    if (!c.yearly) return 0;
+    return +cdNext(c, now).slice(0, 4) - +c.date.slice(0, 4);
+  }
+
+  function cdCardHTML(c, now, big){
+    const n = cdDays(c, now), on = cdNext(c, now), d = parseDay(on), yrs = cdYears(c, now);
+    const pic = c.pic && visFind(c.pic);
+    return '<button class="cdn' + (big ? ' big' : '') + (pic ? ' haspic' : '') + (n === 0 ? ' now' : '') +
+      '" data-cdopen="' + c.id + '" style="--ac:' + catColor(c.cat) + '">' +
+      (pic ? picHTML(pic) : '') +
+      '<span class="cdn-in">' +
+      (n === 0 ? '<b class="cdn-n word">Today</b>' : n === 1 ? '<b class="cdn-n word">Tomorrow</b>'
+        : '<b class="cdn-n">' + n + '</b><small>sleeps</small>') +
+      '<span class="cdn-t">' + esc(c.title) + '</span>' +
+      '<span class="cdn-d">' + DAYS[d.getDay()] + ' ' + d.getDate() + ' ' + SHORT[d.getMonth()] +
+        (yrs > 0 ? ' \u00b7 ' + yrs + (yrs === 1 ? ' year' : ' years') : '') + '</span></span></button>';
+  }
+
+  function countdownsView(now){
+    const ahead = cdAhead(now), gone = cdGone(now);
+    let h = roomHeadHTML('Trips, birthdays, the day the thing arrives.',
+      '<button class="go" data-cdnew>Add a countdown</button>');
+    h += ahead.length
+      ? '<div class="cdn-grid">' + ahead.map(c => cdCardHTML(c, now, false)).join('') + '</div>'
+      : '<div class="hm-card hm-blank lilac"><b>Nothing to look forward to yet.</b>' +
+        '<p>Add the next trip, or a birthday. A birthday comes round again by itself every year.</p></div>';
+    if (gone.length){
+      h += '<h2>Been and gone</h2><div class="hm-card cdn-gone">' + gone.map(c =>
+        '<div><button class="linkish" data-cdopen="' + c.id + '">' + esc(c.title) + '</button><span>' +
+        goalDate(c.date) + '</span><button class="del" data-cddel="' + c.id + '" aria-label="Remove ' +
+        esc(c.title) + '">\u00d7</button></div>').join('') + '</div>';
+    }
+    return h;
+  }
+
+  function cdOpen(c){
+    cdErr = ''; ['cd_title', 'cd_date', 'cd_yearly', 'cd_cat'].forEach(clearDraft);
+    cdEdit = c ? Object.assign({}, c)
+      : { id: '', title: '', date: '', yearly: false, cat: (S.categories[0] || {}).id, pic: '' };
+    render();
+  }
+  function cdClose(){
+    cdEdit = null; cdErr = ''; ['cd_title', 'cd_date', 'cd_yearly', 'cd_cat'].forEach(clearDraft); render();
+  }
+  // What is on the form goes into the copy before anything redraws it.
+  function cdSync(){
+    const g = id => document.getElementById(id);
+    if (!cdEdit || !g('cd_title')) return;
+    cdEdit.title = g('cd_title').value; cdEdit.date = g('cd_date').value;
+    cdEdit.yearly = g('cd_yearly').checked; cdEdit.cat = g('cd_cat').value;
+  }
+  function cdSave(){
+    cdSync();
+    const title = (cdEdit.title || '').trim().slice(0, 80);
+    if (!title){ cdErr = 'Give it a name first.'; render(); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(cdEdit.date)){ cdErr = 'It needs a date to count to.'; render(); return; }
+    const rec = { id: cdEdit.id || 'cd_' + uid8(), title: title, date: cdEdit.date, yearly: !!cdEdit.yearly,
+      cat: cdEdit.cat, pic: cdEdit.pic || '', createdAt: cdEdit.createdAt || new Date().toISOString() };
+    const at = cdAll().findIndex(c => c.id === rec.id);
+    if (at >= 0) S.countdowns[at] = rec; else S.countdowns.push(rec);
+    save(); cdClose();
+  }
+  function cdDelete(id){
+    markUndo('Countdown removed');
+    S.countdowns = cdAll().filter(c => c.id !== id);
+    save(); cdClose();
+  }
+  function countdownEditorHTML(){
+    const e = cdEdit, pics = visAll();
+    return '<div class="modal-back" data-cdclose></div><div class="modal"><div class="modal-h">' +
+      (e.id ? 'Change the countdown' : 'Counting down to') + '</div>' +
+      '<label class="fld"><span>What is it</span><input id="cd_title" type="text" autocomplete="off" maxlength="80" ' +
+        'placeholder="A trip, a birthday, the big day" value="' + esc(e.title) + '"></label>' +
+      '<div class="fld two"><label><span>When</span><input id="cd_date" type="date" value="' + esc(e.date) + '"></label>' +
+      '<label><span>Area</span><select id="cd_cat">' + S.categories.map(c =>
+        '<option value="' + esc(c.id) + '"' + (c.id === e.cat ? ' selected' : '') + '>' + esc(c.label) + '</option>').join('') +
+        '</select></label></div>' +
+      '<label class="fld chk"><input id="cd_yearly" type="checkbox"' + (e.yearly ? ' checked' : '') + '>' +
+        '<span>Comes round every year, like a birthday</span></label>' +
+      (pics.length ? '<div class="fld"><span>A picture for it</span><div class="cd-pics">' +
+        '<button class="cd-pic none' + (e.pic ? '' : ' on') + '" data-cdpic="">None</button>' +
+        pics.map(p => '<button class="cd-pic' + (e.pic === p.id ? ' on' : '') + '" data-cdpic="' + p.id + '" ' +
+          'aria-label="' + esc(p.caption || 'A photo from your board') + '">' + picHTML(p) + '</button>').join('') +
+        '</div></div>' : '') +
+      (cdErr ? '<p class="ai-error">' + esc(cdErr) + '</p>' : '') +
+      '<div class="modal-actions">' +
+        (e.id ? '<button class="ghost danger" data-cddel="' + e.id + '">Remove</button>' : '') +
+        '<span style="flex:1"></span><button class="ghost" data-cdclose>Cancel</button>' +
+        '<button class="go" data-cdsave>Save</button></div></div>';
+  }
+
+  /* ---------- the vision board ----------
+     { id, path, w, h, caption, fav, createdAt }
+     The files live in the same private store as the note photos, under the same
+     first folder, so the rules that stop anybody else reading those already
+     cover these. The record holds the path and never a link. */
+  const VISION_MAX = 60;
+  const visAll = () => (S.vision || (S.vision = []));
+  const visFind = id => visAll().find(p => p.id === id);
+  let visEdit = null, visBusy = '', visErr = '';
+  const visSweep = {};
+
+  // The ones she has starred, then the newest, so the strip along the top of
+  // Home is never empty while there is anything on the board at all.
+  const visFront = n => visAll().slice().sort((a, b) =>
+    (b.fav ? 1 : 0) - (a.fav ? 1 : 0) || String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, n);
+
+  /* A photo that has already been shown is written straight in. Everything here
+     is redrawn on every tick, and going back through the link lookup each time
+     made the whole strip blink whenever a habit was ticked underneath it. */
+  function picHTML(p){
+    const hit = imgUrls[p.path];
+    return '<img alt="' + esc(p.caption || '') + '" data-imgpath="' + esc(p.path) + '"' +
+      (hit && hit.exp > Date.now() && imgShown[p.path] ? ' data-loaded="1" src="' + esc(hit.url) + '"' : '') + '>';
+  }
+
+  async function visionAdd(files){
+    visErr = '';
+    const list = Array.prototype.slice.call(files || []).filter(f => /^image\//.test(f.type || '') ||
+      /\.(jpe?g|png|gif|webp|heic|heif|avif|bmp)$/i.test(f.name || ''));
+    if (!list.length){ visErr = 'That did not look like a photo.'; render(); return; }
+    if (!cloud || !session){
+      visErr = 'Not signed in on this device, so there is nowhere safe to put a photo.'; render(); return;
+    }
+    const room = VISION_MAX - visAll().length;
+    if (room <= 0){ visErr = 'The board holds ' + VISION_MAX + ' and it is full. Take one down first.'; render(); return; }
+    const take = list.slice(0, room);
+    for (let i = 0; i < take.length; i++){
+      visBusy = take.length > 1 ? 'Putting up ' + (i + 1) + ' of ' + take.length + '\u2026' : 'Putting it up\u2026';
+      render();
+      try {
+        const shrunk = await shrinkImage(take[i]);
+        const id = 'vb_' + uid8();
+        const path = session.user.id + '/vision/' + id + '.jpg';
+        const { error } = await sb.storage.from('note-images')
+          .upload(path, shrunk.blob, { contentType: 'image/jpeg', upsert: false });
+        if (error) throw error;
+        // Read S again here, not before the wait: a sync can have replaced it.
+        visAll().push({ id: id, path: path, w: shrunk.w, h: shrunk.h, caption: '', fav: false,
+          createdAt: new Date().toISOString() });
+        save();
+      } catch (e){
+        const p = photoProblem(e);
+        visErr = (p.plain ? p.plain + ' ' : '') + '[' + p.raw + '] \u00b7 v' + BUILD;
+        logPhoto('vision upload failed: ' + p.raw);
+        break;
+      }
+    }
+    if (!visErr && list.length > room) visErr = 'Added ' + room + '. The board holds ' + VISION_MAX + '.';
+    visBusy = ''; render();
+  }
+
+  function visDelete(id){
+    const p = visFind(id);
+    if (!p) return;
+    markUndo('Photo taken down');
+    S.vision = visAll().filter(x => x.id !== id);
+    visEdit = null; clearDraft('vb_cap'); save(); render();
+    // The file waits for the undo bar to go. Undo puts the record back, and a
+    // record pointing at a file that has been deleted is a hole in the board.
+    // One clock per photo: down, undo, down, undo would otherwise leave the
+    // first clock running, and it would fire inside the second undo's window.
+    clearTimeout(visSweep[id]);
+    visSweep[id] = setTimeout(() => {
+      delete visSweep[id];
+      if (visFind(id)) return;
+      if (cloud && session) sb.storage.from('note-images').remove([p.path]).catch(() => {});
+    }, 12000);
+  }
+  function visSaveCaption(){
+    const p = visFind(visEdit), el = document.getElementById('vb_cap');
+    if (p && el && p.caption !== el.value.trim()){ p.caption = el.value.trim().slice(0, 80); save(); }
+    visEdit = null; clearDraft('vb_cap'); render();
+  }
+
+  const visNote = () => (visBusy ? '<p class="vb-note">' + esc(visBusy) + '</p>' : '') +
+    (visErr ? '<p class="ai-error">' + esc(visErr) + '</p>' : '');
+
+  function visionView(){
+    const all = visFront(VISION_MAX);
+    let h = roomHeadHTML('The life you are building, where you can see it.',
+      '<button class="go" data-visadd>Add photos</button>') + visNote();
+    if (!all.length)
+      return h + '<button class="hm-card hm-blank blush" data-visadd><b>An empty wall.</b>' +
+        '<p>The trip, the kitchen, the person you are becoming. Choose a few photos and they go up here, ' +
+        'and your favourites sit along the top of Home every morning.</p></button>';
+    return h + '<div class="vb-wall">' + all.map(p =>
+      '<figure class="vb"><button class="vb-pic" data-visopen="' + p.id + '" style="aspect-ratio:' +
+        (p.w || 4) + '/' + (p.h || 3) + '" aria-label="' + esc(p.caption || 'Open this photo') + '">' + picHTML(p) + '</button>' +
+      '<button class="vb-fav' + (p.fav ? ' on' : '') + '" data-visfav="' + p.id + '" aria-pressed="' + !!p.fav + '" ' +
+        'aria-label="Keep on Home" title="Keep on Home">' + ROOM_ICON.commitments + '</button>' +
+      (p.caption ? '<figcaption>' + esc(p.caption) + '</figcaption>' : '') + '</figure>').join('') + '</div>';
+  }
+  function visionEditorHTML(){
+    const p = visFind(visEdit);
+    if (!p) return '';
+    return '<div class="modal-back" data-visclose></div><div class="modal vb-modal">' +
+      '<div class="vb-big">' + picHTML(p) + '</div>' +
+      '<label class="fld"><span>What is it</span><input id="vb_cap" type="text" maxlength="80" autocomplete="off" ' +
+        'placeholder="Lisbon in April" value="' + esc(p.caption || '') + '"></label>' +
+      '<div class="modal-actions"><button class="ghost danger" data-visdel="' + p.id + '">Take it down</button>' +
+        '<button class="ghost" data-visfav="' + p.id + '">' + (p.fav ? 'Off Home' : 'Keep on Home') + '</button>' +
+        '<span style="flex:1"></span><button class="go" data-visclose>Done</button></div></div>';
+  }
+
+  /* ---------- Home ----------
+     Where you arrive. Nothing on it is new information: every card is a window
+     into a room, and everything you would tick in that room ticks from here. */
+  function homeNeeds(now){
+    const today = dayKey(now);
+    return openTasks(now).filter(tk => {
+      if (tk.hold && tk.id !== justDone) return false;
+      if (!tk.repeat) return !!tk.due && tk.due <= today;
+      // A daily one, or one that named today. A plain weekly task has all week
+      // and would sit here for seven days looking late.
+      return taskAvailableOn(tk, now) && (tk.repeat.freq === 'daily' || !!repDays(tk) || !!repMonthday(tk));
+    }).sort(taskSorter(now));
+  }
+  function homeAhead(now){
+    const t = now.getHours() * 60 + now.getMinutes();
+    return blocksForDate(now).filter(b => !b.allDay && b.s && mins(b.e) > t)
+      .map(b => ({ s: mins(b.s), e: mins(b.e), t: b.t, col: catColor(b.c) }))
+      .concat(meetingsOn(now).filter(m => !isBanner(m) && m.em > t)
+        .map(m => ({ s: m.sm, e: m.em, t: m.ev.title || m.ev.subject || 'Busy', col: 'var(--meet)' })))
+      .sort((a, b) => a.s - b.s || a.e - b.e);
+  }
+  // The goal with the nearest date that is still being climbed.
+  const homeGoal = () => (S.goals || []).filter(g => !g.summitAt)
+    .sort((a, b) => String(a.by || '9999').localeCompare(String(b.by || '9999')))[0];
+
+  function homeWeekHTML(now){
+    // Two behind, four ahead. Monday to Sunday would be a row of days already
+    // gone by the time the weekend comes round.
+    const mon = new Date(now), today = dayKey(now);
+    mon.setDate(mon.getDate() - 2);
+    let h = '<div class="hm-week">';
+    for (let i = 0; i < 7; i++){
+      const d = new Date(mon); d.setDate(mon.getDate() + i);
+      const dk = dayKey(d), seen = {};
+      blocksForDate(d).forEach(b => { if (b.c) seen[b.c] = 1; });
+      const cats = Object.keys(seen).slice(0, 4);
+      const cd = cdAll().find(c => cdNext(c, now) === dk);
+      h += '<button class="' + (dk === today ? 'on' : dk < today ? 'was' : '') + '" data-homeday="' + dk + '" ' +
+        'aria-label="' + DAYS[d.getDay()] + ' ' + d.getDate() + (cd ? ', ' + esc(cd.title) : '') + '">' +
+        '<small>' + SD[d.getDay()] + '</small><b>' + d.getDate() + '</b><span>' +
+        (cd ? '<i class="star" title="' + esc(cd.title) + '">\u2665</i>'
+            : cats.map(c => '<i style="background:' + catColor(c) + '"></i>').join('')) + '</span></button>';
+    }
+    return h + '</div>';
+  }
+
+  const hmHead = (title, lean, room, side) => '<div class="hm-h"><h3>' + title +
+    (lean ? ' <em>' + lean + '</em>' : '') + '</h3>' + (side ? '<small>' + side + '</small>' : '') +
+    (room ? '<button class="linkish" data-room="' + room + '">Open</button>' : '') + '</div>';
+
+  function homeHTML(now){
+    const hr = now.getHours(), today = dayKey(now);
+    const part = hr < 12 ? 'morning' : hr < 17 ? 'afternoon' : 'evening';
+    const name = ((S.profile && S.profile.name) || '').trim();
+    const pics = visFront(7);
+    const doy = Math.floor((now - new Date(now.getFullYear(), 0, 0)) / 86400000);
+    const known = knownLine(now), line = LINES[doy % LINES.length];
+
+    let h = pics.length
+      ? '<div class="hm-strip">' + pics.map(p => '<button data-room="vision" aria-label="' +
+          esc(p.caption || 'Your vision board') + '">' + picHTML(p) + '</button>').join('') + '</div>'
+      : '<button class="hm-strip empty" data-visadd><span></span><span></span><span></span><span></span>' +
+          '<b>Put your own photos along the top</b></button>';
+    h += visNote();
+
+    h += '<div class="hm-top"><div class="hm-hi"><h1>Good <em>' + part + (name ? ',' : '') + '</em>' +
+      (name ? ' ' + esc(name) : '') + '</h1><p>' + DAYS[now.getDay()] + ' ' + now.getDate() + ' ' + MON[now.getMonth()] +
+      ' \u00b7 ' + clockOf(pad(hr) + ':' + pad(now.getMinutes())) + '</p>' +
+      '<p class="hm-line">' + esc(known || line.t) + (!known && line.by ? ' <cite>' + esc(line.by) + '</cite>' : '') + '</p></div>' +
+      '<div class="hm-ring">' + dayProgressHTML() + '<div class="greetbtns">' + briefBtnHTML('cog spk') +
+      (paned() ? '<button class="cog mag" data-search aria-label="Find anything">' + MAG + '</button>' +
+        '<button class="cog" data-settings aria-label="Settings">' + COG + '</button>' : '') + '</div></div></div>';
+
+    h += homeWeekHTML(now) + hardBannerHTML(now) + slipHTML(now) + offerHTML(now);
+    if (!paned()) h += '<div class="askbig">' + askBarHTML() + '</div>';
+
+    // The first column is the doing, the second the day, the third what it is
+    // all for. On a phone they stack in that order, which is the order of use.
+    let a = '', b = '', c = '';
+    a += (rocksHTML(now) || morningPromptHTML(now)) + sessionPromptHTML(now);
+    const needs = homeNeeds(now), shown = needs.slice(0, 6);
+    a += '<section class="hm-card">' + hmHead('Needs', 'you', 'tasks', needs.length ? String(needs.length) : '') +
+      (shown.length ? shown.map(tk => {
+        const lab = tk.due && !tk.repeat ? dueLabel(tk.due, now, tk.dateType) : null, on = taskDone(tk, now);
+        return '<div class="ar-row' + (lab && lab.late ? ' late' : '') + (on ? ' on' : '') + '" style="--ac:' + catColor(tk.cat) + '">' +
+          '<button class="ar-tick" data-tasktoggle="' + tk.id + '|' + today + '" aria-label="Tick off ' + esc(tk.title) + '"></button>' +
+          '<button class="ar-t" data-taskedit="' + tk.id + '"><span class="ar-n">' + esc(tk.title) + '</span><em>' +
+          esc(lab ? lab.text : repeatLabel(tk.repeat)) + '</em></button></div>';
+      }).join('') + (needs.length > shown.length
+        ? '<button class="linkish hm-more" data-room="tasks">and ' + (needs.length - shown.length) + ' more</button>' : '')
+      : '<p class="hm-calm">Nothing due and nothing overdue.</p>') + '</section>';
+
+    const ahead = homeAhead(now), nowM = hr * 60 + now.getMinutes();
+    b += '<section class="hm-card lilac">' + hmHead('What is', 'next', 'day') + (ahead.length
+      ? '<ul class="hm-next">' + ahead.slice(0, 4).map(x => '<li' + (x.s <= nowM ? ' class="now"' : '') + '>' +
+          '<i style="background:' + x.col + '"></i><b>' + esc(x.t) + '</b><span>' +
+          (x.s <= nowM ? 'until ' + clockOf(fmtM(x.e)) : clockOf(fmtM(x.s))) + '</span></li>').join('') + '</ul>'
+      : '<p class="hm-calm">Nothing else booked today.</p>') + '</section>';
+    const loose = looseHabits(), daily = loose.filter(x => !x.w), weekly = loose.filter(x => x.w);
+    if (loose.length){
+      const kept = daily.filter(x => isDone(x.id, today, x.target)).length;
+      b += '<section class="hm-card blush">' + hmHead('Every', 'day', 'habits', daily.length ? kept + ' of ' + daily.length : '') +
+        (daily.length ? chipsHTML(now, false) : '') +
+        (weekly.length ? '<h4>This week</h4>' + chipsHTML(now, true) : '') + '</section>';
+    }
+    if (timerRunning()) b += '<section class="hm-card">' + timerHTML() + '</section>';
+    // The phone has a whole tab for this. Twice would be once too many.
+    if (!paned()) b += '<section class="hm-card">' + hmHead('Empty your', 'head') + parkHTML(today, true) + '</section>';
+
+    const cds = cdAhead(now);
+    c += cds.length
+      ? cdCardHTML(cds[0], now, true) + (cds.length > 1 ? '<button class="linkish hm-more" data-room="countdowns">and ' +
+          (cds.length - 1) + ' more to look forward to</button>' : '')
+      : '<button class="hm-card hm-blank butter" data-cdnew><b>What are you looking forward to?</b>' +
+          '<p>Name it and Athena counts the sleeps.</p></button>';
+    const g = homeGoal();
+    if (g) c += '<section class="hm-card">' + hmHead('The', 'climb', 'goals') +
+      '<button class="hm-goal" data-gotogoal="' + g.id + '"><b>' + esc(g.title) + '</b>' + climbHTML(g, now, false) + '</button></section>';
+
+    h += '<div class="hm-grid"><div>' + a + '</div><div>' + b + '</div><div>' + c + '</div></div>';
+
+    h += '<div class="hm-areas">' + S.categories.map(x => '<button data-room="areas:' + esc(x.id) + '" style="--ac:' +
+      catColor(x.id) + '"><b>' + esc(x.label) + '</b><small>' + esc(areaPulse(x.id, now)) + '</small></button>').join('') + '</div>';
+
+    h += '<div class="dayadd hm-do">' + snapBtn('ai-btn') + '<button data-newon="' + today + '">+ New event</button>' +
+      '<button class="ai-btn" data-aiopen>\u2726 Dump a list</button>' +
+      '<button' + ((hr >= eveHour() && !tomorrowSorted()) ? ' class="go"' : '') + ' data-tomorrow>Set up tomorrow</button></div>';
+    return h;
+  }
+
   /* ---------- tasks view ---------- */
   let showDone = false;
 
@@ -9426,7 +9917,9 @@
     more:    '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5.5" cy="12" r="1.7"/>' +
              '<circle cx="12" cy="12" r="1.7"/><circle cx="18.5" cy="12" r="1.7"/></svg>'
   };
-  const PANES = [['today','Today'], ['grid','Day'], ['ask','Ask'], ['capture','Capture']];
+  // Home took Today's place at the front. Everything Today asks to be ticked
+  // is on Home, and Today itself is the second room under More.
+  const PANES = [['home','Home'], ['grid','Day'], ['ask','Ask'], ['capture','Capture']];
 
   /* Where a thumb already is. The row along the top said where you could go
      and showed nothing; this says the same in the place your hand is anyway,
@@ -9436,40 +9929,38 @@
     '<input id="snapfile" type="file" accept="image/*" capture="environment" hidden>' +
     // No capture on this one. A bill is in front of you and an invitation is
     // already on your phone, so this one should open the roll, not the lens.
-    '<input id="askfile" type="file" accept="image/*" hidden>';
+    '<input id="askfile" type="file" accept="image/*" hidden>' +
+    '<input id="visionfile" type="file" accept="image/*" multiple hidden>';
 
   function bottomBarHTML(){
     if (!paned()) return '';
     // While the sheet is open you are in More, whatever is behind it.
     const onDay = view === 'day' && !moreOpen;
+    let any = false;
     let h = '<nav class="bbar" aria-label="Athena">';
     PANES.forEach(p => {
-      const lit = onDay && pane === p[0];
+      const lit = !moreOpen && (p[0] === 'home' ? view === 'home' : onDay && pane === p[0]);
+      any = any || lit;
       h += '<button class="bb' + (lit ? ' on' : '') + '" data-pane="' + p[0] + '"' +
         (lit ? ' aria-current="page"' : '') + '>' +
-        (p[0] === 'ask' ? HELM : BB[p[0]]) + '<span>' + p[1] + '</span></button>';
+        (p[0] === 'ask' ? HELM : p[0] === 'home' ? ROOM_ICON.home : BB[p[0]]) + '<span>' + p[1] + '</span></button>';
     });
-    h += '<button class="bb' + (onDay ? '' : ' on') + '" data-moreopen>' +
+    h += '<button class="bb' + (any ? '' : ' on') + '" data-moreopen>' +
       BB.more + '<span>More</span></button>';
     return h + '</nav>';
   }
 
-  /* The four places that used to be tabs. They are not things you are in and
-     out of all day, which is exactly why they were costing a fifth of the
+  /* The rest of the house. They are not things you are in and out of all day,
+     which is exactly why they were costing a fifth of the
      screen to sit there being available. */
   function moreSheetHTML(){
-    const items = [
-      ['blocks', 'Blocks',  'The shape of your week'],
-      ['tasks',  'Tasks',   'Everything on your list'],
-      ['areas',  'Areas',    'One part of your life at a time, and how it is going'],
-      ['grow',   'Grow',    'Habits, goals, routines and what you said you would do'],
-      ['notes',  'Notes',   'What you have kept']
-    ];
+    const here = roomNow();
     let h = '<div class="modal-back" data-moreclose></div>';
-    h += '<div class="modal more-sheet"><div class="modal-h">More</div>';
-    h += '<div class="morelist">' + items.map(x =>
-      '<button class="morerow' + (view === x[0] ? ' on' : '') + '" data-view="' + x[0] + '">' +
-      '<b>' + x[1] + '</b><em>' + esc(x[2]) + '</em></button>').join('') + '</div>';
+    h += '<div class="modal more-sheet"><div class="modal-h">' + hqName() + ' HQ</div>';
+    // Home is already under a thumb, so the sheet starts with what is not.
+    h += ROOMS.map(g => '<h4>' + g.h + '</h4><div class="more-rooms">' + g.r.filter(r => r[0] !== 'home').map(r =>
+      '<button class="' + (here === r[0] ? 'on' : '') + '" data-room="' + r[0] + '">' + ROOM_ICON[r[0]] +
+      '<span>' + r[1] + '</span></button>').join('') + '</div>').join('');
     h += '<div class="modal-actions">' +
       '<button class="ghost" data-settings>Settings</button><span style="flex:1"></span>' +
       '<button class="go" data-moreclose>Close</button></div>';
@@ -9597,11 +10088,12 @@
     const L = document.getElementById('ath-left'), R = document.getElementById('ath-right');
     if (!L || !R) return;
     const busy = loadFailed || bootBroken || ob || needsOnboarding() || (cloud && !session);
+    paintHouse(panelsOn() && !busy);
     // Seven days side by side is a different job from one day, and it needs
     // the whole screen to be readable or draggable at all. A section is the
     // other one: two columns of it squeezed into the middle third of the
     // screen is one column of it twice.
-    const solo = weekShown() || view === 'areas';
+    const solo = soloRoom();
     if (shell.classList) shell.classList.toggle('solo', solo && panelsOn() && !busy);
     if (!panelsOn() || busy || solo){
       L.hidden = R.hidden = true; L.innerHTML = R.innerHTML = '';
@@ -9901,6 +10393,13 @@
     });
 
     shell.addEventListener('change', e => {
+      if (e.target && e.target.id === 'visionfile'){
+        // Copied out first. The list belongs to the input and empties with it.
+        const picked = Array.prototype.slice.call(e.target.files || []);
+        e.target.value = '';
+        visionAdd(picked);
+        return;
+      }
       if (e.target && e.target.id === 'askfile'){
         const f = e.target.files && e.target.files[0];
         e.target.value = '';          // so the same picture twice still fires
@@ -10527,11 +11026,11 @@
     // Before anything is measured. S is replaced by loading, restoring,
     // undoing and resetting, and this is the one line all four pass through.
     dayWindow();
-    if ((loadFailed || bootBroken) && !workLocal){ app.classList.remove('wide'); paint(loadFailedHTML()); return; }
+    if ((loadFailed || bootBroken) && !workLocal){ app.classList.remove('wide', 'airy'); paint(loadFailedHTML()); return; }
     // `ob` is also set when someone reruns setup from Settings, which is why
     // this is not gated on needsOnboarding alone.
     if (ob || needsOnboarding()){
-      app.classList.remove('wide');
+      app.classList.remove('wide', 'airy');
       paint(onboardingHTML() + (undoState
         ? '<div class="undobar"><span>' + esc(undoState.label) + '</span>' +
           '<button data-undo>Undo</button></div>'
@@ -10551,7 +11050,7 @@
     h += clashBar;
     // On a phone this is Today's own header rather than a lid on all four
     // tabs: the same 241 pixels, four times over, saying nothing new.
-    if (inPane('today')){
+    if (view === 'day' && inPane('today')){
     // The daily drawing now sits with the greeting where it belongs, and the
     // settings control is a cog that looks like what it does.
     h += '<div class="greet"><div class="gtxt"><h1>'+greet+name+
@@ -10583,21 +11082,20 @@
     }
     }
 
+    else if (view !== 'day' && !isAiry() && !(view === 'grow' && openGoal)) h += roomHeadHTML();
+
     // Blocks are a top-level place now, not a mode hidden inside the week. Today
     // and the whole week are two views of the same calendar, so they share a tab
     // and a toggle instead of spending two slots in the row.
     const seg =
-      (paned() ? '' : '<div class="seg">'+
-        [['day','Day'],['blocks','Blocks'],['tasks','Tasks'],['areas','Areas'],['grow','Grow'],['notes','Notes']].map(v =>
-          '<button data-view="'+v[0]+'"'+(view===v[0]?' class="on"':'')+'>'+v[1]+'</button>').join('')+
-        '</div>')+
       // The day and the week are two views of the same calendar, so the toggle
       // sits with the calendar rather than taking a slot of its own.
       (view==='day' && inPane('grid') ? '<div class="seg sub">'+
         [['today','Today'],['week','Whole week']].map(m =>
           '<button data-daymode="'+m[0]+'"'+(dayMode===m[0]?' class="on"':'')+'>'+m[1]+'</button>').join('')+
         '</div>' : '')+
-      (view==='grow' ? '<div class="seg sub">'+
+      // Rooms of their own down the side where there is a side.
+      (view==='grow' && paned() ? '<div class="seg sub">'+
         [['habits','Habits'],['goals','Goals'],['routines','Routines'],['commitments','Commitments']].map(m =>
           '<button data-growmode="'+m[0]+'"'+(growMode===m[0]?' class="on"':'')+'>'+m[1]+'</button>').join('')+
         '</div>' : '')+
@@ -10607,6 +11105,7 @@
     app.classList.toggle('wide', weekShown() && gridShown());
     // Room at the foot of the page for the bar that is fixed over it.
     app.classList.toggle('hasbar', paned());
+    app.classList.toggle('airy', isAiry());
 
     if (paned() && inPane('grid')) h += dateNav(vd, now);
     // Above the ask box, above the day, above everything. A deadline that is
@@ -10640,7 +11139,8 @@
     // every view, because the middle is the working column and the assistant
     // works on whatever is in it. On a phone it is the Day only, and a button
     // elsewhere, where a line would be asking about a week you cannot see.
-    if (!paned()) h += '<div class="askbig">' + askBarHTML() + '</div>';
+    if (isAiry()) { /* Home puts it where it wants it; a board has no use for it. */ }
+    else if (!paned()) h += '<div class="askbig">' + askBarHTML() + '</div>';
     else if (inPane('ask')) h += '<div class="askbig asktab">' + askBarHTML() + '</div>';
 
     if (view === 'day'){
@@ -10653,6 +11153,9 @@
       else if (pane === 'grid')    h += dayRail(vd, now, 'grid');
       else if (pane === 'capture') h += captureHTML(vd);
     }
+    else if (view === 'home') h += homeHTML(now);
+    else if (view === 'vision') h += visionView();
+    else if (view === 'countdowns') h += countdownsView(now);
     else if (view === 'blocks') h += blocksManagerHTML(now);
     else if (view === 'tasks')  h += tasksView(now);
     else if (view === 'areas')  h += areasView(now);
@@ -10688,6 +11191,8 @@
     if (editing) h += editorHTML();
     if (taskEdit) h += taskEditorHTML();
     if (habEdit) h += habitEditorHTML();
+    if (cdEdit) h += countdownEditorHTML();
+    if (visEdit) h += visionEditorHTML();
     if (noteEdit) h += noteEditorHTML();
     if (morning) h += morningHTML(now);
     else if (placing) h += placingHTML(now);
@@ -10934,6 +11439,11 @@
       L.push('  ' + tk.id + ' ' + tk.title + ' [' + bits.join(', ') + ']');
     });
 
+    if (cdAhead(now).length){
+      L.push('');
+      L.push('Counting down to (read only, you cannot change these):');
+      cdAhead(now).slice(0, 12).forEach(c => L.push('  ' + c.title + ' on ' + cdNext(c, now) + ', ' + cdDays(c, now) + ' days away'));
+    }
     if ((S.goals || []).length){
       L.push('');
       L.push('Goals:');
@@ -12097,9 +12607,9 @@
   /* Each one names what it needs. `find` returning nothing drops the step
      rather than pointing at the middle of the screen and hoping. */
   const POINTS = [
-    { sel: '.segrow .seg',  t: 'Five places',
-      p: 'Day is where you live. Blocks is the shape of your week, Tasks is everything ' +
-         'waiting, Grow holds habits and goals, and Notes is for the rest.' },
+    { sel: '#ath-house, .bbar',  t: 'The rooms',
+      p: 'Home is where you arrive. Every other part of your life has a room of its own, ' +
+         'and this is how you walk between them.' },
     { sel: '.hprog',        t: 'How today is going',
       p: 'Blocks and habits kept, out of what today asked for. Tasks are left out on ' +
          'purpose: an open list never empties, and a ring that cannot fill is a telling off.' },
@@ -12543,6 +13053,9 @@
     });
     add('Goals', goals);
 
+    add('Countdowns', cdAll().filter(c => hit(c.title)).map(c => ({ act: 'countdown:' + c.id, c: c.cat, t: c.title,
+      sub: '', meta: goalDate(cdNext(c, clock())) })));
+
     const routines = [];
     routinesAll().forEach(r => {
       if (!hit(r.name, catName(r.cat))) return;
@@ -12635,6 +13148,7 @@
       view = 'day'; dayMode = 'today'; render(); return;
     }
     if (kind === 'goal'){ view = 'grow'; growMode = 'goals'; openGoal = id; render(); return; }
+    if (kind === 'countdown'){ view = 'countdowns'; cdOpen(cdFind(id)); return; }
     if (kind === 'routine'){ view = 'grow'; growMode = 'routines'; render(); return; }
     if (kind === 'habit'){ view = 'grow'; growMode = 'habits'; render(); return; }
     if (kind === 'note'){ noteEdit = findNote(id) || null; imgError = ''; render(); return; }
@@ -13956,7 +14470,41 @@
     }
     if ((m = t('[data-offergo]'))){ offerGo(m.dataset.offergo); return; }
     if ((m = t('[data-offeroff]'))){ offerDismiss(m.dataset.offeroff); return; }
+    if ((m = t('[data-room]'))){ goRoom(m.dataset.room); return; }
+    if ((m = t('[data-homeday]'))){
+      const dk = m.dataset.homeday;
+      goRoom('day'); dayShift = daysBetween(today, dk);
+      if (paned()) pane = 'grid';
+      render(); return;
+    }
+    if (t('[data-houseask]')){
+      // Whichever room this is, the box may not be in it. Home always has one.
+      if (!document.getElementById('ask_q')) goRoom('home');
+      const q = document.getElementById('ask_q');
+      if (q){ q.scrollIntoView({ block: 'center' }); q.focus(); }
+      return;
+    }
+    if (t('[data-cdnew]')){ cdOpen(null); return; }
+    if ((m = t('[data-cdopen]'))){ cdOpen(cdFind(m.dataset.cdopen)); return; }
+    if ((m = t('[data-cdpic]'))){ cdSync(); cdEdit.pic = m.dataset.cdpic; render(); return; }
+    if ((m = t('[data-cddel]'))){ cdDelete(m.dataset.cddel); return; }
+    if (t('[data-cdsave]')){ cdSave(); return; }
+    if (t('[data-cdclose]')){ cdClose(); return; }
+    if (t('[data-visadd]')){
+      const f = document.getElementById('visionfile');
+      if (f){ f.value = ''; f.click(); }
+      return;
+    }
+    if ((m = t('[data-visfav]'))){
+      const p = visFind(m.dataset.visfav);
+      if (p){ p.fav = !p.fav; save(); render(); }
+      return;
+    }
+    if ((m = t('[data-visopen]'))){ visEdit = m.dataset.visopen; clearDraft('vb_cap'); render(); return; }
+    if ((m = t('[data-visdel]'))){ visDelete(m.dataset.visdel); return; }
+    if (t('[data-visclose]')){ visSaveCaption(); return; }
     if ((m = t('[data-pane]'))){
+      if (m.dataset.pane === 'home'){ goRoom('home'); return; }
       pane = m.dataset.pane;
       // Coming back to the Day from somewhere under More.
       view = 'day'; moreOpen = false;
@@ -14973,7 +15521,7 @@
   }
   function renderAuth(){
     clearTimeout(codeTimer);
-    app.classList.remove('wide');
+    app.classList.remove('wide', 'airy');
     app.innerHTML = loginHTML();
     const i = document.getElementById('auth_email');
     if (i && drafts['auth_email']) i.value = drafts['auth_email'];

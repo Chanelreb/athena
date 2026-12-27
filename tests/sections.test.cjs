@@ -33,7 +33,7 @@ const A = code(app);
 
 // ---- the screen exists and is reachable ----
 ok('there is a sections view', /function areasView\(now\)/.test(A), true);
-ok('it has a tab', /\['areas','Areas'\]/.test(A), true);
+ok('it is a room in the house', /\['areas', 'Areas'/.test(A), true);
 ok('and a row in the phone More sheet', /\['areas',\s*'Areas'/.test(A), true);
 /* One word for one idea. Settings used to call these Categories, so the app
    was teaching two names for the same thing and a new tab would have made
@@ -98,7 +98,7 @@ ok('and the heaviest one opens', /areaWeight\(y\.id, now\) - areaWeight\(x\.id, 
 
 // ---- it gets the whole screen ----
 // Two columns squeezed into the middle third is one column twice.
-ok('a section hides the side rails', /const solo = weekShown\(\) \|\| view === 'areas';/.test(A), true);
+ok('a section hides the side rails', /const soloRoom = \(\) => weekShown\(\) \|\| view === 'areas'/.test(A), true);
 
 // ---- names of its own ----
 ok('the styles are prefixed', (css.match(/#soft-app \.ar-/g) || []).length > 10, true);
