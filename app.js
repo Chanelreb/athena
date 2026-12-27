@@ -17,7 +17,7 @@
   // KEEP IN STEP WITH version.json. The running copy compares itself against
   // that file on the server, so if the two drift the check either never fires
   // or fires forever. Both change together, every release.
-  const BUILD = '2026-12-27.11';
+  const BUILD = '2026-12-27.12';
 
   // --- Supabase client & auth ---------------------------------------------
   // The publishable key is public by design; row-level security is what keeps
@@ -2408,8 +2408,8 @@
   }
 
   function offerHTML(now){
-    // One voice at a time: while the briefing is waiting to be read, it says this.
-    if (morningDue(now)) return '';
+    // One voice at a time: while the briefing or the wrap-up is waiting, it says this.
+    if (evening(now) ? wrapDue(now) : morningDue(now)) return '';
     const o = offerNow(now);
     if (!o) return '';
     return '<div class="offer">' +
@@ -3576,7 +3576,7 @@
       // An ordinary button all day, and the obvious one to press once the
       // evening it belongs to has arrived and it has not been answered yet.
       (isToday ? '<button'+((now.getHours() >= eveHour() && !tomorrowSorted()) ? ' class="go"' : '')+
-        ' data-tomorrow>Set up tomorrow</button>' : '')+
+        ' data-tomorrow>Wrap up the day</button>' : '')+
       (reviewOpen ? '' : '<button data-review>How today went</button>')+'</div>';
 
     // 'grid' is the left column, 'page' is the middle with the grid taken out,
@@ -3619,6 +3619,9 @@
 
     const tasks = (S.tasks || []).filter(tk => {
       if (tk.repeat || taskDone(tk, today) || asleep(tk, today)) return false;   // repeating things do not roll
+      // Later tonight has not been missed yet either, by the clock or by a deadline.
+      if (taskAtOn(tk, today) && mins(tk.at) > nowM) return false;
+      if (tk.hard && hardOK(tk) && tk.due === dk && mins(hardClose(tk)) > nowM) return false;
       const due = tk.due && tk.due <= dk;
       const pinned = tk.pin && tk.pin.d === dk;               // put in a block today, never ticked
       return !!(due || pinned);
@@ -3634,17 +3637,12 @@
     return { tasks: tasks, blocks: blocks };
   }
 
-  /* Three jobs, none of them chosen for you.
-
-     It used to arrive with Leave already lit, which made every row look
-     answered before it had been read, and Leave itself said two things at
-     once: leave it alone, or leave it behind. So the middle one is Move now,
-     meaning move it to a day you pick, and doing nothing is what you get by
-     touching nothing.
-
-     A row you have answered leaves the list. What is left on screen is
-     exactly what still needs you, which is the whole point of the ritual. */
-  const TM_PICKING = 'move';                        // chosen Move, not yet a date
+  /* What can be done with each. Nothing arrives already chosen: a row that
+     looks answered before it has been read is a row nobody reads. Athena says
+     what it would do and puts that button first, and doing nothing is what you
+     get by touching nothing. A row you have answered leaves the list, so what
+     is left on screen is exactly what still needs you. */
+  const TM_PICKING = 'move';                        // chosen another day, not yet which
   const tmrwDone = key => {
     const v = tmrw[key];
     return !!v && v !== TM_PICKING;
@@ -3653,18 +3651,78 @@
     const v = tmrw[key] || '';
     return v.indexOf('day:') === 0 ? v.slice(4) : '';
   };
+  const WRAP_FULL = 420;
+  const wrapDays = () => [0, 1, 2, 3, 4, 5, 6].map(i => { const d = tomorrowDate(); d.setDate(d.getDate() + i); return d; });
+  const wrapDayName = k => k === dayKey(tomorrowDate()) ? 'Tomorrow' : DAYS[parseDay(k).getDay()];
 
-  function tmrwChoiceHTML(key, opts){
-    const picking = tmrw[key] === TM_PICKING;
-    let h = '<span class="tmchoice">' + opts.map(o =>
-      '<button class="tmbtn' + (tmrw[key] === o[0] ? ' on' : '') + '" ' +
-      'data-tmpick="' + key + '|' + o[0] + '">' + o[1] + '</button>').join('') + '</span>';
-    if (picking){
-      const from = clock(); from.setHours(0, 0, 0, 0); from.setDate(from.getDate() + 1);
-      h += '<input class="tmday" type="date" data-tmday="' + key + '" ' +
-        'min="' + dayKey(from) + '" aria-label="Which day">';
-    }
-    return h;
+  function wrapRows(){
+    const l = looseEnds();
+    return l.tasks.map(tk => ({ key: 'task:' + tk.id, title: tk.title, tk: tk }))
+      .concat(l.blocks.map(b => ({ key: 'block:' + b.id, title: b.t, b: b })));
+  }
+
+  // The first block on a day that is for this kind of task and has room for it.
+  function wrapFit(tk, D, used){
+    const dk = dayKey(D), need = tk.mins || 30;
+    return blocksForDate(D).filter(b => !b.allDay && !b.step && !b.task && !b.routine && blockKey(b) === homeKey(tk)).find(b => {
+      const pins = (S.tasks || []).filter(x => x.id !== tk.id && x.pin && x.pin.b === b.id && x.pin.d === dk && !x.doneAt).reduce((n, x) => n + (x.mins || 30), 0);
+      return mins(b.e) - mins(b.s) - pins - ((used || {})[b.id + '|' + dk] || 0) >= need;
+    }) || null;
+  }
+
+  /* Where Athena would put each leftover, and why, worked through in order so
+     two of them are never promised the same half hour. Some get no answer on
+     purpose: a deadline that has shut, and anything two weeks late, are
+     questions about whether and not about when. */
+  function wrapPlan(rows){
+    const out = {}, used = {}, days = wrapDays(), dk = dayKey(clock()), first = dayKey(days[0]);
+    // What a day already carries: its hours, and the tasks due on it with no
+    // hour yet. Seven hours is where the briefing starts calling a day full.
+    const load = {};
+    days.forEach(D => {
+      const k = dayKey(D);
+      load[k] = DE - DS - openWindows(D).reduce((n, w) => n + w.e - w.s, 0) +
+        (S.tasks || []).filter(x => x.due === k && !x.repeat && !x.doneAt && !x.at && !x.pin).reduce((n, x) => n + (x.mins || 30), 0);
+    });
+    const say = (r, k, why) => { out[r.key] = { v: k === first ? 'tomorrow' : 'day:' + k, label: wrapDayName(k), why: why }; };
+    rows.forEach(r => {
+      if (r.b){
+        const ev = findEvent(r.b.id), s = mins(r.b.s), e = mins(r.b.e);
+        if (ev && ev.rrule){
+          const D = days.find(d => blocksForDate(d).some(b => b.id === r.b.id));
+          out[r.key] = { v: 'letgo', label: 'Let it go', why: D ? 'It comes round again ' + (dayKey(D) === first ? 'tomorrow' : 'on ' + wrapDayName(dayKey(D))) + '.' : 'It repeats, so it will come round again.' };
+          return;
+        }
+        const D = days.find(d => openWindows(d).some(w => w.s <= s && w.e >= e));
+        if (D) say(r, dayKey(D), wrapDayName(dayKey(D)) + ' is free at the same time.');
+        return;
+      }
+      const tk = r.tk, over = tk.due && tk.due < dk ? daysBetween(tk.due, dk) : 0, need = tk.mins || 30;
+      if (tk.hard && hardOK(tk)){ out[r.key] = { why: 'Must not miss, and it has closed. Did it happen, or does it need a new date?' }; return; }
+      if (over >= 14){ out[r.key] = { why: over + ' days over. Is it still worth doing?' }; return; }
+      const late = over ? dueLabel(tk.due, clock(), tk.dateType).text + '. ' : '';
+      if (tk.at){
+        const s = mins(tk.at), D = days.find(d => openWindows(d).some(w => w.s <= s && w.e >= s + need));
+        if (D) say(r, dayKey(D), late + wrapDayName(dayKey(D)) + ' is free at ' + clockOf(tk.at) + ' too.');
+        return;
+      }
+      // Its own kind of block first, since that is time already set aside for it.
+      for (let i = 0; i < days.length; i++){
+        const b = wrapFit(tk, days[i], used), k = dayKey(days[i]);
+        if (!b) continue;
+        used[b.id + '|' + k] = (used[b.id + '|' + k] || 0) + need;
+        say(r, k, late + 'There is room in ' + b.t + (i ? ' on ' + wrapDayName(k) : ' tomorrow') + '.');
+        return;
+      }
+      const can = trackOf(tk.cat) === 'work' ? days.filter(d => d.getDay() % 6) : days, fits = D => load[dayKey(D)] + need <= WRAP_FULL;
+      // When the whole week is full, the lightest day in it is still an answer.
+      const D = can.find(fits) || can.reduce((b, d) => load[dayKey(d)] < load[dayKey(b)] ? d : b);
+      const k = dayKey(D), room = fits(D);
+      load[k] += need;
+      say(r, k, late + (!room ? 'It is a full week. ' + wrapDayName(k) + ' is the lightest day in it.'
+        : k === first ? 'Tomorrow has room.' : (load[first] + need > WRAP_FULL ? 'Tomorrow is full. ' : '') + wrapDayName(k) + ' has room.'));
+    });
+    return out;
   }
 
   // The ones already answered, kept in a line at the bottom so a mistap is a
@@ -3675,8 +3733,7 @@
     const word = key => {
       const v = tmrw[key];
       if (v === 'tomorrow') return 'tomorrow';
-      if (v === 'drop') return 'dropped';
-      if (v === 'letgo') return 'let go';
+      if (v === 'drop' || v === 'letgo') return 'let go';
       const d = tmrwDay(key);
       return d ? goalDate(d) : 'sorted';
     };
@@ -3686,134 +3743,215 @@
       '</span>').join('') + '</div>';
   }
 
-  function tomorrowHTML(){
-    const tm = tomorrowDate(), tmk = dayKey(tm);
-    const loose = looseEnds();
-    const blocks = blocksForDate(tm).filter(b => !b.allDay);
-    const allDay = blocksForDate(tm).filter(b => b.allDay);
-    const waiting = unplacedTasks(tm);
+  /* ---- the evening wrap-up ----
+     The other end of the briefing, in three short pages: how today actually
+     went, what it is leaving behind, and tomorrow. Worked out here from what
+     Athena already holds, so it is there with no signal and nothing is sent. */
+  const WRAP_SHOW = 8;
+  let wrapStep = 'day';               // 'day' | 'left' | 'next'
+  const evening = now => now.getHours() >= eveHour();
+  const wrapDue = now => evening(now) && !tomorrowSorted() && (S.profile || {}).wrapSkip !== dayKey(now);
+  function openWrap(){ tomorrowOpen = true; tmrw = {}; wrapStep = 'day'; clearDraft('wr_head'); }
+  function closeWrap(){ tomorrowOpen = false; tmrw = {}; wrapStep = 'day'; clearDraft('wr_head'); }
 
-    let h = '<div class="modal-back" data-closetomorrow></div>';
-    h += '<div class="modal tmrw"><div class="modal-h">Tomorrow, ' + DAYS[tm.getDay()] + ' ' +
-      tm.getDate() + ' ' + MON[tm.getMonth()] + '</div>';
+  function wrapPromptHTML(now){
+    if (!wrapDue(now)) return '';
+    return '<div class="sitprompt"><div class="sp-row sp-wrap"><span>Your evening wrap-up is ready. Five minutes, and tomorrow is already decided.</span>' +
+      '<button class="ghost" data-wrapskip>Not tonight</button><button class="go" data-tomorrow>Wrap up</button></div></div>';
+  }
 
-    // ---- what today is leaving behind
-    const anyLoose = loose.tasks.length + loose.blocks.length;
-    if (anyLoose){
-      const left = loose.tasks.filter(tk => !tmrwDone('task:' + tk.id)).length +
-                   loose.blocks.filter(b => !tmrwDone('block:' + b.id)).length;
-      h += '<h2 class="tmh">Left over from today' +
-        (left ? ' <span class="tcount">' + left + '</span>' : '') + '</h2>';
-      h += '<p class="tmnote">' + (left
-        ? 'Nothing moves unless you say so. Anything you do not touch stays exactly where it is.'
-        : 'All sorted.') + '</p>';
-      const rows = [];
-      loose.tasks.forEach(tk => rows.push({ key: 'task:' + tk.id, title: tk.title, tk: tk }));
-      loose.blocks.forEach(b => rows.push({ key: 'block:' + b.id, title: b.t, b: b }));
+  // A repeat that belongs to today and not to the week or month around it.
+  const wrapDaily = tk => !!tk.repeat && (tk.repeat.freq === 'daily' || !!repDays(tk));
+  const wrapTasksDone = now => (S.tasks || []).filter(tk => tk.repeat
+    ? wrapDaily(tk) && taskDone(tk, now) : tk.doneAt === dayKey(now));
+  const wrapBlocks = now => blocksForDate(now).filter(b => !b.allDay && !b.step && !b.task && !b.routine && mins(b.e) <= briefMins(now));
 
-      rows.filter(r => !tmrwDone(r.key)).forEach(r => {
-        if (r.tk){
-          const bits = [];
-          if (r.tk.due) bits.push(dueLabel(r.tk.due, clock(), r.tk.dateType).text);
-          if (r.tk.mins) bits.push(dur(r.tk.mins));
-          h += '<div class="tmrow"><span class="cd" style="background:' + catColor(r.tk.cat) + '"></span>' +
-            '<span class="tmt">' + esc(r.tk.title) + (bits.length ? '<small>' + esc(bits.join(' · ')) + '</small>' : '') + '</span>' +
-            tmrwChoiceHTML(r.key, [['tomorrow','Tomorrow'],['move','Move'],['drop','Drop']]) + '</div>';
-        } else {
-          h += '<div class="tmrow"><span class="cd" style="background:' + catColor(r.b.c) + '"></span>' +
-            '<span class="tmt">' + esc(r.b.t) + '<small>' + clockOf(r.b.s) + ' · not ticked off</small></span>' +
-            tmrwChoiceHTML(r.key, [['tomorrow','Tomorrow'],['move','Move'],['letgo','Let it go']]) + '</div>';
-        }
-      });
-      h += tmrwSortedHTML(rows);
-    } else {
-      h += '<p class="tmclean">Today has nothing left hanging. Every block was kept and nothing is overdue.</p>';
+  function wrapShape(now){
+    const rocks = rocksOn(dayKey(now)) || [], blocks = wrapBlocks(now);
+    if (rocks.length && rocks.every(r => rockDone(r, now))) return ['A day that', 'counted'];
+    const kept = blocks.filter(b => isDone(b.id, dayKey(now))).length, did = wrapTasksDone(now).length + rocks.filter(r => rockDone(r, now)).length;
+    return did >= 3 || (did && kept * 2 >= blocks.length) ? ['A good', 'day'] : did || kept ? ['A steady', 'day'] : ['A quiet', 'day'];
+  }
+  function wrapWords(now){
+    const dk = dayKey(now), out = [], tasks = wrapTasksDone(now), rocks = rocksOn(dk) || [], blocks = wrapBlocks(now);
+    if (tasks.length) out.push('You finished ' + spokenList(tasks.slice(0, 3).map(tk => tk.title).concat(tasks.length > 3 ? [(tasks.length - 3) + ' more'] : [])) + '.');
+    if (rocks.length){
+      const n = rocks.filter(r => rockDone(r, now)).length;
+      out.push(n === rocks.length ? (n === 1 ? 'Your one rock is down.' : n === 2 ? 'Both rocks are down.' : 'All ' + spokenN(n) + ' rocks are down.')
+        : n ? n + ' of your ' + rocks.length + ' rocks ' + (n === 1 ? 'is' : 'are') + ' down.' : '');
     }
+    const kept = blocks.filter(b => isDone(b.id, dk)).length;
+    if (kept) out.push(kept === blocks.length ? (kept === 1 ? 'The one block you had, you kept.' : 'You kept every block.') : 'You kept ' + kept + ' of ' + blocks.length + ' blocks.');
+    if (!tasks.length && !kept && !rocks.some(r => rockDone(r, now)))
+      out.push('Nothing is ticked off yet. If things happened, say so below. If they did not, that is allowed too.');
+    return out.filter(Boolean);
+  }
 
-    // ---- tomorrow as it stands
-    h += '<h2 class="tmh">How tomorrow looks</h2>';
-    if (!blocks.length && !allDay.length){
-      h += '<p class="park-empty">Nothing scheduled. An open day is a fine thing to have, and anything you move here will find a home when you place it.</p>';
-    } else {
-      const timed = blocks.filter(b => !b.step && !b.task);
-      const booked = timed.reduce((a, b) => a + (mins(b.e) - mins(b.s)), 0);
-      if (booked) h += '<p class="tmnote">Tomorrow asks for <b>' + dur(booked) + '</b> across ' +
-        timed.length + ' block' + (timed.length !== 1 ? 's' : '') + '.</p>';
-      h += '<div class="tmblocks">' +
-        allDay.map(b => '<div class="tmb"><span class="cd" style="background:' + catColor(b.c) + '"></span>' +
-          '<span class="tmt">' + esc(b.t) + '</span><em>All day</em></div>').join('') +
-        blocks.map(b => '<div class="tmb"><span class="cd" style="background:' + catColor(b.c) + '"></span>' +
-          '<span class="tmt">' + esc(b.t) + '</span><em>' + clockOf(b.s) + '</em></div>').join('') +
-        '</div>';
-      const run = longestRun(blocks);
-      if (run && run.mins >= 180)
-        h += '<p class="tmnote">' + dur(run.mins) + ' back to back from ' + clockOf(run.from) + '. Worth a gap.</p>';
-    }
+  const wrapChip = (attr, label, color, on, count) => '<button class="chip' + (on ? ' on' : '') + '" ' + attr + ' aria-pressed="' + !!on + '"' +
+    (on ? ' style="background:' + color + '22;border-color:' + color + '55"' : '') + '><span class="cl">' + esc(label) + '</span>' +
+    (count ? '<small>' + count + '</small>' : '') + '<span class="mark"' + (on ? ' style="background:' + color + ';border-color:' + color + '"' : '') + '></span></button>';
 
-    // ---- what has nowhere to go yet
+  function wrapDayHTML(now){
+    const dk = dayKey(now), t = briefMins(now), shape = wrapShape(now), rocks = rocksOn(dk) || [];
+    let h = '<div class="br-top"><div><h2>' + shape[0] + ' <em>' + shape[1] + '</em></h2><p>' + wrapWords(now).map(esc).join(' ') + '</p></div></div>';
+
+    hardTasks().filter(tk => tk.due === dk && mins(hardClose(tk)) > t).forEach(tk => {
+      h += '<div class="br-it hot"><b>' + esc(tk.title) + '</b><small>Must not miss. It closes at ' + clockOf(hardClose(tk)) + ' tonight.</small>' +
+        '<div><button class="yes" data-tasktoggle="' + tk.id + '|' + dk + '">Done</button></div></div>';
+    });
+    if (rocks.length) h += '<div class="rvbar-h">Today was about</div><div class="chips one">' + rocks.map((r, i) =>
+      wrapChip('data-rocktick="' + dk + '|' + i + '"', r.text, catColor((findTask(r.ref) || {}).cat), rockDone(r, now))).join('') + '</div>';
+
+    // Everything that has had its moment, ticked or not, so a wrong tap is the
+    // same tap again.
+    const chips = wrapBlocks(now).map(b => wrapChip('data-done="' + esc(b.id) + '|' + dk + '"', b.t, catColor(b.c), isDone(b.id, dk)))
+      .concat((S.tasks || []).filter(tk => wrapDaily(tk) && !asleep(tk, now) && (taskDone(tk, now) || taskAvailableOn(tk, now)))
+        .map(tk => wrapChip('data-tasktoggle="' + tk.id + '|' + dk + '"', tk.title, catColor(tk.cat), taskDone(tk, now))))
+      .concat(activeHabits(now).filter(x => !x.w).map(x => {
+        const on = isDone(x.id, dk, x.target);
+        return x.target ? wrapChip('data-pip="' + x.id + ':' + x.target + ':' + dk + '"', x.l, catColor(x.c), on, (compVal(x.id, dk) || 0) + ' of ' + x.target)
+          : wrapChip('data-done="' + x.id + '|' + dk + '"', x.l, catColor(x.c), on);
+      }));
+    if (chips.length) h += '<div class="rvbar-h">Did these happen?</div><div class="chips">' + chips.join('') + '</div>';
+
+    const owed = needAnswer(now);
+    if (owed.length) h += '<div class="rvbar-h">You said you would</div><div class="br-list">' + owed.map(c => '<div class="br-it"><b>' + esc(c.text) + '</b><small>' +
+      esc(c.by < dk ? dueLabel(c.by, now, 'by').text : 'Due today') + '</small><div><button class="yes" data-cmans="' + c.id + '|done">Did it</button>' +
+      '<button data-cmans="' + c.id + '|not yet">Not yet</button><button data-cmans="' + c.id + '|let go">Let it go</button></div></div>').join('') + '</div>';
+    if (!wrapRows().length) h += '<p class="tmclean wr-clean">Today is leaving nothing behind.</p>';
+    return h;
+  }
+
+  function wrapLeftHTML(){
+    const rows = wrapRows(), open = rows.filter(r => !tmrwDone(r.key)), plan = wrapPlan(rows);
+    const show = open.slice(0, WRAP_SHOW), can = show.filter(r => (plan[r.key] || {}).v);
+    let h = '<div class="br-top"><div><h2>Left <em>over</em></h2><p>' + (open.length
+      ? 'Nothing moves until you press Next, and anything you leave alone stays where it is.'
+      : rows.length ? 'All sorted.' : 'Today is leaving nothing behind.') + '</p></div></div>';
+    if (can.length > 1) h += '<button class="ghost wr-all" data-tmall>Go with all ' + can.length + ' suggestions</button>';
+    h += '<div class="br-list">' + show.map(r => {
+      const p = plan[r.key] || {}, off = r.tk ? 'drop' : 'letgo';
+      const btn = (v, label, yes) => '<button class="' + (yes ? 'yes' : '') + '" data-tmpick="' + esc(r.key) + '|' + v + '">' + label + '</button>';
+      const from = tomorrowDate();
+      return '<div class="br-it" style="--ac:' + catColor(r.tk ? r.tk.cat : r.b.c) + '"><b>' + esc(r.title) + '</b><small>' +
+        esc(p.why || (r.b ? 'Set for ' + clockOf(r.b.s) + ', not ticked off.' : 'No obvious day for it this week.')) + '</small><div>' +
+        (p.v ? btn(p.v, p.label, 1) : '') + (p.v !== 'tomorrow' ? btn('tomorrow', 'Tomorrow') : '') + btn(TM_PICKING, 'Another day') +
+        (r.tk ? '<button data-tasktoggle="' + r.tk.id + '|' + dayKey(clock()) + '">Done</button>'
+              : '<button data-done="' + esc(r.b.id) + '|' + dayKey(clock()) + '">It happened</button>') +
+        (p.v !== off ? btn(off, 'Let it go') : '') + '</div>' +
+        (tmrw[r.key] === TM_PICKING ? '<input class="tmday" type="date" data-tmday="' + esc(r.key) + '" min="' + dayKey(from) + '" aria-label="Which day for ' + esc(r.title) + '">' : '') + '</div>';
+    }).join('') + '</div>';
+    if (open.length > show.length) h += '<p class="br-more">And ' + (open.length - show.length) + ' more, which come up as you clear these.</p>';
+    return h + tmrwSortedHTML(rows);
+  }
+
+  function wrapNextHTML(){
+    const tm = tomorrowDate(), tmk = dayKey(tm), shape = briefShape(tm), clash = briefClash(tm);
+    const all = blocksForDate(tm), blocks = all.filter(b => !b.allDay), loose = unplacedTasks(tm).filter(tk => tk.due === tmk), waiting = loose.filter(tk => !tk.hard);
+    let h = '<div class="br-top"><div><h2>' + shape[0] + ' <em>' + shape[1] + '</em> tomorrow</h2><p>' + briefWords(tm).map(esc).join(' ') + '</p>' + wxLineHTML(tm) + '</div></div>';
+    if (clash) h += '<div class="savewarn">Two things at once: ' + esc(clash[0].t) + ' runs to ' + clockOf(fmtM(clash[0].e)) + ' and ' + esc(clash[1].t) + ' starts at ' + clockOf(fmtM(clash[1].s)) + '.</div>';
+    hardTasks().filter(tk => tk.due === tmk).forEach(tk => {
+      h += '<div class="br-it hot wr-hot"><b>' + esc(tk.title) + '</b><small>Must not miss. It closes at ' + clockOf(hardClose(tk)) + ' tomorrow' + (loose.indexOf(tk) >= 0 ? ', and it has no time yet' : '') + '.</small></div>';
+    });
+    if (all.length) h += '<div class="rvbar-h">' + DAYS[tm.getDay()] + '</div><div class="tmblocks">' + all.filter(b => b.allDay).concat(blocks).slice(0, 10).map(b =>
+      '<div class="tmb"><span class="cd" style="background:' + catColor(b.c) + '"></span><span class="tmt">' + esc(b.t) + '</span><em>' + (b.allDay ? 'All day' : clockOf(b.s)) + '</em></div>').join('') +
+      (all.length > 10 ? '<p class="smore">and ' + (all.length - 10) + ' more</p>' : '') + '</div>';
+    const run = longestRun(blocks);
+    if (run && run.mins >= 180) h += '<p class="tmnote">' + dur(run.mins) + ' back to back from ' + clockOf(run.from) + '. Worth a gap.</p>';
     if (waiting.length){
-      h += '<h2 class="tmh">Still needs a home <span class="tcount">' + waiting.length + '</span></h2>';
-      h += '<div class="tmblocks">' + waiting.slice(0, 8).map(tk =>
-        '<div class="tmb"><span class="cd" style="background:' + catColor(tk.cat) + '"></span>' +
-        '<span class="tmt">' + esc(tk.title) + '</span><em>' + (tk.mins ? dur(tk.mins) : '') + '</em></div>').join('') +
+      h += '<div class="rvbar-h">Due tomorrow, with no time yet</div><div class="tmblocks">' + waiting.slice(0, 8).map(tk =>
+        '<div class="tmb"><span class="cd" style="background:' + catColor(tk.cat) + '"></span><span class="tmt">' + esc(tk.title) + '</span><em>' + (tk.mins ? dur(tk.mins) : '') + '</em></div>').join('') +
         (waiting.length > 8 ? '<p class="smore">and ' + (waiting.length - 8) + ' more</p>' : '') + '</div>';
-      // Only offer to place them when at least one of them can be placed. A
-      // repeating task lives by category rather than by being pinned to a
-      // block, so a button that would move none of them is a button that lies.
-      if (waiting.some(placeable))
-        h += '<button class="ghost tmplace" data-tmplace>Find them blocks</button>';
     }
+    // Offered only when there is a block one of them would actually go in. A
+    // button that would move nothing is a button that lies.
+    if (loose.some(tk => placeable(tk) && wrapFit(tk, tm))) h += '<button class="ghost tmplace" data-tmplace>Find them blocks</button>';
+    const said = (S.parked || []).filter(p => p.at === dayKey(clock())).slice(-4);
+    h += '<div class="rvbar-h">Anything still in your head?</div><p class="tmnote">Put it here and stop carrying it. It waits with your parked thoughts.</p>' +
+      (said.length ? '<ul class="wr-said">' + said.map(p => '<li>' + esc(p.t) + '</li>').join('') + '</ul>' : '') +
+      '<div class="wr-head"><input id="wr_head" type="text" maxlength="200" autocomplete="off" aria-label="Something still in your head" placeholder="Anything at all"><button class="ghost" data-wrhead>Add</button></div>';
+    return h;
+  }
 
-    h += '<div class="modal-actions"><button class="ghost" data-closetomorrow>Not now</button>' +
-      '<span style="flex:1"></span><button class="go" data-tmdone>Tomorrow is sorted</button></div>';
-    return h + '</div>';
+  function tomorrowHTML(){
+    const now = clock(), left = wrapRows().length;
+    let h = '<div class="modal-back" data-closetomorrow></div><div class="modal sit brief wrapup"><div class="modal-h">' + DAYS[now.getDay()] + ' wrap-up</div>';
+    h += wrapStep === 'left' ? wrapLeftHTML() : wrapStep === 'next' ? wrapNextHTML() : wrapDayHTML(now);
+    h += '<div class="modal-actions">' + (wrapStep === 'day' ? '<button class="ghost" data-closetomorrow>Not now</button>' : '<button class="ghost" data-wrapgo="back">Back</button>') +
+      '<span style="flex:1"></span>' + (wrapStep === 'next' ? '<button class="go" data-tmdone>Tomorrow is sorted</button>'
+        : '<button class="go" data-wrapgo="on">Next: ' + (wrapStep === 'day' && left ? 'what is left' : 'tomorrow') + '</button>');
+    return h + '</div></div>';
+  }
+  function wrapGo(way){
+    if (way === 'back') wrapStep = wrapStep === 'next' && wrapRows().length ? 'left' : 'day';
+    else if (wrapStep === 'day') wrapStep = wrapRows().length ? 'left' : 'next';
+    else { tomorrowApply(); wrapStep = 'next'; }
+    render();
+    const box = app.querySelector('.wrapup');
+    if (box) box.scrollTop = 0;
+  }
+  function wrapPark(){
+    const i = document.getElementById('wr_head'), v = i ? i.value.trim() : '';
+    clearDraft('wr_head');
+    if (!v) return false;
+    (S.parked || (S.parked = [])).push({ t: v.slice(0, 200), at: dayKey(clock()) });
+    return true;
+  }
+  function wrapHead(){
+    if (wrapPark()){ save(); render(); }
+    const i = document.getElementById('wr_head'), box = app.querySelector('.wrapup');
+    if (i) i.focus();
+    if (box) box.scrollTop = box.scrollHeight;       // the list grew, so keep the box in view
+  }
+  function wrapFinish(){
+    wrapPark();
+    (S.profile || (S.profile = {})).sortedFor = dayKey(tomorrowDate());
+    closeWrap(); save(); render();
   }
 
   /* Everything decided, applied in one go under a single undo. A task carries
      its stale pin with it if you are not careful: it would land on tomorrow
      still attached to a block that finished hours ago, and never surface. */
   function tomorrowApply(){
-    const tm = tomorrowDate(), tmk = dayKey(tm);
-    const moved = [], dropped = [];
-    markUndo('Tomorrow set up');
-    Object.keys(tmrw).forEach(key => {
-      const choice = tmrw[key];
-      // Move with no day on it yet, and Let it go, both mean leave the data
-      // alone. One is unfinished, the other is a decision, and neither
-      // changes anything.
-      if (choice === TM_PICKING || choice === 'letgo') return;
-      const onto = choice === 'tomorrow' ? tmk : tmrwDay(key);
-      if (choice !== 'drop' && !onto) return;
+    const tmk = dayKey(tomorrowDate()), moved = [], dropped = [];
+    // Another day with no day on it yet, and Let it go on a block, both mean
+    // leave the data alone. One is unfinished, the other is a decision.
+    const todo = Object.keys(tmrw).filter(k => tmrwDone(k) && tmrw[k] !== 'letgo');
+    if (!todo.length){ tmrw = {}; return; }
+    markUndo('Leftovers sorted');
+    todo.forEach(key => {
+      const choice = tmrw[key], onto = choice === 'tomorrow' ? tmk : tmrwDay(key);
       const kind = key.slice(0, key.indexOf(':')), id = key.slice(key.indexOf(':') + 1);
       if (kind === 'task'){
         const tk = findTask(id);
         if (!tk) return;
         if (choice === 'drop'){ S.tasks = (S.tasks || []).filter(x => x.id !== id); dropped.push(tk.title); return; }
-        tk.due = onto;
-        tk.pin = null;             // the block it was pinned to is in the past
-        tk.hold = false;
-        moved.push(tk.title);
-      } else if (kind === 'block' && choice !== 'drop'){
+        // It may only have been pencilled in for today. A real deadline later
+        // on is still the deadline, and is not pulled forward by a new day.
+        if (!(tk.due && tk.due > onto)) tk.due = onto;
+        tk.hold = false; tk.pin = null;
+        const b = tk.at ? null : wrapFit(tk, parseDay(onto));
+        if (b) tk.pin = { b: b.id, d: onto };
+        moved.push(onto);
+      } else if (choice !== 'drop'){
         const ev = findEvent(id);
         if (!ev) return;
         // A one-off simply changes its date. A repeating block cannot be moved
-        // to a day it does not repeat on, so tomorrow gets a copy of its own
+        // to a day it does not repeat on, so that day gets a copy of its own
         // and the repeat carries on untouched.
         if (!ev.rrule) ev.date = onto;
         else S.events.push({ id:'ev_'+uid8(), title:ev.title, note:ev.note || '', cat:ev.cat, sub:ev.sub || null,
           allDay:!!ev.allDay, start:ev.start, end:ev.end, rrule:null, date:onto, ex:{}, skip:[] });
-        moved.push(ev.title);
+        moved.push(onto);
       }
     });
-    (S.profile || (S.profile = {})).sortedFor = tmk;
     const parts = [];
     // Only say tomorrow when tomorrow is where everything actually went.
-    const toAnotherDay = Object.keys(tmrw).some(k => tmrwDay(k));
-    if (moved.length) parts.push(moved.length + (toAnotherDay ? ' moved on' : ' moved to tomorrow'));
-    if (dropped.length) parts.push(dropped.length + ' dropped');
-    announce(parts.length ? parts.join(', ') : 'Tomorrow is sorted');
-    tomorrowOpen = false; tmrw = {};
-    save(); render();
+    if (moved.length) parts.push(moved.length + (moved.some(d => d !== tmk) ? ' moved on' : ' moved to tomorrow'));
+    if (dropped.length) parts.push(dropped.length + ' let go');
+    announce(parts.join(', '));
+    tmrw = {};
+    save();
   }
 
   /* ---------- habits ---------- */
@@ -7877,7 +8015,7 @@
     const plans = famPlansOn(now);
     if (plans.length) out.push(famName() + ': ' + plans.slice(0, 3).map(pl => pl.title + ' (' + famWho(pl) + (pl.start ? ', ' + clockOf(pl.start) : '') + ')').join('; ') + (plans.length > 3 ? ', and ' + (plans.length - 3) + ' more' : '') + '.');
     cdAhead(now).filter(c => cdDays(c, now) <= 7).slice(0, 2).forEach(c => {
-      const n = cdDays(c, now); out.push(c.title + (n === 0 ? ' is today.' : n === 1 ? ' is tomorrow.' : ' is in ' + n + ' days.'));
+      const n = cdDays(c, clock()); out.push(c.title + (n === 0 ? ' is today.' : n === 1 ? ' is tomorrow.' : ' is in ' + n + ' days.'));
     });
     return out;
   }
@@ -8447,6 +8585,7 @@
   // What was set yesterday and not finished. Yesterday is read as yesterday
   // was, so a rock ticked off then stays ticked off.
   function morningPromptHTML(now){
+    if (evening(now)) return '';               // by then it is the wrap-up's turn
     const set = rocksOn(dayKey(now));
     // Answered with nothing. Still an answer, so it does not nag, but it has
     // to leave a door open or the day is simply over for rocks.
@@ -10452,7 +10591,7 @@
   function hwQuick(now){
     return '<div class="dayadd hm-do"><button data-mopen>Today\u2019s briefing</button>' + snapBtn('ai-btn') + '<button data-newon="' + dayKey(now) + '">+ New event</button>' +
       '<button class="ai-btn" data-aiopen>\u2726 Dump a list</button>' +
-      '<button' + ((now.getHours() >= eveHour() && !tomorrowSorted()) ? ' class="go"' : '') + ' data-tomorrow>Set up tomorrow</button></div>';
+      '<button' + ((now.getHours() >= eveHour() && !tomorrowSorted()) ? ' class="go"' : '') + ' data-tomorrow>Wrap up the day</button></div>';
   }
   function hwNote(){
     const n = notesAll().find(x => x.pinned && !x.archived);
@@ -10473,7 +10612,7 @@
 
   function homeHTML(now){
     const all = homeBlocks(), list = homeLayout().slice();
-    let h = slipHTML(now) + sessionPromptHTML(now) + offerHTML(now) + visNote();
+    let h = slipHTML(now) + (wrapPromptHTML(now) || sessionPromptHTML(now)) + offerHTML(now) + visNote();
     // A clock that has been started is never somewhere you cannot see it, and
     // one that is paused still needs its Resume.
     if (!homeEdit && (timerRunning() || timerLeft() !== timer.mins * 60000) && !list.some(x => x.id === 'timer')) list.unshift({ id: 'timer', w: paned() ? 2 : 1, h: 3 });
@@ -11418,7 +11557,7 @@
       'bad day arrives. Cirillo decides the next twenty five minutes, so there is nothing ' +
       'left to negotiate once the clock is running.</p>';
     h += '<p class="setnote">Athena is built the same way, which is why it is so insistent ' +
-      'about not moving things on its own. Setting up tomorrow makes you answer for every ' +
+      'about not moving things on its own. The evening wrap-up makes you answer for every ' +
       'leftover rather than quietly rolling it over. Clearing the park asks before it cuts. ' +
       'When two devices disagree it refuses to pick and asks you. The app is not trying to ' +
       'remember things for you. It is trying to hold you to what you decided when you were ' +
@@ -12437,7 +12576,7 @@
   };
   const MODAL_IDS = ['e_title','e_note','e_cat','e_allday','e_start','e_end','e_repeat','e_date','e_monthday','s_name',
     'te_title','te_note','te_cat','te_prio','te_rep','te_due','te_when','te_mins','te_at','te_monthday','tk_when','tk_mins',
-    'ne_title','ne_body','ne_area','he_cat','ne_tag','ne_newfolder','ne_newin','ne_newitem','rk_edit','s_tz','s_voicename','s_wxplace'];
+    'ne_title','ne_body','ne_area','he_cat','ne_tag','ne_newfolder','ne_newin','ne_newitem','rk_edit','wr_head','s_tz','s_voicename','s_wxplace'];
   const clearModalDrafts = () => { MODAL_IDS.forEach(clearDraft); tagDraft = ''; newFolder = null; };
 
   function paint(h){
@@ -12687,7 +12826,7 @@
          bottom of the screen. Most pressing first, the rest once that one has
          been dealt with, which is the order somebody would answer them in
          anyway. */
-      const asks = [morningPromptHTML(now), sessionPromptHTML(now)];
+      const asks = [wrapPromptHTML(now), morningPromptHTML(now), sessionPromptHTML(now)];
       h += asks.find(x => x) || '';
       // No side panel on a phone, so the clock has lived only on a laptop.
       // A focus timer you cannot reach from the thing that is distracting you
@@ -12846,7 +12985,7 @@
       return;
     }
     if (!/[?&]n=tomorrow/.test(location.search)) return;
-    tomorrowOpen = true; tmrw = {};
+    openWrap();
     try { history.replaceState({}, '', location.pathname); } catch(_){}
     render();
   }
@@ -13689,7 +13828,7 @@
 
       if (n.evening){
         out.push({ at: at(d, n.eveningAt), kind: 'evening', tag: 'e:' + dk,
-          title: 'Set up tomorrow',
+          title: 'Your evening wrap-up is ready',
           body: 'Five minutes now and tomorrow is already decided.',
           url: './?n=tomorrow' });
       }
@@ -14554,7 +14693,7 @@
     h += chk('morning', 'Morning: today at a glance');
     if (n.morning)
       h += '<label class="fld"><span>Morning time</span><select data-nudgeval="morningAt">'+hourOpts(n.morningAt)+'</select></label>';
-    h += chk('evening', 'Evening: set up tomorrow');
+    h += chk('evening', 'Evening: your wrap-up');
     if (n.evening)
       h += '<label class="fld"><span>Evening time</span><select data-nudgeval="eveningAt">'+hourOpts(n.eveningAt)+'</select></label>';
     h += '<div class="fld two"><label><span>Quiet from</span><select data-nudgeval="quietFrom">'+hourOpts(n.quietFrom)+'</select></label>'+
@@ -16268,8 +16407,16 @@
     }
     if ((m = t('[data-askpick]'))){ askPick[m.dataset.askpick] = !!m.checked; return; }
     if (t('[data-askapply]')){ askApply(); return; }
-    if (t('[data-tomorrow]')){ tomorrowOpen = true; tmrw = {}; render(); return; }
-    if (t('[data-closetomorrow]')){ tomorrowOpen = false; tmrw = {}; render(); return; }
+    if (t('[data-tomorrow]')){ openWrap(); render(); return; }
+    if (t('[data-closetomorrow]')){ closeWrap(); render(); return; }
+    if (t('[data-wrapskip]')){ (S.profile || (S.profile = {})).wrapSkip = dayKey(now); save(); render(); return; }
+    if ((m = t('[data-wrapgo]'))){ wrapGo(m.dataset.wrapgo); return; }
+    if (t('[data-wrhead]')){ wrapHead(); return; }
+    if (t('[data-tmall]')){
+      const rows = wrapRows(), plan = wrapPlan(rows);
+      rows.filter(r => !tmrwDone(r.key)).slice(0, WRAP_SHOW).forEach(r => { const p = plan[r.key]; if (p && p.v) tmrw[r.key] = p.v; });
+      render(); return;
+    }
     if ((m = t('[data-tmpick]'))){
       const bits = m.dataset.tmpick.split('|');
       // Tapping the answer you already gave takes it back, which is what a
@@ -16281,10 +16428,10 @@
     if (t('[data-tmplace]')){
       const tm = tomorrowDate();
       markUndo('Placing');
-      announce(placedSummary(placeByCapacity(unplacedTasks(tm).filter(placeable), tm)));
+      announce(placedSummary(placeByCapacity(unplacedTasks(tm).filter(tk => tk.due === dayKey(tm) && placeable(tk)), tm)));
       save(); render(); return;
     }
-    if (t('[data-tmdone]')){ tomorrowApply(); return; }
+    if (t('[data-tmdone]')){ wrapFinish(); return; }
     if (t('[data-timeropen]')){ timerOpen = true; render(); return; }
     if (t('[data-timerfold]')){ timerOpen = false; render(); return; }
     if ((m = t('[data-why]'))){
@@ -17176,7 +17323,12 @@
     if (e.key === 'Enter' && e.target.id === 'ne_tag'){ e.preventDefault(); const b = app.querySelector('[data-notetagadd]'); if (b) b.click(); return; }
     if (e.key === 'Enter' && e.target.id === 'ne_newitem'){ e.preventDefault(); const b = app.querySelector('[data-noteadditem]'); if (b) b.click(); return; }
     if (e.key === 'Escape' && searchOpen){ searchOpen = false; clearDraft('gs_q'); render(); return; }
-    if (e.key === 'Escape' && tomorrowOpen){ tomorrowOpen = false; tmrw = {}; render(); return; }
+    if (e.key === 'Escape' && tomorrowOpen){ closeWrap(); render(); return; }
+    if (e.key === 'Enter' && e.target.id === 'wr_head'){
+      e.preventDefault();
+      wrapHead();
+      return;
+    }
     if (e.key === 'Escape' && morning){ morning = null; clearDraft('rk_own'); render(); return; }
     if (e.key === 'Escape' && sitting){ sitting = null; clearDraft('sit_text'); clearDraft('sit_by'); render(); return; }
     if (e.key === 'Escape' && askChanges){ askChanges = null; askPick = {}; askSaid = ''; render(); return; }
