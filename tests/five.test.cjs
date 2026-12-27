@@ -66,9 +66,10 @@ ok('nor by way of the numbers that run up', /m\.hide \? '' : up\(/.test(view) &&
 // ---- what goes to the AI ----
 const body = n => { const i = app.search(new RegExp('\\n  (?:async )?function ' + n + '\\(')); return i < 0 ? '' : app.slice(i, app.indexOf('\n  }\n', i)); };
 // Every function that posts to the AI, plus the summary of the week they send.
-const posts = app.split(/\n(?=  (?:async )?function )/).filter(b => /fetch\(api\('ai'\)/.test(b));
-ok('every way out to the AI was looked at', [posts.length, (app.match(/api\('ai'\)/g) || []).length, body('weekBrief').length > 500], [3, 3, true]);
-ok('money and moods never go with a question', posts.concat(body('weekBrief')).filter(b => /S\.(money|mood|wheel)\b|money\(\)|mnSum|mnSay|moodAll|moodOf|moodLow|wheel\(\)|lwNow/.test(b)).length, 0);
+const fns = app.split(/\n(?=  (?:async )?function )/), posts = fns.filter(b => /fetch\(api\('ai'\)/.test(b));
+const callers = fns.filter(b => /(goalAICall|coachCall|weekBrief)\(/.test(b));
+ok('every way out to the AI was looked at', [posts.length, (app.match(/api\('ai'\)/g) || []).length, body('weekBrief').length > 500], [5, 5, true]);
+ok('money and moods never go with a question', posts.concat(callers).filter(b => /S\.(money|mood|wheel)\b|money\(\)|mnSum|mnSay|moodAll|moodOf|moodLow|wheel\(\)|lwNow/.test(b)).length, 0);
 
 // ---- colours ----
 const lum = x => { const c = [1, 3, 5].map(i => parseInt(x.substr(i, 2), 16) / 255).map(v => v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * c[0] + .7152 * c[1] + .0722 * c[2]; };
