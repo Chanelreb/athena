@@ -4025,3 +4025,24 @@
   #soft-app .fm-ask .fld { margin: 0; }
   #soft-app .fm-ask .fld span { font-size: 15px; }
   #soft-app .fm-ask p { margin: 8px 0 0; font-size: 14px; color: var(--dim); max-width: 78ch; line-height: 1.5; }
+
+  /* ---- a menu of your own ---- */
+  :is(#ath-house, #soft-app) .hs-mark {
+    display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 20px; height: 20px; margin: 0 -1px;
+    border-radius: 7px; font-style: normal; font-size: 11.5px; font-weight: 700; line-height: 1; color: var(--text);
+    background: color-mix(in srgb, var(--ac) 42%, var(--bg));
+  }
+  #ath-house .hs-rest .hs-r svg { opacity: .85; }
+  #soft-app .mn-modal .mn-add { display: flex; gap: 8px; }
+  #soft-app .mn-add input { flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--raise); color: var(--text); font: inherit; font-size: 15px; }
+  #soft-app .mn-list { list-style: none; margin: 10px 0; padding: 0; }
+  #soft-app .mn-list li { display: flex; align-items: center; gap: 10px; min-height: 46px; border-top: 1px solid var(--line); }
+  #soft-app .mn-list li:first-child { border-top: 0; }
+  #soft-app .mn-list svg { width: 19px; height: 19px; flex: 0 0 auto; color: var(--live); }
+  #soft-app .mn-list b { flex: 1; min-width: 0; font-weight: 500; font-size: 15px; overflow-wrap: anywhere; }
+  #soft-app .mn-list small { color: var(--dim); font-size: 13px; }
+  #soft-app .mn-list .off b { color: var(--dim); font-weight: 400; }
+  #soft-app .mn-list .off :is(svg, .hs-mark) { opacity: .5; }
+  #soft-app .mn-flip { min-height: 34px; padding: 0 10px; border: 0; background: none; color: var(--live); font: inherit; font-size: 14px; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+  #soft-app .mn-mv { width: 34px; height: 34px; flex: 0 0 auto; border: 1px solid var(--line); border-radius: 10px; background: none; color: var(--dim); font: inherit; font-size: 15px; cursor: pointer; }
+  #soft-app .mn-mv:disabled { opacity: .35; cursor: default; }

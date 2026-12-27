@@ -17,7 +17,7 @@
   // KEEP IN STEP WITH version.json. The running copy compares itself against
   // that file on the server, so if the two drift the check either never fires
   // or fires forever. Both change together, every release.
-  const BUILD = '2026-12-27.3';
+  const BUILD = '2026-12-27.4';
 
   // --- Supabase client & auth ---------------------------------------------
   // The publishable key is public by design; row-level security is what keeps
@@ -458,7 +458,7 @@
   // Today and the whole week are the same calendar at two zoom levels, so they
   // share the Day tab. Blocks got the slot that Week used to hold.
   let dayMode = 'today';              // 'today' | 'week'
-  let growMode = 'habits';            // Grow tab: 'habits' | 'goals'
+  let growMode = 'goals';             // Grow tab: 'habits' | 'goals'
   let expanded = (typeof window !== 'undefined' && window.innerWidth >= 900);
   let editing = null;                 // event-editor state, or null
   // Which day/week you're looking at, as an offset in days from today. Day view
@@ -8586,7 +8586,8 @@
     const cid = cats.some(c => c.id === areaCat) ? areaCat
       : cats.slice().sort((x, y) => areaWeight(y.id, now) - areaWeight(x.id, now))[0].id;
 
-    let h = '<div class="ar-cards">' + cats.map(c =>
+    // Under its own heading it is that area's page, not a chooser.
+    let h = soloArea() ? '' : '<div class="ar-cards">' + cats.map(c =>
       '<button class="ar-card' + (c.id === cid ? ' on' : '') + '" data-area="' + esc(c.id) + '"' +
       ' style="--ac:' + catColor(c.id) + '">' +
       '<span class="ar-mark">' + esc(String(c.label || '?').trim().charAt(0).toUpperCase()) + '</span>' +
@@ -8669,57 +8670,89 @@
 
      Athena was an app with tabs. It is a house with rooms now: somewhere to
      arrive, a list of the parts down the side, and each part a screen of its
-     own. ROOMS is the one list both navigations are drawn from, the rail on a
-     wide screen and the More sheet on a phone, so a room cannot exist in one
-     and be missing from the other.
+     own. menuItems is the one list both navigations are drawn from, the rail
+     on a wide screen and the More sheet on a phone, so a heading cannot exist
+     in one and be missing from the other.
 
-     A room is not a view. Goals and habits are two rooms in one view, and
-     today and the week are two rooms in another. roomNow and goRoom are the
-     only two places that know that.
+     What is on it belongs to whoever is signed in. ROOMS are the headings
+     everybody has, and every area of their life can be one too, so somebody's
+     Business sits beside their Family without Athena having heard of either.
+
+     A heading is not a view. Calendar is the week and the blocks, You is four
+     screens, and an area is one page of a view they all share. roomNow and
+     goRoom are the only two places that know that.
      ========================================================================== */
   const ROOMS = [
-    { h: 'Every day', r: [
-      ['home', 'Home', 'All of it, at a glance'],
-      ['day', 'Today', 'What today asks of you'],
-      ['week', 'The week', 'Seven days, side by side'],
-      ['tasks', 'Tasks', 'Everything on your list'],
-      ['blocks', 'Blocks', 'The shape of your week'],
-      ['notes', 'Notes', 'What you have kept'] ] },
-    { h: 'Your life', r: [
-      ['family', 'Family', 'Your people, and who is where'],
-      ['areas', 'Areas', 'One part of your life at a time'],
-      ['goals', 'Goals', 'What you are climbing'],
-      ['habits', 'Habits', 'The small things, kept'],
-      ['routines', 'Routines', 'How the day runs'],
-      ['commitments', 'Commitments', 'What you said you would do'] ] },
-    { h: 'Looking forward', r: [
-      ['vision', 'Vision board', 'The life you are building, in pictures'],
-      ['countdowns', 'Countdowns', 'How many sleeps'] ] }
+    ['home', 'Home'], ['day', 'Today'], ['calendar', 'Calendar'], ['tasks', 'Tasks'],
+    ['you', 'You'], ['family', 'Family'],
+    // Everybody's own areas go here, where they belong: with their people.
+    ['vision', 'Vision board'], ['countdowns', 'Countdowns'], ['notes', 'Notes'], ['areas', 'All areas']
   ];
-  const GROW_ROOMS = ['habits', 'goals', 'routines', 'commitments'];
+  const GROW_ROOMS = ['goals', 'habits', 'routines', 'commitments'];
   // These own the whole screen: no schedule beside them, no scratchpad, and
   // cards sitting straight on the page rather than on one big sheet.
   const AIRY = ['home', 'family', 'vision', 'countdowns'];
-  // One room is called whatever its owner calls it.
-  const roomName = r => r[0] === 'family' ? esc(famName()) : r[1];
   const isAiry = () => AIRY.indexOf(view) >= 0;
+  // On an area by way of its own heading, rather than looking across them all.
+  let areaSolo = false;
+  const soloArea = () => areaSolo && (S.categories || []).find(c => c.id === areaCat);
 
-  const roomNow = () => view === 'day' ? (dayMode === 'week' ? 'week' : 'day')
-    : view === 'grow' ? growMode : view;
+  /* S.profile.menu = { order:[ids], off:[ids] }, and nothing at all until
+     somebody changes something. A heading missing from order is one that has
+     turned up since, a new area usually, and it takes its ordinary place
+     rather than waiting to be found. */
+  function menuItems(){
+    const m = (S.profile && S.profile.menu) || {}, order = m.order || [], off = m.off || [];
+    const plain = s => String(s || '').trim().toLowerCase();
+    // An area with the same name as a heading would be that heading twice.
+    const twice = ['personal', 'you', 'home', 'family', plain(famName())];
+    const heads = ROOMS.map(r => plain(r[1])).concat(plain(famName()));
+    const all = [];
+    ROOMS.forEach(r => {
+      if (r[0] === 'vision') (S.categories || []).forEach(c => all.push({ id: 'area:' + c.id,
+        label: heads.indexOf(plain(c.label)) >= 0 ? c.label + ' area' : c.label || 'Unnamed',
+        icon: '<i class="hs-mark" style="--ac:' + catColor(c.id) + '">' + esc((c.label || '?').trim().charAt(0).toUpperCase()) + '</i>',
+        off: twice.indexOf(plain(c.label)) >= 0 }));
+      all.push({ id: r[0], label: r[0] === 'family' ? famName() : r[1], icon: ROOM_ICON[r[0]], off: r[0] === 'areas' });
+    });
+    all.forEach(x => { if (order.indexOf(x.id) >= 0) x.off = x.id !== 'home' && off.indexOf(x.id) >= 0; });
+    const known = all.filter(x => order.indexOf(x.id) >= 0).sort((p, q) => order.indexOf(p.id) - order.indexOf(q.id));
+    if (!known.length) return all;
+    all.forEach((x, i) => {
+      if (known.indexOf(x) >= 0) return;
+      const before = all.slice(0, i).reverse().find(y => known.indexOf(y) >= 0);
+      known.splice(before ? known.indexOf(before) + 1 : 0, 0, x);
+    });
+    return known;
+  }
+
+  const roomNow = () => view === 'day' ? (dayMode === 'week' || (paned() && pane === 'grid') ? 'calendar' : 'day')
+    : view === 'blocks' ? 'calendar' : view === 'grow' ? 'you'
+    : view === 'areas' ? (soloArea() ? 'area:' + areaCat : 'areas') : view;
 
   function goRoom(where){
     const cut = String(where).indexOf(':');
     const id = cut < 0 ? where : where.slice(0, cut);
     const arg = cut < 0 ? '' : where.slice(cut + 1);
-    moreOpen = false; openDay = null; lastAdded = null;
-    if (id === 'day' || id === 'week'){
+    moreOpen = false; openDay = null; lastAdded = null; areaSolo = false;
+    if (id === 'day'){
       // Walking into Today means today, not whichever Thursday was being
       // looked at the last time this room was open.
-      view = 'day'; dayShift = 0; dayMode = id === 'week' ? 'week' : 'today';
-      pane = id === 'week' ? 'grid' : 'today';
-    } else if (GROW_ROOMS.indexOf(id) >= 0){ view = 'grow'; growMode = id; openGoal = null; }
-    else { view = id; if (id === 'areas' && arg) areaCat = arg; }
+      view = 'day'; dayShift = 0; dayMode = 'today'; pane = 'today';
+    } else if (id === 'calendar'){ view = 'day'; dayShift = 0; dayMode = 'week'; pane = 'grid'; }
+    else if (id === 'you'){ view = 'grow'; openGoal = null; }
+    else if (GROW_ROOMS.indexOf(id) >= 0){ view = 'grow'; growMode = id; openGoal = null; }
+    else if (arg && (id === 'area' || id === 'areas')){ view = 'areas'; areaCat = arg; areaSolo = true; }
+    else view = id;
     if (typeof window !== 'undefined' && window.scrollTo) window.scrollTo(0, 0);
+    render();
+  }
+  // Between the pages of the calendar. A phone has the day as one of them; a
+  // wide screen has the day standing beside everything already.
+  function calTab(id){
+    openDay = null;
+    if (id === 'blocks') view = 'blocks';
+    else { view = 'day'; pane = 'grid'; dayMode = id === 'week' ? 'week' : 'today'; }
     render();
   }
 
@@ -8727,8 +8760,9 @@
     'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
   const ROOM_ICON = {
     home: RI('<path d="M4 11.2 12 4.5l8 6.7"/><path d="M6 9.8V19h12V9.8"/><path d="M10 19v-5h4v5"/>'),
+    you: RI('<circle cx="12" cy="8" r="3.600"/><path d="M5 20c0-4 3-6.500 7-6.500s7 2.500 7 6.500"/>'),
     day: RI('<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/>'),
-    week: RI('<rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/>'),
+    calendar: RI('<rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/>'),
     tasks: RI('<path d="M4 7l1.6 1.6L8.5 5.7M4 16.5l1.6 1.6 2.9-2.9M12 7.5h8M12 17h8"/>'),
     blocks: RI('<rect x="4" y="4" width="16" height="6" rx="2"/><rect x="4" y="13" width="9" height="7" rx="2"/><rect x="16" y="13" width="4" height="7" rx="1.6"/>'),
     notes: RI('<path d="M6 4h9l4 4v12H6z"/><path d="M14.5 4v4.5H19M9 13h6M9 16.5h4"/>'),
@@ -8762,33 +8796,100 @@
     }
     el.hidden = !show;
     if (!show){ el.innerHTML = ''; return; }
-    const here = roomNow();
+    const here = roomNow(), items = menuItems();
+    const shown = items.filter(x => !x.off), rest = items.filter(x => x.off);
+    // Standing in a hidden room, the menu opens far enough to say so.
+    const open = menuRest || rest.some(x => x.id === here);
+    const row = x => '<button class="hs-r' + (here === x.id ? ' on' : '') + '" data-room="' + esc(x.id) + '" title="' + esc(x.label) + '"' +
+      (here === x.id ? ' aria-current="page"' : '') + '>' + x.icon + '<span>' + esc(x.label) + '</span></button>';
     /* Today carries three columns already. On a laptop a fourth full width one
        would squeeze all of them, so there the rail folds down to its icons and
        every other room gets the names. */
     el.classList.toggle('slim', !soloRoom() && window.innerWidth < 1500);
     el.innerHTML = '<div class="hs-brand">' + HELM + '<b>' + hqName() + ' <em>HQ</em></b></div>' +
       '<button class="hs-ask" data-houseask title="Ask Athena">' + HELM + '<span>Ask Athena</span></button>' +
-      ROOMS.map(g => '<div class="hs-g"><h6>' + g.h + '</h6>' + g.r.map(r =>
-        '<button class="hs-r' + (here === r[0] ? ' on' : '') + '" data-room="' + r[0] + '" title="' + roomName(r) + '"' +
-          (here === r[0] ? ' aria-current="page"' : '') + '>' + ROOM_ICON[r[0]] + '<span>' + roomName(r) + '</span></button>'
-        ).join('') + '</div>').join('') +
+      '<div class="hs-g">' + shown.map(row).join('') + '</div>' +
+      (rest.length ? '<div class="hs-g hs-rest"><button class="hs-r" data-mnrest aria-expanded="' + open + '" title="More">' + BB.more +
+        '<span>' + (open ? 'Less' : 'More') + '</span></button>' + (open ? rest.map(row).join('') : '') + '</div>' : '') +
       '<div class="hs-g hs-foot">' +
         '<button class="hs-r" data-search title="Find anything">' + MAG + '<span>Find anything</span></button>' +
+        '<button class="hs-r" data-mnopen title="Change this menu">' + MENU_ICON + '<span>Change this menu</span></button>' +
         '<button class="hs-r" data-settings title="Settings">' + COG + '<span>Settings</span></button></div>';
   }
-  const soloRoom = () => weekShown() || view === 'areas' || isAiry();
+  const MENU_ICON = RI('<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>');
+  let menuRest = false, menuEdit = false;
+
+  /* ---- changing the menu ----
+     Every press saves. There is nothing here to get wrong that another press
+     does not put right, so there is nothing to confirm. */
+  function menuSave(items){
+    if (!S.profile) S.profile = blank().profile;
+    S.profile.menu = { order: items.map(x => x.id), off: items.filter(x => x.off).map(x => x.id) };
+    save(); render();
+  }
+  function menuMove(id, by){
+    const l = menuItems(), i = l.findIndex(x => x.id === id), j = i + by;
+    if (i < 0 || j < 0 || j >= l.length) return;
+    l.splice(j, 0, l.splice(i, 1)[0]); menuSave(l);
+  }
+  function menuFlip(id){
+    const l = menuItems(), x = l.find(y => y.id === id);
+    if (x && id !== 'home'){ x.off = !x.off; menuSave(l); }
+  }
+  /* The one least like any already in use. Unused is not enough: two different
+     golds side by side in a menu are the same colour to anybody glancing. */
+  function freshColor(){
+    // By hue alone, because light mode settles every colour to one depth.
+    const hue = h => {
+      const [r, g, b] = [1, 3, 5].map(i => parseInt(String(h).slice(i, i + 2), 16) || 0);
+      const hi = Math.max(r, g, b), d = hi - Math.min(r, g, b);
+      return !d ? 0 : 60 * (hi === r ? ((g - b) / d + 6) % 6 : hi === g ? (b - r) / d + 2 : (r - g) / d + 4);
+    };
+    const far = x => Math.min.apply(null, [360].concat(S.categories.map(c => {
+      const n = Math.abs(hue(x) - hue(c.color)); return Math.min(n, 360 - n);
+    })));
+    return FAM_COLORS.slice().sort((x, y) => far(y) - far(x))[0];
+  }
+  // A new heading is a new area, so things can be put in it straight away.
+  function menuAdd(){
+    const el = document.getElementById('mn_new'), v = el ? el.value.trim().slice(0, 24) : '';
+    if (!v) return;
+    clearDraft('mn_new');
+    const had = S.categories.find(c => c.label.trim().toLowerCase() === v.toLowerCase());
+    const c = had || { id: 'c_' + uid8(), label: v, color: freshColor() };
+    if (!had) S.categories.push(c);
+    const l = menuItems(); l.find(x => x.id === 'area:' + c.id).off = false;
+    menuSave(l);
+    const again = document.getElementById('mn_new'); if (again) again.focus();
+  }
+  function menuEditorHTML(){
+    const l = menuItems();
+    return '<div class="modal-back" data-mnclose></div><div class="modal mn-modal"><div class="modal-h">Your menu</div>' +
+      '<div class="mn-add"><input id="mn_new" type="text" maxlength="24" autocomplete="off" aria-label="New heading" placeholder="Business, Trips, Study\u2026">' +
+        '<button class="go" data-mnadd>Add</button></div>' +
+      '<p class="ai-howto">A heading you add is an area of its own, with its own tasks, habits and goals. You can rename or recolour it in Settings.</p>' +
+      '<ul class="mn-list">' + l.map((x, i) => '<li class="' + (x.off ? 'off' : '') + '">' + x.icon + '<b>' + esc(x.label) + '</b>' +
+        (x.id === 'home' ? '<small>Always there</small>' : '<button class="mn-flip" data-mnflip="' + esc(x.id) + '" aria-pressed="' + !x.off + '" aria-label="' +
+          (x.off ? 'Show ' : 'Hide ') + esc(x.label) + '">' + (x.off ? 'Show' : 'Hide') + '</button>') +
+        '<button id="mnu_' + esc(x.id) + '" class="mn-mv" data-mnup="' + esc(x.id) + '" aria-label="Move ' + esc(x.label) + ' up"' + (i ? '' : ' disabled') + '>\u2191</button>' +
+        '<button id="mnd_' + esc(x.id) + '" class="mn-mv" data-mndown="' + esc(x.id) + '" aria-label="Move ' + esc(x.label) + ' down"' + (i < l.length - 1 ? '' : ' disabled') + '>\u2193</button></li>').join('') + '</ul>' +
+      '<p class="ai-howto">Anything hidden is still there, under More.</p>' +
+      '<div class="modal-actions"><button class="ghost" data-mnreset>Put it back how it was</button><span style="flex:1"></span><button class="go" data-mnclose>Done</button></div></div>';
+  }
+  const soloRoom = () => weekShown() || view === 'areas' || view === 'blocks' || isAiry();
 
   /* The name over the door. One word of it leans, always the word that matters,
      which is the whole of the trick those pretty planners are doing. */
   const ROOM_HEAD = {
-    tasks: ['Everything', 'waiting'], blocks: ['The shape of your', 'week'], notes: ['Worth', 'keeping'],
+    tasks: ['Everything', 'waiting'], calendar: ['Your', 'calendar'], blocks: ['The shape of your', 'week'], notes: ['Worth', 'keeping'],
     areas: ['The parts of your', 'life'], goals: ['What you are', 'climbing'], habits: ['Small things,', 'kept'],
     routines: ['How your day', 'runs'], commitments: ['What you', 'said'],
     vision: ['Vision', 'board'], countdowns: ['How many', 'sleeps']
   };
   function roomHeadHTML(sub, extra){
-    const t = ROOM_HEAD[roomNow()];
+    const mine = view === 'areas' && soloArea();
+    if (mine) return '<div class="rm-head"><div><h1><em>' + esc(mine.label) + '</em></h1></div></div>';
+    const t = ROOM_HEAD[view === 'grow' ? growMode : view === 'blocks' ? 'blocks' : roomNow()];
     if (!t) return '';
     return '<div class="rm-head"><div><h1>' + t[0] + ' <em>' + t[1] + '</em></h1>' +
       (sub ? '<p>' + sub + '</p>' : '') + '</div>' + (extra || '') + '</div>';
@@ -10264,7 +10365,7 @@
   };
   // Home took Today's place at the front. Everything Today asks to be ticked
   // is on Home, and Today itself is the second room under More.
-  const PANES = [['home','Home'], ['grid','Day'], ['ask','Ask'], ['capture','Capture']];
+  const PANES = [['home','Home'], ['grid','Calendar'], ['ask','Ask'], ['capture','Capture']];
 
   /* Where a thumb already is. The row along the top said where you could go
      and showed nothing; this says the same in the place your hand is anyway,
@@ -10284,7 +10385,7 @@
     let any = false;
     let h = '<nav class="bbar" aria-label="Athena">';
     PANES.forEach(p => {
-      const lit = !moreOpen && (p[0] === 'home' ? view === 'home' : onDay && pane === p[0]);
+      const lit = !moreOpen && (p[0] === 'home' ? view === 'home' : (onDay && pane === p[0]) || (p[0] === 'grid' && view === 'blocks'));
       any = any || lit;
       h += '<button class="bb' + (lit ? ' on' : '') + '" data-pane="' + p[0] + '"' +
         (lit ? ' aria-current="page"' : '') + '>' +
@@ -10299,14 +10400,17 @@
      which is exactly why they were costing a fifth of the
      screen to sit there being available. */
   function moreSheetHTML(){
-    const here = roomNow();
+    const here = roomNow(), items = menuItems();
+    const tile = x => '<button class="' + (here === x.id ? 'on' : '') + '" data-room="' + esc(x.id) + '">' + x.icon +
+      '<span>' + esc(x.label) + '</span></button>';
+    // Two of them are already under a thumb, so the sheet starts with the rest.
+    const thumb = ['home', 'calendar'], rest = items.filter(x => x.off && thumb.indexOf(x.id) < 0);
     let h = '<div class="modal-back" data-moreclose></div>';
     h += '<div class="modal more-sheet"><div class="modal-h">' + hqName() + ' HQ</div>';
-    // Home is already under a thumb, so the sheet starts with what is not.
-    h += ROOMS.map(g => '<h4>' + g.h + '</h4><div class="more-rooms">' + g.r.filter(r => r[0] !== 'home').map(r =>
-      '<button class="' + (here === r[0] ? 'on' : '') + '" data-room="' + r[0] + '">' + ROOM_ICON[r[0]] +
-      '<span>' + roomName(r) + '</span></button>').join('') + '</div>').join('');
+    h += '<div class="more-rooms">' + items.filter(x => !x.off && thumb.indexOf(x.id) < 0).map(tile).join('') + '</div>' +
+      (rest.length ? '<h4>Not in your menu</h4><div class="more-rooms">' + rest.map(tile).join('') + '</div>' : '');
     h += '<div class="modal-actions">' +
+      '<button class="ghost" data-mnopen>Edit menu</button>' +
       '<button class="ghost" data-settings>Settings</button><span style="flex:1"></span>' +
       '<button class="go" data-moreclose>Close</button></div>';
     return h + '</div>';
@@ -11397,7 +11501,7 @@
     h += clashBar;
     // On a phone this is Today's own header rather than a lid on all four
     // tabs: the same 241 pixels, four times over, saying nothing new.
-    if (view === 'day' && inPane('today')){
+    if (view === 'day' && inPane('today') && !weekShown()){
     // The daily drawing now sits with the greeting where it belongs, and the
     // settings control is a cog that looks like what it does.
     h += '<div class="greet"><div class="gtxt"><h1>'+greet+name+
@@ -11429,23 +11533,19 @@
     }
     }
 
-    else if (view !== 'day' && !isAiry() && !(view === 'grow' && openGoal)) h += roomHeadHTML();
+    else if ((view !== 'day' || weekShown() || pane === 'grid') && !isAiry() && !(view === 'grow' && openGoal)) h += roomHeadHTML();
 
-    // Blocks are a top-level place now, not a mode hidden inside the week. Today
-    // and the whole week are two views of the same calendar, so they share a tab
-    // and a toggle instead of spending two slots in the row.
+    /* The pages inside a heading. Blocks went back in with the week, at
+       Chanel's ask: both are the shape of her time, and one is only the other
+       with the dates left off. */
+    const tabs = (attr, list, on) => '<div class="seg sub">' + list.map(m =>
+      '<button data-' + attr + '="' + m[0] + '"' + (m[0] === on ? ' class="on" aria-current="page"' : '') + '>' + m[1] + '</button>').join('') + '</div>';
+    const inCal = roomNow() === 'calendar';
     const seg =
-      // The day and the week are two views of the same calendar, so the toggle
-      // sits with the calendar rather than taking a slot of its own.
-      (view==='day' && inPane('grid') ? '<div class="seg sub">'+
-        [['today','Today'],['week','Whole week']].map(m =>
-          '<button data-daymode="'+m[0]+'"'+(dayMode===m[0]?' class="on"':'')+'>'+m[1]+'</button>').join('')+
-        '</div>' : '')+
-      // Rooms of their own down the side where there is a side.
-      (view==='grow' && paned() ? '<div class="seg sub">'+
-        [['habits','Habits'],['goals','Goals'],['routines','Routines'],['commitments','Commitments']].map(m =>
-          '<button data-growmode="'+m[0]+'"'+(growMode===m[0]?' class="on"':'')+'>'+m[1]+'</button>').join('')+
-        '</div>' : '')+
+      (inCal ? tabs('caltab', (paned() ? [['day','Day']] : []).concat([['week','Week'],['blocks','Blocks']]),
+        view === 'blocks' ? 'blocks' : weekShown() ? 'week' : 'day') : '')+
+      (view === 'grow' && !(growMode === 'goals' && openGoal)
+        ? tabs('growmode', [['goals','Goals'],['habits','Habits'],['routines','Routines'],['commitments','Commitments']], growMode) : '')+
       (weekShown() && canGrid() ? '<button class="expand" data-expand="1">'+(expanded?'Collapse to strips':'Expand to full grid')+'</button>' : '')+
       (weekShown() && !canGrid() ? '<button class="expand" data-weekmode="1">'+(weekMode==='days'?'See all 7 days':'See 3 days')+'</button>' : '');
     if (seg) h += '<div class="segrow">' + seg + '</div>';
@@ -11542,6 +11642,7 @@
     if (cdEdit) h += countdownEditorHTML();
     if (visEdit) h += visionEditorHTML();
     if (famEdit) h += familyEditorHTML();
+    if (menuEdit) h += menuEditorHTML();
     if (noteEdit) h += noteEditorHTML();
     if (morning) h += morningHTML(now);
     else if (placing) h += placingHTML(now);
@@ -13847,7 +13948,7 @@
         '</div>';
     });
     h += '</div>';
-    h += '<button class="go" data-addcat>+ Add area</button>';
+    h += '<button class="go" data-addcat>+ Add area</button> <button class="linkish" data-mnopen>Choose which are in the menu</button>';
     h += '<div class="modal-h" style="margin-top:8px">Your week</div>';
     h += '<label class="fld chk"><input id="s_autofill" type="checkbox" data-autofill'+(autofillOn()?' checked':'')+'>'+
       '<span>Fill blocks with matching tasks</span></label>';
@@ -14829,6 +14930,15 @@
     if ((m = t('[data-offergo]'))){ offerGo(m.dataset.offergo); return; }
     if ((m = t('[data-offeroff]'))){ offerDismiss(m.dataset.offeroff); return; }
     if ((m = t('[data-room]'))){ goRoom(m.dataset.room); return; }
+    if ((m = t('[data-caltab]'))){ calTab(m.dataset.caltab); return; }
+    if (t('[data-mnrest]')){ menuRest = !menuRest; render(); return; }
+    if (t('[data-mnopen]')){ if (settingsOpen) commitSettings(); settingsOpen = false; moreOpen = false; menuEdit = true; render(); return; }
+    if (t('[data-mnclose]')){ menuEdit = false; clearDraft('mn_new'); render(); return; }
+    if (t('[data-mnadd]')){ menuAdd(); return; }
+    if ((m = t('[data-mnflip]'))){ menuFlip(m.dataset.mnflip); return; }
+    if ((m = t('[data-mnup]'))){ menuMove(m.dataset.mnup, -1); return; }
+    if ((m = t('[data-mndown]'))){ menuMove(m.dataset.mndown, 1); return; }
+    if (t('[data-mnreset]')){ if (S.profile) delete S.profile.menu; save(); render(); return; }
     if ((m = t('[data-homeday]'))){
       const dk = m.dataset.homeday;
       goRoom('day'); dayShift = daysBetween(today, dk);
@@ -15824,6 +15934,7 @@
     if (e.key === 'Enter' && e.target.id === 'cm_text'){ e.preventDefault(); const b = app.querySelector('[data-cmadd]'); if (b) b.click(); return; }
     if (e.key === 'Enter' && e.target.id === 'tk_title'){ e.preventDefault(); const b = app.querySelector('[data-addtask]'); if (b) b.click(); return; }
     if (e.key === 'Enter' && e.target.id === 'fml_text'){ e.preventDefault(); const b = app.querySelector('[data-fmlistadd]'); if (b) b.click(); return; }
+    if (e.key === 'Enter' && e.target.id === 'mn_new'){ e.preventDefault(); menuAdd(); return; }
     if (e.key === 'Enter' && e.target.id === 'fm_name'){ e.preventDefault(); famSave(); return; }
     if (e.key === 'Enter' && e.target.id === 'ar_title'){ e.preventDefault(); const b = app.querySelector('[data-aradd]'); if (b) b.click(); return; }
     if (e.key === 'Enter' && e.target.id === 'nt_quick'){ e.preventDefault(); const b = app.querySelector('[data-notequick]'); if (b) b.click(); return; }

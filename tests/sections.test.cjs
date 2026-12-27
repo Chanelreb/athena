@@ -33,8 +33,8 @@ const A = code(app);
 
 // ---- the screen exists and is reachable ----
 ok('there is a sections view', /function areasView\(now\)/.test(A), true);
-ok('it is a room in the house', /\['areas', 'Areas'/.test(A), true);
-ok('and a row in the phone More sheet', /\['areas',\s*'Areas'/.test(A), true);
+ok('it is a room in the house', /\['areas', 'All areas'/.test(A), true);
+ok('and a row in the phone More sheet', /\['areas',\s*'All areas'/.test(A), true);
 /* One word for one idea. Settings used to call these Categories, so the app
    was teaching two names for the same thing and a new tab would have made
    that worse rather than better. */
