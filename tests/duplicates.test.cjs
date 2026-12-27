@@ -9,8 +9,8 @@
    second is the one that matters in a year, because it holds whatever any
    future model answers. */
 const fs = require('fs');
-const ai = fs.readFileSync('C:/Users/chane/Desktop/athena/api/ai.js', 'utf8');
-const src = fs.readFileSync('C:/Users/chane/Desktop/athena/app.js', 'utf8');
+const ai = fs.readFileSync(__dirname + '/../api/ai.js', 'utf8');
+const src = fs.readFileSync(__dirname + '/../app.js', 'utf8');
 
 let bad = 0;
 const ok = (n, got, want) => {

@@ -20,8 +20,8 @@
    the pip handler splits its attribute on colons, so a counted repeating task
    would tear its own key in half. */
 const fs = require('fs');
-const app = fs.readFileSync('C:/Users/chane/Desktop/athena/app.js', 'utf8');
-const css = fs.readFileSync('C:/Users/chane/Desktop/athena/styles.css', 'utf8');
+const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
+const css = fs.readFileSync(__dirname + '/../styles.css', 'utf8');
 
 let bad = 0;
 const ok = (n, got, want) => {

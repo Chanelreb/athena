@@ -4437,3 +4437,176 @@
   #soft-app .fldtidy .go { min-height: 42px; padding: 0 18px; border: 0; border-radius: 11px; background: var(--live); color: var(--on-live); font: inherit; font-size: 14.5px; font-weight: 600; cursor: pointer; }
   #soft-app .ne-newfld { margin-bottom: 14px; }
   #soft-app .tidy .setnote { margin-bottom: 12px; }
+
+  /* ==========================================================================
+     Meals, the shelf, and things that move
+     ========================================================================== */
+  @keyframes athIn { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+  @keyframes athSway { from { transform: scale(1.02); } to { transform: scale(1.12) translate(1.5%, -1.5%); } }
+  @keyframes athSpin { to { transform: rotate(360deg); } }
+  @keyframes athBeat { 0%, 100% { transform: scaleY(.3); } 50% { transform: scaleY(1); } }
+  @keyframes athStand { 0% { opacity: 0; transform: translateY(-46px) rotate(5deg); } 70% { opacity: 1; transform: translateY(3px) rotate(-1.5deg); } 100% { opacity: 1; transform: none; } }
+  @keyframes athPlate { from { opacity: 0; transform: scale(.4) rotate(-90deg); } to { opacity: 1; transform: none; } }
+  @keyframes athGrow { from { width: 0; } }
+  @media (prefers-reduced-motion: no-preference) {
+    #soft-app.fresh :is(.rm-head, .hw, .hm-strip button, .hm-card, .fm-card, .fm-subs, .ar-card, .cd-card, .vb-item) { animation: athIn .55s cubic-bezier(.2, .7, .3, 1) var(--in, 0ms) backwards; }
+    #soft-app.fresh .ml-plate .ml-dish { animation: athPlate .6s cubic-bezier(.3, 1.3, .5, 1) calc(var(--in, 0ms) + 120ms) backwards; }
+    #soft-app.fresh .ml-on .ml-dish { animation: athPlate .5s cubic-bezier(.3, 1.3, .5, 1) calc(var(--d, 0) * 55ms + var(--s, 0) * 40ms + 200ms) backwards; }
+    #soft-app.fresh .sh-book { animation: athStand .62s cubic-bezier(.3, .8, .4, 1) calc(var(--i) * 38ms + 160ms) backwards; }
+    #soft-app.fresh .sh-bar i { animation: athGrow 1s cubic-bezier(.2, .7, .3, 1) .3s backwards; }
+    #soft-app .hm-strip button img { animation: athSway 24s ease-in-out var(--tick, 0ms) infinite alternate; }
+    #soft-app .sh-pod.now .sh-disc, #soft-app .sh-vol.pod.open .sh-disc { animation: athSpin 6s linear var(--tick, 0ms) infinite; }
+    #soft-app .sh-eq u { animation: athBeat .9s ease-in-out var(--tick, 0ms) infinite; }
+    #soft-app .sh-eq u:nth-child(2) { animation-duration: .7s; } #soft-app .sh-eq u:nth-child(3) { animation-duration: 1.1s; } #soft-app .sh-eq u:nth-child(4) { animation-duration: .8s; }
+  }
+  #soft-app .hm-strip button { overflow: hidden; }
+
+  /* ---- a plate ---- */
+  #soft-app .ml-dish { display: block; position: relative; aspect-ratio: 1; width: 100%; border-radius: 50%; filter: drop-shadow(0 5px 8px rgba(70, 40, 50, .2)); }
+  #soft-app .ml-dish img, .ml-fly img { display: block; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; pointer-events: none; }
+  #soft-app .ml-dish img[data-imgpath], .ml-fly img[data-imgpath] { box-sizing: border-box; border: 5px solid #FFFDFB; box-shadow: inset 0 0 0 1px #E3D6CC; background: #F1E8E1; }
+  .ml-fly { position: fixed; z-index: 90; pointer-events: none; will-change: transform; filter: drop-shadow(0 14px 16px rgba(60, 30, 40, .3)); }
+  .ml-fly.held { z-index: 91; }
+  .ml-on-air { cursor: grabbing; }
+  #soft-app .lifted { opacity: .35; }
+
+  #soft-app .ml-cats { display: flex; gap: 7px; flex-wrap: wrap; margin: 0 0 12px; }
+  #soft-app .ml-cats button { min-height: 34px; padding: 0 13px; border: 1px solid var(--line); border-radius: 999px; background: none; color: var(--dim); font: inherit; font-size: 13.5px; cursor: pointer; }
+  #soft-app .ml-cats button.on { background: var(--live); border-color: var(--live); color: var(--on-live); font-weight: 600; }
+  #soft-app .ml-traycard { margin-bottom: 16px; }
+  #soft-app .ml-traycard.aim { box-shadow: 0 0 0 2px var(--live); }
+  #soft-app .ml-tray { display: flex; align-items: flex-start; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 0 -18px; padding: 4px 14px 6px; }
+  #soft-app .ml-plate { flex: 0 0 106px; padding: 8px 8px 6px; border: 0; border-radius: 16px; background: none; color: var(--text); font: inherit; text-align: center; cursor: grab; }
+  #soft-app .ml-plate .ml-dish { width: 78px; margin: 0 auto 8px; transition: transform .35s cubic-bezier(.3, 1.5, .5, 1); }
+  #soft-app .ml-plate:hover .ml-dish { transform: translateY(-5px) rotate(14deg) scale(1.07); }
+  #soft-app .ml-plate b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 13px; font-weight: 600; line-height: 1.25; }
+  #soft-app .ml-plate small { color: var(--dim); font-size: 12px; }
+
+  /* The week: a row for each day on a phone, a column for each on a laptop. */
+  #soft-app .ml-grid { display: grid; grid-template-columns: 38px repeat(3, minmax(0, 1fr)); gap: 6px; }
+  #soft-app .ml-sl { font-size: 12.5px; color: var(--dim); text-align: center; padding-bottom: 2px; }
+  #soft-app .ml-dl { font-size: 12.5px; color: var(--dim); align-self: center; line-height: 1.2; }
+  #soft-app .ml-dl b { display: block; font: 400 19px var(--serif); color: var(--text); }
+  #soft-app .ml-dl.on, #soft-app .ml-dl.on b { color: var(--live); }
+  #soft-app .ml-dl.past { opacity: .6; }
+  #soft-app .ml-slot { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px; min-height: 84px; padding: 6px 4px; border-radius: 14px; background: var(--raise); transition: background .15s, box-shadow .15s; }
+  #soft-app .ml-slot.n0 { background: none; box-shadow: inset 0 0 0 1.5px var(--line); }
+  #soft-app .ml-slot.on { background: var(--blush); }
+  #soft-app .ml-slot:is(.over, .aimed) { background: var(--butter); box-shadow: inset 0 0 0 2px var(--live); }
+  #soft-app .ml-on { flex: 1 1 100%; min-width: 0; padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-align: center; cursor: grab; }
+  #soft-app .ml-on .ml-dish { width: 48px; margin: 0 auto 3px; transition: transform .3s cubic-bezier(.3, 1.5, .5, 1); }
+  #soft-app .ml-on:hover .ml-dish { transform: rotate(10deg) scale(1.08); }
+  #soft-app .ml-on b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 11.5px; font-weight: 500; line-height: 1.2; }
+  #soft-app :is(.n2, .n3) .ml-on { flex: 1 1 40%; }
+  #soft-app :is(.n2, .n3) .ml-on b { display: none; }
+  #soft-app .n2 .ml-on .ml-dish { width: 44px; } #soft-app .n3 .ml-on .ml-dish { width: 34px; }
+  #soft-app .ml-plus { border: 0; background: none; color: var(--dim); font: inherit; font-size: 20px; line-height: 1; cursor: pointer; }
+  #soft-app .n0 .ml-plus { position: absolute; inset: 0; width: 100%; border-radius: 14px; }
+  #soft-app .ml-slot:not(.n0) .ml-plus { position: absolute; right: 0; top: 0; width: 28px; height: 28px; font-size: 15px; opacity: .65; }
+  #soft-app .ml-plus:is(:hover, :focus-visible) { color: var(--live); opacity: 1; }
+  #soft-app .ml-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 16px; }
+  #soft-app :is(.ml-acts, .ml-week) :is(.go, .ghost) { min-height: 42px; padding: 0 16px; border-radius: 12px; font: inherit; font-size: 14.5px; cursor: pointer; }
+  #soft-app .ml-acts .go { border: 0; background: var(--live); color: var(--on-live); font-weight: 600; }
+  #soft-app .ml-acts .ghost { border: 1px solid var(--line); background: none; color: var(--text); }
+  @media (min-width: 720px) {
+    #soft-app .ml-grid { grid-template-columns: 74px repeat(7, minmax(0, 1fr)); grid-template-rows: auto repeat(3, auto); grid-auto-flow: column; }
+    #soft-app .ml-sl { align-self: center; text-align: left; font-size: 13.5px; }
+    #soft-app .ml-dl { text-align: center; padding-bottom: 2px; }
+    #soft-app .ml-slot { min-height: 98px; } #soft-app .ml-slot.n0 { min-height: 70px; }
+    #soft-app .ml-on .ml-dish { width: 58px; }
+    #soft-app .ml-plate { flex-basis: 122px; } #soft-app .ml-plate .ml-dish { width: 92px; }
+  }
+  /* On a phone the tray stays put while the week goes by under it, so a plate
+     never has to be carried off the top of the screen. */
+  @media (max-width: 719px) {
+    #soft-app .ml-traycard { position: sticky; top: 6px; z-index: 5; padding: 12px 14px 6px; box-shadow: 0 10px 24px -14px rgba(60, 30, 40, .4); }
+    #soft-app .ml-traycard.aim { box-shadow: 0 0 0 2px var(--live); }
+    #soft-app .ml-traycard .hm-h { margin-bottom: 6px; } #soft-app .ml-tray { margin: 0 -14px; padding: 4px 10px 6px; }
+    #soft-app .ml-traycard .ml-cats { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -14px 4px; padding: 0 14px; }
+    #soft-app .ml-traycard .ml-cats button { flex: 0 0 auto; }
+    #soft-app .ml-plate { flex-basis: 88px; padding: 6px 4px 4px; } #soft-app .ml-plate .ml-dish { width: 60px; margin-bottom: 6px; }
+    #soft-app .ml-plate b { font-size: 12px; } #soft-app .ml-plate small { display: none; }
+    #soft-app .ml-week { padding: 16px 12px; }
+  }
+
+  #soft-app :is(.ml-first, .sh-first) { padding: 30px 24px; text-align: center; }
+  #soft-app :is(.ml-first, .sh-first) h3 { font: 400 26px var(--serif); margin: 14px 0 6px; } #soft-app :is(.ml-first, .sh-first) h3 em { color: var(--live); }
+  #soft-app :is(.ml-first, .sh-first) p { max-width: 52ch; margin: 0 auto; color: var(--dim); font-size: 15px; line-height: 1.5; }
+  #soft-app :is(.ml-first, .sh-first) .ml-acts { justify-content: center; }
+  #soft-app .ml-fan { display: flex; justify-content: center; } #soft-app .ml-fan img { width: clamp(76px, 22vw, 124px); margin: 0 -9px; filter: drop-shadow(0 8px 10px rgba(70, 40, 50, .22)); }
+  #soft-app .ml-fan img:nth-child(even) { margin-top: 20px; }
+
+  #soft-app .modal:is(.ml-card, .sh-modal, .ml-edit) { width: min(520px, calc(100vw - 24px)); }
+  #soft-app .modal > .ddet-x { position: absolute; right: 12px; top: 12px; z-index: 3; width: 38px; height: 38px; border-radius: 50%; background: var(--bg); }
+  #soft-app .ml-hero { margin: -20px -20px 16px; padding: 26px 0 22px; background: var(--t); } #soft-app .ml-hero .ml-dish { width: 176px; margin: 0 auto; }
+  #soft-app :is(.ml-card, .sh-modal) h2 { font: 400 27px/1.15 var(--serif); margin: 0 0 4px; text-transform: none; letter-spacing: 0; color: var(--text); overflow-wrap: anywhere; }
+  #soft-app .ml-meta { margin: 0 0 12px; color: var(--dim); font-size: 14px; } #soft-app .ml-at { font-size: 14.5px; }
+  #soft-app .ml-seg { display: flex; margin-bottom: 10px; } #soft-app .ml-seg button { flex: 1; min-height: 38px; }
+  #soft-app .ml-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+  #soft-app .ml-days button { padding: 8px 0; border: 1px solid var(--line); border-radius: 12px; background: none; color: var(--text); font: inherit; cursor: pointer; } #soft-app .ml-days button:hover:not(:disabled) { border-color: var(--live); color: var(--live); }
+  #soft-app .ml-days button:disabled { opacity: .35; cursor: default; } #soft-app .ml-days small { display: block; font-size: 11.5px; } #soft-app .ml-days b { font: 400 18px var(--serif); }
+  #soft-app .ml-ing { margin: 0; padding: 0; list-style: none; columns: 2; column-gap: 20px; font-size: 14.5px; } #soft-app .ml-ing li { padding: 4px 0; break-inside: avoid; }
+  #soft-app .ml-how { white-space: pre-line; font-size: 14.5px; line-height: 1.55; margin: 0 0 14px; }
+  #soft-app .ml-edit .two > label > span { display: block; margin-bottom: 6px; font-size: 12.5px; color: var(--dim); }
+  #soft-app .ml-top { margin-bottom: 14px; display: flex; gap: 16px; align-items: flex-start; } #soft-app .ml-top > div:last-child { flex: 1; min-width: 0; } #soft-app .ml-pick { width: 108px; flex: 0 0 auto; padding-top: 14px; }
+  #soft-app .ml-edit :is(input, textarea):not([type="checkbox"]) { font-size: 16px; }
+  #soft-app .ml-arts { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 0 -20px 8px; padding: 4px 20px; } #soft-app .ml-arts button { flex: 0 0 58px; padding: 3px; border: 2px solid transparent; border-radius: 50%; background: none; cursor: pointer; } #soft-app .ml-arts button.on { border-color: var(--live); } #soft-app .ml-arts img { display: block; width: 100%; }
+  #soft-app .ml-newcat { display: flex; gap: 8px; } #soft-app .ml-newcat input { flex: 1; min-width: 0; }
+
+  /* ---- the shelf ---- */
+  #soft-app .sh-card { margin-bottom: 16px; }
+  #soft-app .sh-row { --row: 196px; display: flex; flex-wrap: wrap; align-items: flex-end; padding: 0 12px; perspective: 900px;
+    background: repeating-linear-gradient(to bottom, transparent 0 calc(var(--row) - 12px), #D9B08C calc(var(--row) - 12px) calc(var(--row) - 9px), #C39469 calc(var(--row) - 9px) calc(var(--row) - 1px), #A87B52 calc(var(--row) - 1px) var(--row)); border-radius: 0 0 6px 6px; }
+  html:not([data-theme="light"]) #soft-app .sh-row { background: repeating-linear-gradient(to bottom, transparent 0 calc(var(--row) - 12px), #8A6A50 calc(var(--row) - 12px) calc(var(--row) - 9px), #6E523C calc(var(--row) - 9px) calc(var(--row) - 1px), #523C2B calc(var(--row) - 1px) var(--row)); }
+  #soft-app .sh-book { position: relative; flex: 0 0 var(--w); width: var(--w); height: var(--h); margin: calc(var(--row) - 12px - var(--h)) 1.5px 12px; padding: 14px 0; border: 0; border-radius: 4px 4px 1px 1px; cursor: pointer; color: var(--ink); font: 400 14px/1.1 var(--serif);
+    background: linear-gradient(90deg, rgba(0,0,0,.22), rgba(255,255,255,.2) 16%, rgba(255,255,255,0) 40%, rgba(0,0,0,.14)), var(--c); box-shadow: 1px 0 0 rgba(0,0,0,.12); transform-origin: 50% 100%; transition: transform .38s cubic-bezier(.3, 1.5, .5, 1), box-shadow .3s; }
+  #soft-app .sh-book span { display: block; height: 100%; margin: 0 auto; writing-mode: vertical-rl; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  #soft-app .sh-book.b0::before { content: ''; position: absolute; inset: 7px 0 auto; height: 3px; background: var(--g); box-shadow: 0 5px 0 -1px var(--g); }
+  #soft-app .sh-book.b1::before { content: ''; position: absolute; inset: auto 0 8px; height: 6px; background: var(--k); }
+  #soft-app .sh-book.b2::before { content: ''; position: absolute; left: 50%; bottom: 6px; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: var(--g); }
+  /* Being read: the ribbon hangs out of the top. */
+  #soft-app .sh-book.now::after { content: ''; position: absolute; right: 7px; top: -11px; width: 8px; height: 22px; background: #C9405F; clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%); }
+  #soft-app .sh-book:is(:hover, :focus-visible):not(.add) { transform: translateY(-16px) rotate(-5deg) scale(1.03); box-shadow: 8px 12px 18px rgba(50, 25, 35, .35); z-index: 2; }
+  #soft-app .sh-book:hover:not(.add) + .sh-book:not(.add) { transform: rotate(3deg); }
+  #soft-app .sh-book.add { background: none; box-shadow: inset 0 0 0 1.5px var(--line); color: var(--dim); font: inherit; font-size: 20px; margin-left: 8px; }
+  #soft-app .ghost .sh-book { opacity: .75; } #soft-app .sh-first .sh-row { max-width: 330px; margin: 0 auto; justify-content: center; }
+  #soft-app .sh-two { margin: 0 0 16px; } @media (min-width: 720px) { #soft-app .sh-two { grid-template-columns: 1.3fr 1fr; } }
+
+  #soft-app .sh-face { position: relative; display: block; width: 100%; height: 100%; overflow: hidden; border-radius: inherit; }
+  #soft-app .sh-face img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  #soft-app .sh-title { position: absolute; inset: auto 0 0; padding: 26% 9% 9%; background: linear-gradient(transparent, var(--c) 46%); text-align: left; font: 400 1em/1.12 var(--serif); container-type: inline-size; }
+  #soft-app .sh-title b { display: block; font-weight: 400; font-size: 13cqw; overflow-wrap: anywhere; } #soft-app .sh-title small { display: block; font: 600 7cqw var(--sans, sans-serif); opacity: .85; margin-top: 4px; }
+  #soft-app .sh-mini { flex: 0 0 auto; width: 66px; height: 97px; padding: 0; border: 0; border-radius: 3px 7px 7px 3px; overflow: hidden; cursor: pointer; box-shadow: 0 7px 14px -5px rgba(50, 25, 35, .5); transition: transform .3s; } #soft-app button.sh-mini:hover { transform: rotate(-3deg) scale(1.05); }
+  #soft-app .sh-mini.pod { height: 66px; border-radius: 9px; } #soft-app .sh-mini:not(.big) .sh-title { display: none; } #soft-app .sh-mini.big { width: 108px; height: 158px; margin-top: 14px; } #soft-app .sh-mini.big.pod { height: 108px; }
+  #soft-app .sh-now { display: flex; gap: 14px; padding: 10px 0; } #soft-app .sh-now > div { flex: 1; min-width: 0; } #soft-app .sh-now > div > b { display: block; font: 400 18px/1.2 var(--serif); overflow-wrap: anywhere; } #soft-app .sh-now > div > small { color: var(--dim); font-size: 13px; }
+  #soft-app .sh-bar { height: 7px; margin: 9px 0 6px; border-radius: 9px; background: var(--line); overflow: hidden; } #soft-app .sh-bar i { display: block; width: var(--p); height: 100%; border-radius: 9px; background: var(--live); transition: width .4s; }
+  #soft-app .sh-step { display: flex; align-items: center; gap: 10px; font-size: 13.5px; color: var(--dim); } #soft-app .sh-step b { color: var(--text); } #soft-app .sh-step button { width: 36px; height: 36px; border: 1px solid var(--line); border-radius: 50%; background: var(--bg); color: var(--text); font: inherit; font-size: 18px; line-height: 1; cursor: pointer; }
+  #soft-app .sh-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; } #soft-app .sh-stats b { display: block; font: 400 34px/1.1 var(--serif); font-variant-numeric: tabular-nums; } #soft-app .sh-stats small { font-size: 13px; color: var(--dim); }
+
+  #soft-app .sh-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 18px 26px; padding-right: 20px; }
+  #soft-app .sh-pod { min-width: 0; padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; } #soft-app .sh-pod > b { display: block; margin-top: 10px; font-size: 14.5px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; } #soft-app .sh-pod > small { font-size: 13px; color: var(--dim); }
+  #soft-app .sh-pod .sh-title { display: none; }
+  #soft-app .sh-sleeve { position: relative; display: block; aspect-ratio: 1; } #soft-app .sh-sleeve .sh-face { border-radius: 12px; box-shadow: 0 9px 18px -8px rgba(50, 25, 35, .55); }
+  #soft-app .sh-disc { position: absolute; right: -14%; top: 6%; width: 88%; height: 88%; border-radius: 50%; background: radial-gradient(circle, #F7EDE6 0 5%, var(--c) 5.5% 21%, transparent 21.5%), conic-gradient(rgba(255,255,255,.2), transparent 12% 42%, rgba(255,255,255,.2) 52%, transparent 62% 92%, rgba(255,255,255,.2)), repeating-radial-gradient(circle, #2B2731 0 2px, #37323F 2.500px 3.500px); transition: right .4s cubic-bezier(.3, 1.3, .5, 1); }
+  #soft-app .sh-pod:hover .sh-disc { right: -24%; }
+  #soft-app .sh-eq { position: absolute; left: 10px; top: 10px; display: flex; align-items: flex-end; gap: 3px; height: 26px; padding: 6px 8px; border-radius: 9px; background: rgba(30, 20, 30, .62); } #soft-app .sh-eq u { width: 3px; height: 14px; border-radius: 2px; background: #fff; transform-origin: 50% 100%; transform: scaleY(.6); }
+
+  #soft-app .sh-stage { display: flex; justify-content: center; margin: -20px -20px 18px; padding: 32px 0 28px; perspective: 1100px; background: radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--c) 34%, var(--bg)), color-mix(in srgb, var(--c) 14%, var(--bg))); }
+  #soft-app .sh-vol { position: relative; width: 158px; height: 232px; transform-style: preserve-3d; cursor: pointer; transition: transform .7s cubic-bezier(.4, 0, .2, 1); } #soft-app .sh-vol.pod { width: 186px; height: 186px; }
+  #soft-app .sh-cover { position: absolute; inset: 0; border-radius: 4px 10px 10px 4px; transform-origin: 0 50%; transform-style: preserve-3d; transition: transform .8s cubic-bezier(.4, 0, .2, 1), box-shadow .5s; box-shadow: 0 22px 34px -14px rgba(40, 20, 30, .6); } #soft-app .sh-vol.book .sh-face::after { content: ''; position: absolute; inset: 0 auto 0 0; width: 12px; background: linear-gradient(90deg, rgba(0,0,0,.28), rgba(255,255,255,.16) 60%, transparent); }
+  /* The inside of the cover is its lining, not the front seen from behind. */
+  #soft-app .sh-vol.book .sh-face { backface-visibility: hidden; } #soft-app .sh-vol.book .sh-cover::before { content: ''; position: absolute; inset: 0; border-radius: 10px 4px 4px 10px; background: linear-gradient(90deg, rgba(255,255,255,.2), transparent 60%, rgba(0,0,0,.2)), var(--k); transform: rotateY(180deg); backface-visibility: hidden; }
+  #soft-app .sh-page { position: absolute; inset: 4px 4px 4px 2px; padding: 18px 14px; border-radius: 2px 7px 7px 2px; overflow: hidden; background: linear-gradient(90deg, #E4D8CB, #FFFBF5 12%); color: #3A2E34; box-shadow: 3px 0 0 -1px #F1E6DA, 5px 0 0 -1px #DCCDBE, 0 18px 26px -14px rgba(40, 20, 30, .5); } #soft-app .sh-page small { font-size: 11.5px; color: #7C6A70; } #soft-app .sh-page p { margin: 8px 0 0; font: italic 400 14.5px/1.4 var(--serif); overflow-wrap: anywhere; }
+  #soft-app .sh-vol.book:not(.open):hover .sh-cover { transform: rotateY(-22deg); } #soft-app .sh-vol.book.open { transform: translateX(66px); } #soft-app .sh-vol.book.open .sh-cover { transform: rotateY(-152deg); box-shadow: none; }
+  #soft-app .sh-vol.pod .sh-cover { border-radius: 12px; } #soft-app .sh-vol.pod.open { transform: translateX(-44px); } #soft-app .sh-vol.pod .sh-disc { right: -8%; } #soft-app .sh-vol.pod.open .sh-disc { right: -50%; }
+  #soft-app .sh-rate { margin: 4px 0 10px; text-align: center; } #soft-app .sh-stars button { border: 0; background: none; padding: 4px 5px; font-size: 27px; line-height: 1; color: var(--line); cursor: pointer; transition: transform .2s; } #soft-app .sh-stars button.on { color: #E0A83E; } #soft-app .sh-stars button:hover { transform: scale(1.25) rotate(-8deg); }
+  #soft-app .sh-cols { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; } #soft-app .sh-cols button { width: 34px; height: 34px; border: 0; border-radius: 50%; cursor: pointer; box-shadow: inset 0 3px 6px rgba(255,255,255,.35); } #soft-app .sh-cols button.on { outline: 2px solid var(--live); outline-offset: 2px; }
+  #soft-app :is(.sh-book, .sh-pod, .sh-vol, .ml-plate, .ml-on, .ml-cats button, .ml-arts button):focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) { #soft-app :is(.sh-book, .sh-vol, .sh-cover, .sh-disc, .ml-dish) { transition: none; } }
+
+  /* The doors into them, on Home and on the family page. */
+  #soft-app .hw-plates { display: flex; gap: 8px; } #soft-app .hw-plates .ml-on .ml-dish { width: 84px; } #soft-app .hw-plates .ml-on b { font-size: 14px; }
+  #soft-app .ml-next { margin-bottom: 16px; } #soft-app .ml-next > div:last-child { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: start; gap: 6px; }
+  #soft-app .ml-next .ml-on { cursor: pointer; } #soft-app .ml-next .ml-on small { display: block; margin-bottom: 6px; font-size: 12.5px; color: var(--dim); } #soft-app .ml-next .ml-on .ml-dish, #soft-app .ml-next .none i { width: min(82px, 100%); }
+  #soft-app .ml-next .ml-on b { font-size: 12.5px; } #soft-app .ml-next .none { color: var(--dim); } #soft-app .ml-next .none i { display: grid; place-items: center; margin: 0 auto 3px; aspect-ratio: 1; border-radius: 50%; border: 1.5px dashed var(--dim); box-sizing: border-box; font-style: normal; font-size: 20px; opacity: .6; }
+  #soft-app .ml-door { display: flex; align-items: center; gap: 18px; width: 100%; margin-bottom: 16px; text-align: left; } #soft-app .ml-door img { width: 96px; flex: 0 0 auto; filter: drop-shadow(0 7px 9px rgba(70, 40, 50, .2)); transition: transform .5s cubic-bezier(.3, 1.4, .5, 1); } #soft-app .ml-door:hover img { transform: rotate(25deg) scale(1.06); }

@@ -11,8 +11,8 @@
 
    And the board: anywhere that asks for a picture must never be given words. */
 const fs = require('fs');
-const app = fs.readFileSync('C:/Users/chane/Desktop/athena/app.js', 'utf8');
-const ai = fs.readFileSync('C:/Users/chane/Desktop/athena/api/ai.js', 'utf8');
+const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
+const ai = fs.readFileSync(__dirname + '/../api/ai.js', 'utf8');
 
 let bad = 0, n = 0;
 const ok = (name, got, want) => {

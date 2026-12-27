@@ -32,7 +32,7 @@ ok('an area made after the order still turns up, and in view', later.find(x => x
 ok('and nothing is lost or doubled', [later.length, new Set(later.map(x => x.id)).size], [14, 14]);
 
 ok('blocks and the week are one heading', /view === 'blocks' \? 'calendar'/.test(app), true);
-ok('goals, habits, routines and commitments are one', /\[\['goals','Goals'\],\['habits','Habits'\],\['routines','Routines'\],\['commitments','Commitments'\]\]/.test(app), true);
+ok('goals, habits, routines, commitments and the shelf are one', /\[\['goals','Goals'\],\['habits','Habits'\],\['routines','Routines'\],\['commitments','Commitments'\],\['shelf','Shelf'\]\]/.test(app), true);
 ok('the schedule stands beside Today and nothing else', /const hasSched = \(\) => view === 'day';/.test(app) && /L\.hidden = !sched;/.test(app), true);
 ok('the foot of every page says which version it is', /<footer>'\+savedLine\+'<span class="ver">Version '\+BUILD\+/.test(app), true);
 ok('the version shown is the one released', app.match(/const BUILD = '([^']+)'/)[1],

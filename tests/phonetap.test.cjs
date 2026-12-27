@@ -21,8 +21,8 @@
    by an event which may never arrive is a bug whatever it is guarding, so what
    is tested is the shape: a time bound, not a latch. */
 const fs = require('fs');
-const app = fs.readFileSync('C:/Users/chane/Desktop/athena/app.js', 'utf8');
-const css = fs.readFileSync('C:/Users/chane/Desktop/athena/styles.css', 'utf8');
+const app = fs.readFileSync(__dirname + '/../app.js', 'utf8');
+const css = fs.readFileSync(__dirname + '/../styles.css', 'utf8');
 
 let bad = 0;
 const ok = (n, got, want) => {
@@ -49,12 +49,14 @@ ok('no latch assignment survives', /noClick = true/.test(A), false);
 ok('and neither does the old name', /\bnoClick\b(?!At)/.test(A), false);
 
 // ---- every gesture that changes something still swallows its trailing click ----
-// Seven of them: the day, the week twice, the swipe, the menu being pulled in
-// or out, and on Home the drop of a block and the long press that starts it.
+// Nine places: the day, the week twice, the swipe, the menu being pulled in or
+// out, on Home the drop of a block and the long press that starts it, an area
+// being dropped into another, and a plate being dropped on a day. Counted in the
+// file as it is, because stripping comments trips over accept="image/*".
 // Losing one means a swipe or a drop quietly opens whatever was under the finger,
 // which is the bug this flag exists to prevent.
-ok('all seven gestures go through the helper',
-  (A.match(/swallowNextClick\(\)/g) || []).length, 8);
+ok('all of them go through the helper',
+  (app.match(/swallowNextClick\(\)/g) || []).length, 9);
 ok('and the click handler asks before doing anything else',
   /addEventListener\('click', e => \{\s*\n\s*if \(clickWasOurs\(\)\)\{ e\.preventDefault\(\); return; \}/.test(A), true);
 

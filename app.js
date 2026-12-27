@@ -17,7 +17,7 @@
   // KEEP IN STEP WITH version.json. The running copy compares itself against
   // that file on the server, so if the two drift the check either never fires
   // or fires forever. Both change together, every release.
-  const BUILD = '2026-12-27.12';
+  const BUILD = '2026-12-28.1';
 
   // --- Supabase client & auth ---------------------------------------------
   // The publishable key is public by design; row-level security is what keeps
@@ -9315,11 +9315,11 @@
     // Everybody's own areas go here, where they belong: with their people.
     ['vision', 'Vision board'], ['countdowns', 'Countdowns'], ['notes', 'Notes'], ['areas', 'All areas']
   ];
-  const GROW_ROOMS = ['goals', 'habits', 'routines', 'commitments'];
+  const GROW_ROOMS = ['goals', 'habits', 'routines', 'commitments', 'shelf'];
   // These own the whole screen: no schedule beside them, no scratchpad, and
   // cards sitting straight on the page rather than on one big sheet.
-  const AIRY = ['home', 'family', 'vision', 'countdowns'];
-  const isAiry = () => AIRY.indexOf(view) >= 0;
+  const AIRY = ['home', 'family', 'meals', 'vision', 'countdowns'];
+  const isAiry = () => AIRY.indexOf(view) >= 0 || (view === 'grow' && growMode === 'shelf');
   // On an area by way of its own heading, rather than looking across them all.
   let areaSolo = false;
   const soloArea = () => areaSolo && (S.categories || []).find(c => c.id === areaCat);
@@ -9354,14 +9354,14 @@
   }
 
   const roomNow = () => view === 'day' ? (dayMode === 'week' || (paned() && pane === 'grid') ? 'calendar' : 'day')
-    : view === 'blocks' ? 'calendar' : view === 'grow' ? 'you'
+    : view === 'blocks' ? 'calendar' : view === 'grow' ? 'you' : view === 'meals' ? 'family'
     : view === 'areas' ? (soloArea() ? 'area:' + areaCat : 'areas') : view;
 
   function goRoom(where){
     const cut = String(where).indexOf(':');
     const id = cut < 0 ? where : where.slice(0, cut);
     const arg = cut < 0 ? '' : where.slice(cut + 1);
-    moreOpen = false; openDay = null; lastAdded = null; areaSolo = false; homeEdit = false; areaSub = null; subName = null;
+    moreOpen = false; openDay = null; lastAdded = null; areaSolo = false; homeEdit = false; areaSub = null; subName = null; mealAim = null; mealOpen = null; mealErr = ''; mealShift = 0;
     if (id === 'day'){
       // Walking into Today means today, not whichever Thursday was being
       // looked at the last time this room was open.
@@ -9436,8 +9436,10 @@
     // The parts of wherever this is, and only there: a menu, not a filing tree.
     const parts = x => {
       const cid = x.id === 'family' ? fa && fa.id : x.id.indexOf('area:') === 0 ? x.id.slice(5) : '';
-      return here !== x.id || !cid ? '' : subsOf(cid).map(s => '<button class="hs-r hs-sub' + (view === 'areas' && areaSub === s.id ? ' on' : '') +
-        '" data-room="areas:' + esc(cid) + '|' + s.id + '"><span>' + esc(s.label) + '</span></button>').join('');
+      const own = here !== x.id ? '' : (x.id === 'family' ? [['meals', 'Meals', view === 'meals']] : x.id === 'you' ? [['shelf', 'Shelf', view === 'grow' && growMode === 'shelf']] : [])
+        .map(s => '<button class="hs-r hs-sub' + (s[2] ? ' on' : '') + '" data-room="' + s[0] + '"><span>' + s[1] + '</span></button>').join('');
+      return own + (here !== x.id || !cid ? '' : subsOf(cid).map(s => '<button class="hs-r hs-sub' + (view === 'areas' && areaSub === s.id ? ' on' : '') +
+        '" data-room="areas:' + esc(cid) + '|' + s.id + '"><span>' + esc(s.label) + '</span></button>').join(''));
     };
     const shown = items.filter(x => !x.off), rest = items.filter(x => x.off);
     // Standing in a hidden room, the menu opens far enough to say so.
@@ -10119,7 +10121,7 @@
           famFace(p) + '<b>' + esc(p.name) + '</b><small>' + esc(famLine(p, now)) + '</small></button>').join('') +
         '<button class="fm-card add" data-fmperson=""><span class="fm-face">+</span><b>Add someone</b></button></div>' + famWeekHTML(now);
     }
-    h += famSubsHTML(now);
+    h += famMealsHTML(now) + famSubsHTML(now);
     const bd = famBirthdays().sort((a, b) => cdDays(a, now) - cdDays(b, now)).slice(0, 4);
     h += '<div class="hm-grid fm-two"><section class="hm-card">' + hmHead('The', 'list', '', f.list.filter(x => !x.doneAt).length || '') + famListHTML() + '</section>' +
       (bd.length ? '<section class="hm-card butter">' + hmHead('Next', 'birthdays', 'countdowns') + '<ul class="hm-next">' + bd.map(b => {
@@ -10332,6 +10334,644 @@
     (lean ? ' <em>' + lean + '</em>' : '') + '</h3>' + (side ? '<small>' + side + '</small>' : '') +
     (room ? '<button class="linkish" data-room="' + room + '">Open</button>' : '') + '</div>';
 
+  /* ==========================================================================
+     Pictures Athena draws for itself
+     Plates seen from above and covers for a shelf, so a room is something to
+     look at before anybody has taken a photo. Each is made once, kept as a
+     picture, and used as an ordinary image, which is what lets it be dragged
+     and thrown about without dragging forty shapes with it.
+     ========================================================================== */
+  const seedOf = s => { let h = 2166136261; for (const ch of String(s)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return h >>> 0; };
+  const dice = seed => { let a = seed >>> 0; return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; };
+  const inkOn = hex => { const n = parseInt(String(hex).slice(1), 16) || 0; return ((n >> 16) * 299 + (n >> 8 & 255) * 587 + (n & 255) * 114) / 1000 > 150 ? '#2B2230' : '#FFFFFF'; };
+  const aC = (x, y, r, f, o) => '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + r + '" fill="' + f + '"' + (o || '') + '/>';
+  const aP = (d, f, o) => '<path d="' + d + '" fill="' + (f || 'none') + '"' + (o || '') + '/>';
+  const aAt = (x, y, r, s) => '<g transform="translate(' + x.toFixed(1) + ' ' + y.toFixed(1) + ') rotate(' + Math.round(r) + ')">' + s + '</g>';
+  const aLeaf = (x, y, r, k, f) => aAt(x, y, r, '<g transform="scale(' + k + ')">' + aP('M0-9C6-5 6 4 0 9C-6 4-6-5 0-9Z', f) + aP('M0-7V7', '', ' stroke="#fff" stroke-opacity=".35" stroke-width=".9"') + '</g>');
+  // Spots inside a circle, evenly loose rather than clumped the way chance clumps.
+  const aSpots = (n, R, rnd) => Array.from({ length: n }, (_, i) => {
+    const a = i * 2.39996 + rnd() * .5, r = R * Math.sqrt((i + .5) / n);
+    return [60 + r * Math.cos(a), 60 + r * Math.sin(a), rnd() * 360];
+  });
+  const aLemon = (x, y, r) => aC(x, y, r, '#F6D155') + aC(x, y, r * .82, '#FFF6D2') + aAt(x, y, 0, [0, 60, 120, 180, 240, 300].map(d =>
+    '<g transform="rotate(' + d + ')">' + aP('M0-1L' + (r * .3) + '-' + (r * .7) + 'A' + r * .76 + ' ' + r * .76 + ' 0 0 0-' + (r * .3) + '-' + (r * .7) + 'Z', '#F8DE7A') + '</g>').join(''));
+  const aTom = (x, y, r) => aC(x, y, r, '#D64B3C') + aC(x, y, r * .74, '#EC7A63') + [0, 120, 240].map(d => aC(x + r * .38 * Math.cos(d / 57.3), y + r * .38 * Math.sin(d / 57.3), r * .2, '#F7C9A0')).join('');
+  const aBroc = (x, y, k) => aAt(x, y, 0, '<g transform="scale(' + k + ')">' + aP('M-2 2h4l1 8h-6Z', '#A9C77A') + aC(-4, -1, 5, '#5E9150') + aC(4, -1, 5, '#69A05A') + aC(0, -5, 5.5, '#74AC62') + aC(-1, -6, 1.4, '#9CCB83') + aC(4, -2, 1.2, '#9CCB83') + '</g>');
+  const aNoodles = (rnd, R, col, dark, n) => Array.from({ length: n }, () => {
+    const a = rnd() * 6.28, r = R * (.25 + .7 * rnd()), x = 60 + r * .45 * Math.cos(a), y = 60 + r * .45 * Math.sin(a), q = R * (.3 + .32 * rnd()), t = rnd() * 6.28;
+    const d = 'M' + (x + q * Math.cos(t)).toFixed(1) + ' ' + (y + q * Math.sin(t)).toFixed(1) + 'A' + q.toFixed(1) + ' ' + q.toFixed(1) + ' 0 1 1 ' + (x + q * Math.cos(t + 4)).toFixed(1) + ' ' + (y + q * Math.sin(t + 4)).toFixed(1);
+    return aP(d, '', ' stroke="' + dark + '" stroke-width="4.200" stroke-linecap="round"') + aP(d, '', ' stroke="' + col + '" stroke-width="3" stroke-linecap="round"');
+  }).join('');
+  const aRice = (rnd, x, y, R, n) => aC(x, y, R, '#FBF6EA') + Array.from({ length: n }, () => { const a = rnd() * 6.28, r = R * Math.sqrt(rnd()) * .92; return aAt(x + r * Math.cos(a), y + r * Math.sin(a), rnd() * 180, '<rect x="-2.200" y="-.8" width="4.400" height="1.600" rx=".8" fill="' + (rnd() > .5 ? '#FFFFFF' : '#EDE3CC') + '"/>'); }).join('');
+  const aBowl = (f, rim) => aC(60, 60, 47, rim || '#EADFD6') + aC(60, 60, 43, f);
+  const aHerbs = (rnd, n, R, f) => aSpots(n, R, rnd).map(p => aLeaf(p[0], p[1], p[2], .36 + rnd() * .2, f || '#5F9A58')).join('');
+
+  const FOOD = {
+    pasta: ['Pasta', r => aNoodles(r, 33, '#F0C46C', '#D9A548', 17) + aP('M42 58c-2-13 12-19 22-15s17 9 14 20-14 16-24 13-11-9-12-18Z', '#C9472F') + aSpots(7, 13, r).map(p => aC(p[0], p[1], 2.6, '#E2694A')).join('') + aLeaf(56, 53, -30, 1, '#4F9A54') + aLeaf(66, 56, 50, 1, '#62AD63') + aSpots(14, 27, r).map(p => aC(p[0], p[1], 1, '#FFF6DC')).join('')],
+    soup: ['Soup', r => aBowl('#E98B36') + aC(60, 60, 38, '#F09A45') + aP('M40 60c4-15 24-19 34-8s4 25-10 25-18-14-7-17 12 6 7 9', '', ' stroke="#FFF1DC" stroke-width="3.400" stroke-linecap="round"') + aSpots(9, 27, r).map(p => aAt(p[0], p[1], p[2], '<ellipse rx="3" ry="1.600" fill="#7E9B52"/>')).join('') + aLeaf(77, 45, 40, .9, '#4F9A54') + aLeaf(83, 52, 80, .7, '#62AD63')],
+    salad: ['Salad', r => aSpots(24, 36, r).map((p, i) => aLeaf(p[0], p[1], p[2], 1.55, ['#6DAA58', '#8CC26B', '#4E8F4C', '#A9D07F'][i % 4])).join('') + aSpots(6, 27, r).map((p, i) => i % 2 ? aTom(p[0], p[1], 7) : aC(p[0], p[1], 7, '#7DB865') + aC(p[0], p[1], 5.6, '#DDF0C4') + aC(p[0], p[1], 2, '#C2E0A0')).join('') + aSpots(8, 32, r).map(p => aC(p[0], p[1], 1.7, '#FFFDF4')).join('')],
+    fish: ['Salmon', r => aRice(r, 43, 70, 20, 55) + [0, 1, 2, 3].map(i => aAt(70 + i * 5, 83 - i * 2, 62, '<rect x="-17" y="-1.800" width="34" height="3.600" rx="1.800" fill="' + (i % 2 ? '#6BA456' : '#86BC69') + '"/>' + aP('M17-3l7 3-7 3Z', '#4F8A46'))).join('') + aAt(62, 47, -16, aP('M-27-9C-14-17 18-16 27-6C31 1 26 11 14 12C-4 14-24 13-28 4C-30 0-30-6-27-9Z', '#EE7F62') + [-17, -8, 1, 10, 18].map(x => aP('M' + x + '-11c5 7 5 14 0 21', '', ' stroke="#FFD3C0" stroke-width="2" stroke-linecap="round"')).join('')) + aLemon(86, 38, 10) + aLeaf(52, 40, 20, .7, '#5F9A58') + aLeaf(60, 37, 60, .6, '#7DB865')],
+    chicken: ['Roast chicken', r => aSpots(6, 13, r).map(p => aC(p[0] + 17, p[1] + 17, 6.500, '#E9BE63') + aC(p[0] + 15.500, p[1] + 15.500, 3, '#F7DC95')).join('') + aBroc(35, 77, 1.150) + aBroc(48, 87, 1) + aAt(52, 48, -28, aP('M-25-4C-24-19-2-23 12-15C23-9 24 7 12 13C-3 20-26 13-25-4Z', '#C77B33') + aP('M-19-5C-17-14 0-17 10-11', '', ' stroke="#EDB566" stroke-width="5" stroke-linecap="round"') + aP('M17 0L36 4', '', ' stroke="#FFF7EA" stroke-width="5" stroke-linecap="round"') + aC(37, 1.500, 3.500, '#FFF7EA') + aC(36.500, 7, 3.500, '#FFF7EA')) + aHerbs(r, 7, 26)],
+    meat: ['Steak', r => aAt(55, 50, -14, aP('M-28-3C-28-18-8-22 8-19C24-16 32-4 26 8C20 19 0 21-14 16C-24 13-28 8-28-3Z', '#7A3F2C') + aP('M-23-3C-23-14-7-17 7-15C20-13 26-3 21 6C16 15 0 16-12 12C-20 9-23 5-23-3Z', '#97543A') + [-14, -4, 6, 16].map(x => aP('M' + x + '-14L' + (x - 8) + ' 13', '', ' stroke="#5B2C1F" stroke-width="3" stroke-linecap="round"')).join('')) + [0, 1, 2, 3, 4, 5, 6].map(i => aAt(80 - (i % 3) * 5, 72 + i * 3.200, -20 + r() * 50, '<rect x="-12" y="-2.200" width="24" height="4.400" rx="1.400" fill="' + (i % 2 ? '#F2C75F' : '#E8B64A') + '"/>')).join('') + aBroc(35, 82, 1.200) + aLeaf(56, 45, 30, .6, '#6DAA58') + aC(50, 49, 5, '#FCE9A8') + aC(49, 48, 2, '#FFF7D8')],
+    bolognese: ['Bolognese', r => aNoodles(r, 34, '#F2CE80', '#DBAE57', 18) + aSpots(34, 20, r).map((p, i) => aC(p[0], p[1], 3.400 + r() * 2, ['#8E3B24', '#A64A2C', '#74301F', '#B85A36'][i % 4])).join('') + aSpots(16, 19, r).map(p => aC(p[0], p[1], 1.100, '#FFF3D3')).join('') + aLeaf(57, 56, -20, .95, '#4F9A54') + aLeaf(66, 60, 60, .85, '#62AD63')],
+    tacos: ['Tacos', r => [0, 1, 2].map(i => aAt(34 + i * 26, 60, 8, aP('M-11-31C6-34 13-14 13 0S6 34-11 31Z', '#E9B656') + aP('M-11-31C-1-33 4-14 4 0S-1 33-11 31Z', '#F5D184') + [-22, -12, -2, 8, 18].map((y, k) => aC(6 + (k % 2) * 2, y, 4.200, '#6FAE5B') + aC(4, y + 5, 3.500, '#7A3F2C') + aC(9, y + 4, 2.300, k % 2 ? '#D64B3C' : '#F7D873')).join(''))).join('')],
+    curry: ['Curry', r => aBowl('#D9792B') + aC(66, 62, 33, '#E38B35') + aRice(r, 38, 50, 19, 50) + aSpots(9, 20, r).map((p, i) => aC(p[0] + 11, p[1] + 7, 5 + r() * 1.500, i % 3 ? '#F2C078' : '#C25C28')).join('') + aP('M60 86c10 2 24-6 27-17', '', ' stroke="#FFF1DC" stroke-width="2.600" stroke-linecap="round"') + aHerbs(r, 8, 27)],
+    stirfry: ['Stir fry', r => aNoodles(r, 33, '#DDA65A', '#BC8238', 15) + aSpots(9, 28, r).map((p, i) => aAt(p[0], p[1], p[2], '<rect x="-8" y="-2.300" width="16" height="4.600" rx="2.300" fill="' + ['#E2583E', '#F2B33D', '#74AC62'][i % 3] + '"/>')).join('') + aBroc(45, 48, 1) + aBroc(76, 70, .95) + aSpots(18, 30, r).map(p => aC(p[0], p[1], .9, '#FFF6DC')).join('')],
+    pizza: ['Pizza', r => aC(60, 60, 45, '#D99A4E') + aC(60, 60, 40, '#D5543A') + aC(60, 60, 38, '#F6D07A') + aSpots(8, 30, r).map(p => aC(p[0], p[1], 6.200, '#C6402F') + aC(p[0] - 1, p[1] - 1, 4.200, '#D85A45')).join('') + aHerbs(r, 8, 32, '#4F9A54') + [0, 45, 90, 135].map(d => '<path d="M18 60H102" stroke="#B87A34" stroke-opacity=".45" stroke-width="1" transform="rotate(' + (d + 8) + ' 60 60)"/>').join('')],
+    burger: ['Burger', r => [0, 1, 2, 3, 4, 5, 6, 7].map(i => aAt(86 - (i % 2) * 6, 40 + i * 6, -12 + r() * 30, '<rect x="-12" y="-2.200" width="24" height="4.400" rx="1.400" fill="' + (i % 2 ? '#F2C75F' : '#E8B64A') + '"/>')).join('') + aSpots(10, 6, r).map((p, i) => aC(48 + 27 * Math.cos(i * .63), 60 + 27 * Math.sin(i * .63), 5.500, '#7DB865')).join('') + aC(48, 60, 27, '#C98236') + aC(47, 59, 24, '#DE9A4B') + aP('M30 52C34 40 48 36 60 42', '', ' stroke="#F2C285" stroke-width="5" stroke-linecap="round"') + aSpots(15, 18, r).map(p => aAt(p[0] - 12, p[1], p[2], '<ellipse rx="2.200" ry="1.300" fill="#FFF3D6"/>')).join('')],
+    rolls: ['Spring rolls', r => aBowl('#FFFDF9', '#EFE6DD') + aC(83, 42, 13, '#EADFD6') + aC(83, 42, 10.500, '#B5452F') + aC(80, 39, 2.500, '#D97358') + [0, 1, 2, 3].map(i => aAt(42 + i * 7, 58 + i * 9, -34, '<rect x="-21" y="-6" width="42" height="12" rx="6" fill="#C98236"/><rect x="-19" y="-4.500" width="38" height="5" rx="2.500" fill="#E9B469"/>' + aC(20, 0, 4, '#8CC26B'))).join('') + aLeaf(35, 40, 30, 1.100, '#6DAA58') + aLeaf(44, 35, 70, 1, '#8CC26B')],
+    bruschetta: ['Bruschetta', r => [[42, 44, -18], [78, 50, 12], [54, 80, 4]].map(q => aAt(q[0], q[1], q[2], '<ellipse rx="21" ry="14" fill="#C98F48"/><ellipse rx="18.500" ry="11.500" fill="#F1D79C"/>' + Array.from({ length: 9 }, () => aC((r() - .5) * 26, (r() - .5) * 14, 3.200, r() > .5 ? '#D64B3C' : '#EC6A50')).join('') + aLeaf(-4, -1, 40, .6, '#4F9A54') + aLeaf(6, 1, -30, .55, '#62AD63'))).join('')],
+    eggs: ['Eggs on toast', r => aAt(60, 60, -8, '<rect x="-33" y="-27" width="66" height="54" rx="13" fill="#C08444"/><rect x="-29" y="-23" width="58" height="46" rx="10" fill="#EBC689"/>') + [[48, 54], [73, 66]].map(q => aP('M' + (q[0] - 16) + ' ' + q[1] + 'c-1-10 9-16 17-14s16 6 14 15-9 15-18 14-13-7-13-15Z', '#FFFFFF') + aC(q[0], q[1], 7.500, '#F6B23C') + aC(q[0] - 2, q[1] - 2, 2.400, '#FCDD94')).join('') + aHerbs(r, 9, 27) + aSpots(12, 24, r).map(p => aC(p[0], p[1], .7, '#5B4A3E')).join('')],
+    oats: ['Berry oats', r => aBowl('#F6EADB') + aSpots(26, 36, r).map(p => aAt(p[0], p[1], p[2], '<ellipse rx="3.200" ry="2" fill="#E6D2B4"/>')).join('') + [0, 1, 2, 3].map(i => aC(42 + i * 9, 80 - i * 1.500, 7, '#F8E3A0') + aC(42 + i * 9, 80 - i * 1.500, 3.500, '#FBEFC6')).join('') + aSpots(10, 12, r).map((p, i) => i % 3 ? aC(p[0] - 9, p[1] - 9, 5, '#4F5C9C') + aC(p[0] - 10, p[1] - 10.500, 1.600, '#8A95CC') : aC(p[0] - 9, p[1] - 9, 5.500, '#CF3F5C') + aC(p[0] - 10.500, p[1] - 10.500, 1.500, '#F08FA0')).join('') + aLeaf(78, 48, 30, .9, '#6DAA58') + aLeaf(84, 55, 75, .7, '#8CC26B')],
+    pancakes: ['Pancakes', r => [[64, 66], [60, 61], [56, 56]].map(q => aC(q[0], q[1], 30, '#C07F3B') + aC(q[0] - 1, q[1] - 1, 27.500, '#E9B469')).join('') + aP('M36 54c4-14 22-20 33-12s14 18 8 27-4 11-9 9-1-9-8-9-10 9-17 6-9-13-7-21Z', '#A9571D', ' fill-opacity=".72"') + aAt(55, 53, 12, '<rect x="-7" y="-6" width="14" height="12" rx="2" fill="#FCE9A8"/><rect x="-7" y="-6" width="14" height="4" rx="2" fill="#FFF7D8"/>') + [[82, 40], [89, 48], [80, 50]].map((q, i) => aC(q[0], q[1], 5, i % 2 ? '#CF3F5C' : '#4F5C9C')).join('') + aLeaf(74, 36, -20, .8, '#6DAA58')],
+    cake: ['Chocolate cake', r => aAt(58, 62, 0, aP('M-34 12L28-22C36-10 38 8 32 24Z', '#5A3022') + aP('M-34 12L28-22C36-10 38 8 32 24Z', '#7B4632', ' transform="translate(0 -6)"') + aP('M-25 8L27-19', '', ' stroke="#F7DAD2" stroke-width="4" transform="translate(3 9)"') + aP('M-14-2c5 5 2 11 7 11s3-10 9-9 4 11 9 9 4-13 11-12', '', ' stroke="#4A241A" stroke-width="5" stroke-linecap="round" transform="translate(4 -8)"')) + aP('M72 34c7-2 11 5 7 12s-8 8-12 3-2-13 5-15Z', '#D83C50') + aLeaf(76, 33, 80, .6, '#6DAA58') + aSpots(5, 5, r).map(p => aC(p[0] + 13, p[1] - 19, .8, '#FFE3B0')).join('') + aSpots(9, 40, r).map(p => aC(p[0], p[1], 1, '#7B4632')).join('')],
+    tart: ['Lemon tart', r => aC(60, 60, 38, '#C98F48') + Array.from({ length: 28 }, (_, i) => aC(60 + 37 * Math.cos(i * .2244), 60 + 37 * Math.sin(i * .2244), 4.400, '#DDA45C')).join('') + aC(60, 60, 33, '#F7D65E') + aC(56, 55, 24, '#FBE48B', ' fill-opacity=".6"') + aLemon(60, 60, 12) + [0, 60, 120, 180, 240, 300].map(d => aC(60 + 23 * Math.cos(d / 57.3), 60 + 23 * Math.sin(d / 57.3), 5, '#FFFDF6') + aC(59 + 23 * Math.cos(d / 57.3), 59 + 23 * Math.sin(d / 57.3), 2, '#FFFFFF')).join('') + aLeaf(75, 50, 40, .7, '#6DAA58')],
+    sundae: ['Ice cream', r => aBowl('#FFF9F4') + [[47, 52, '#F6C6CF', '#FBE0E4'], [73, 52, '#F9E8C2', '#FFF6E0'], [60, 74, '#8C5A44', '#AC7860']].map(q => aC(q[0], q[1], 17, q[2]) + aC(q[0] - 5, q[1] - 5, 6, q[3])).join('') + aP('M36 46c8-10 18-6 24 1s16 2 24 3', '', ' stroke="#5A3022" stroke-width="4" stroke-linecap="round"') + aSpots(16, 26, r).map((p, i) => aAt(p[0], p[1], p[2], '<rect x="-2.500" y="-.9" width="5" height="1.800" rx=".9" fill="' + ['#E2583E', '#5FA8C4', '#F2B33D', '#8CC26B'][i % 4] + '"/>')).join('') + aC(60, 55, 5, '#CF2F45') + aC(58.500, 53, 1.500, '#F4929D')]
+  };
+  const artKept = {};
+  const svgURL = s => 'data:image/svg+xml,' + encodeURIComponent(s);
+  function plateURL(kind){
+    const k = FOOD[kind] ? kind : 'salad';
+    return artKept[k] || (artKept[k] = svgURL('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="240" height="240">' +
+      '<defs><radialGradient id="p" cx="42%" cy="36%" r="70%"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#F1E8E1"/></radialGradient></defs>' +
+      aC(60, 60, 58, 'url(#p)') + aC(60, 60, 57.300, 'none', ' stroke="#E3D6CC" stroke-width="1.200"') + aC(60, 60, 46, '#FFFDFB', ' stroke="#EBDFD6" stroke-width="1.400"') +
+      FOOD[k][1](dice(seedOf(k))) + aP('M22 36A46 46 0 0 1 50 14', '', ' stroke="#fff" stroke-opacity=".8" stroke-width="3" stroke-linecap="round"') + '</svg>'));
+  }
+
+  /* A cover for something with no picture of its own. Drawn from its title, so
+     the same book always wears the same jacket on every device. */
+  const COVERS = [
+    (r, a, b, c) => aC(84, 46, 24, c) + [0, 1, 2, 3].map(i => aP('M-5 ' + (104 + i * 20) + 'C30 ' + (74 + i * 24) + ' 60 ' + (124 + i * 16) + ' 125 ' + (84 + i * 23) + 'V190H-5Z', b, ' fill-opacity="' + (.35 + i * .2) + '"')).join(''),
+    (r, a, b, c) => aP('M60 178C58 130 62 90 58 34', '', ' stroke="' + c + '" stroke-width="2.600" stroke-linecap="round"') + [0, 1, 2, 3, 4, 5, 6].map(i => aLeaf(60 + (i % 2 ? 17 : -17), 146 - i * 18, i % 2 ? 58 : -58, 2.300 - i * .16, i % 3 ? b : c)).join('') + aLeaf(58, 26, 0, 1.700, c),
+    (r, a, b, c) => aC(60, 62, 30, c) + aC(71, 55, 27, a) + Array.from({ length: 22 }, () => aC(r() * 120, r() * 120, .7 + r() * 1.300, '#FFFFFF', ' fill-opacity=".85"')).join('') + aP('M-5 138C30 118 52 146 78 130S112 126 125 136V190H-5Z', b),
+    (r, a, b, c) => [0, 1, 2, 3].map(i => aP('M' + (22 + i * 9) + ' 180V' + (92 + i * 4) + 'A' + (38 - i * 9) + ' ' + (38 - i * 9) + ' 0 0 1 ' + (98 - i * 9) + ' ' + (92 + i * 4) + 'V180Z', [b, c, a, b][i], i === 3 ? '' : ' fill-opacity=".9"')).join('') + aC(60, 40, 9, c),
+    (r, a, b, c) => Array.from({ length: 7 }, (_, i) => aP('M-5 ' + (76 + i * 16) + 'q16-15 32 0t32 0t32 0t32 0', '', ' stroke="' + (i % 2 ? c : b) + '" stroke-width="5" stroke-linecap="round"')).join('') + aC(36, 40, 16, c) + aC(36, 40, 24, c, ' fill-opacity=".25"'),
+    (r, a, b, c) => Array.from({ length: 5 }, (_, i) => aAt(24 + (i % 2) * 58 + r() * 14, 34 + i * 31, 0, [0, 72, 144, 216, 288].map(d => '<g transform="rotate(' + d + ')"><ellipse cy="-9" rx="6" ry="9" fill="' + (i % 2 ? b : c) + '"/></g>').join('') + aC(0, 0, 4.500, i % 2 ? c : b))).join('')
+  ];
+  const JACKETS = [['#B5446E', '#7E2B4B', '#F6C9A8'], ['#7FA79B', '#4C776B', '#F6E3B8'], ['#C79A5B', '#8D6230', '#FBEBCB'], ['#6E8FB8', '#3E5E8C', '#F7D9A6'], ['#A77FA8', '#6E4A73', '#F9D5DC'], ['#D3AE73', '#A2723A', '#FFF5DE'],
+    ['#5F8F80', '#335F53', '#F2D08C'], ['#BE6A5E', '#843C33', '#FBDCC4'], ['#7D78B0', '#4B4781', '#F5D3E0'], ['#D59AB2', '#A35A78', '#FFF0E6'], ['#6A9AA0', '#386870', '#F9E2B4'], ['#4F4A63', '#2F2B40', '#E9B9A0']];
+  function coverURL(x){
+    const s = seedOf(x.title), j = JACKETS[x.color >= 0 ? x.color % JACKETS.length : s % JACKETS.length], n = (s >>> 5) % COVERS.length, sq = x.kind === 'pod', key = 'c' + sq + n + '|' + j[0] + s;
+    return artKept[key] || (artKept[key] = svgURL('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 ' + (sq ? 14 : 0) + ' 120 ' + (sq ? 120 : 176) + '" width="240" height="' + (sq ? 240 : 352) + '"><rect width="120" height="180" fill="' + j[0] + '"/>' + COVERS[n](dice(s), j[0], j[1], j[2]) + '</svg>'));
+  }
+
+  /* ==========================================================================
+     Meals
+     S.meals = { recipes: [{ id, name, cats:[id], mins, art, pic, ing:[], how }],
+                 plan: { 'YYYY-MM-DD': { b:[recipe id], l:[], d:[] } },
+                 cats: [{ id, label }] }          (only the ones somebody added)
+     The categories everybody starts with are part how it is served and part
+     what it is made of, so a recipe can be in two, a chicken main say.
+     ========================================================================== */
+  const MEAL_CATS = [['breakfast', 'Breakfast'], ['entree', 'Entrees'], ['main', 'Mains'], ['dessert', 'Desserts'],
+    ['chicken', 'Chicken'], ['fish', 'Fish'], ['meat', 'Meat'], ['mince', 'Mince']];
+  const MEAL_SLOTS = [['b', 'Breakfast'], ['l', 'Lunch'], ['d', 'Dinner']];
+  const MEAL_PER = 3, MEAL_MAX = 200;          // plates in one meal, and recipes in all
+  // Something to cook with on the first day. Ordinary dishes, and hers or
+  // anybody's to change or throw out.
+  const MEAL_START = [
+    ['Berry oats', 'breakfast', 10, 'oats', 'Rolled oats|Milk|Mixed berries|Banana|Honey'],
+    ['Eggs on toast', 'breakfast', 10, 'eggs', 'Eggs|Bread|Butter|Chives'],
+    ['Tomato bruschetta', 'entree', 15, 'bruschetta', 'Baguette|Tomatoes|Basil|Garlic|Olive oil'],
+    ['Pumpkin soup', 'entree', 40, 'soup', 'Pumpkin|Onion|Vegetable stock|Cream'],
+    ['Roast chicken and vegetables', 'main,chicken', 80, 'chicken', 'Whole chicken|Potatoes|Broccoli|Lemon|Thyme'],
+    ['Chicken curry', 'main,chicken', 35, 'curry', 'Chicken thighs|Curry paste|Coconut milk|Rice|Coriander'],
+    ['Salmon, rice and greens', 'main,fish', 25, 'fish', 'Salmon fillets|Rice|Asparagus|Lemon'],
+    ['Steak and chips', 'main,meat', 30, 'meat', 'Steaks|Potatoes|Broccoli|Butter'],
+    ['Spaghetti bolognese', 'main,mince', 40, 'bolognese', 'Beef mince|Spaghetti|Tinned tomatoes|Onion|Garlic'],
+    ['Tacos', 'main,mince', 25, 'tacos', 'Beef mince|Taco shells|Lettuce|Tomatoes|Cheese'],
+    ['Lemon tart', 'dessert', 60, 'tart', 'Shortcrust pastry|Lemons|Eggs|Sugar|Cream'],
+    ['Chocolate cake', 'dessert', 55, 'cake', 'Flour|Cocoa|Eggs|Butter|Sugar|Strawberries']
+  ];
+  const ART_WORDS = [['bolognese', /bolog|spag|lasagn|ragu/], ['tacos', /taco|burrito|nacho|fajita|wrap/], ['burger', /burger|slider/], ['pizza', /pizza/], ['curry', /curry|korma|masala|butter chicken|dahl?|laksa/],
+    ['stirfry', /stir|noodle|pad thai|chow/], ['soup', /soup|broth|chowder/], ['rolls', /spring roll|rice paper|dumpling|sushi/], ['bruschetta', /bruschetta|crostini|garlic bread/], ['eggs', /egg|omelet|frittata|toast/],
+    ['oats', /oat|porridge|muesli|granola|yogh?urt|acai/], ['pancakes', /pancake|waffle|crepe|pikelet/], ['tart', /tart|pie\b|cheesecake|pavlova|lemon/], ['sundae', /ice.?cream|sundae|gelato|mousse|trifle/], ['cake', /cake|brownie|chocolate|pudding|muffin/],
+    ['pasta', /pasta|carbonara|penne|gnocchi|mac/], ['salad', /salad|slaw|poke|bowl/], ['fish', /fish|salmon|tuna|prawn|barra|snapper/], ['chicken', /chicken|turkey|schnitzel/], ['meat', /steak|beef|lamb|pork|roast|sausage|chop/]];
+  const CAT_ART = { breakfast: 'eggs', entree: 'bruschetta', dessert: 'cake', chicken: 'chicken', fish: 'fish', meat: 'meat', mince: 'bolognese' };
+  // The likeliest plate for something nobody has chosen one for. What it is
+  // called says more than what it is filed under.
+  function artFor(name, cats){
+    const n = String(name || '').toLowerCase(), hit = ART_WORDS.find(w => w[1].test(n));
+    if (hit) return hit[0];
+    const c = (cats || []).slice().reverse().find(x => CAT_ART[x]);
+    return c ? CAT_ART[c] : 'pasta';
+  }
+
+  let mealCat = '', mealShift = 0, mealAim = null, mealOpen = null, mealEdit = null, mealErr = '';
+  let md = null;                 // a plate being carried
+  function meals(){
+    const m = S.meals || (S.meals = {});
+    m.recipes = m.recipes || []; m.plan = m.plan || {}; m.cats = m.cats || [];
+    return m;
+  }
+  const mealFind = id => meals().recipes.find(r => r.id === id);
+  const mealCats = () => MEAL_CATS.concat(meals().cats.map(c => [c.id, c.label]));
+  const mealCatName = id => (mealCats().find(c => c[0] === id) || [])[1] || '';
+  // What is on, leaving out anything whose recipe has since gone.
+  const mealsOn = (dk, slot) => (((meals().plan[dk] || {})[slot]) || []).filter(mealFind);
+  const mealWeek = () => { const d = parseDay(weekKey(clock())); d.setDate(d.getDate() + mealShift * 7); return [0, 1, 2, 3, 4, 5, 6].map(i => { const x = new Date(d); x.setDate(d.getDate() + i); return x; }); };
+  const dinnerWords = dk => mealsOn(dk, 'd').map(id => mealFind(id).name);
+  const plateHTML = r => '<span class="ml-dish">' + (r.pic ? picHTML({ path: r.pic, caption: r.name }).replace('<img', '<img draggable="false"') : '<img alt="" draggable="false" src="' + plateURL(r.art || artFor(r.name, r.cats)) + '">') + '</span>';
+  const slotName = s => MEAL_SLOTS.find(x => x[0] === s)[1];
+  const dayWord = dk => dk === dayKey(clock()) ? 'today' : DAYS[parseDay(dk).getDay()];
+
+  function mealSet(dk, slot, list){
+    const p = meals().plan, day = Object.assign({}, p[dk]);
+    if (list.length) day[slot] = list; else delete day[slot];
+    if (Object.keys(day).length) p[dk] = day; else delete p[dk];
+    // Half a year back is a record nobody reads, and it all travels with the account.
+    const old = clock(); old.setDate(old.getDate() - 180); const cut = dayKey(old);
+    Object.keys(p).forEach(k => { if (k < cut) delete p[k]; });
+  }
+  // Puts one on, and says where in the meal it landed, or -1 for no room.
+  function mealAdd(rid, dk, slot){
+    const on = mealsOn(dk, slot);
+    if (!mealFind(rid) || on.length >= MEAL_PER || on.indexOf(rid) >= 0) return -1;
+    mealSet(dk, slot, on.concat(rid));
+    return on.length;
+  }
+
+  /* Dinners for the days that have none. The same thing is not given twice in
+     a week while there is something else, nor the same meat two nights running,
+     and what has not been had for longest goes first. */
+  const MEAL_KINDS = ['chicken', 'fish', 'meat', 'mince'];
+  const mealKind = r => MEAL_KINDS.find(k => r.cats.indexOf(k) >= 0) || '';
+  function mealPicks(days, today){
+    const all = meals().recipes, is = (r, c) => r.cats.indexOf(c) >= 0;
+    const pool = all.filter(r => is(r, 'main') || mealKind(r));
+    const from = pool.length ? pool : all.filter(r => !is(r, 'dessert') && !is(r, 'breakfast') && !is(r, 'entree'));
+    if (!from.length) return [];
+    const last = {}, used = {}, out = [];
+    Object.keys(meals().plan).sort().forEach(k => mealsOn(k, 'd').forEach(id => { last[id] = k; }));
+    days.forEach(k => mealsOn(k, 'd').forEach(id => { used[id] = (used[id] || 0) + 1; }));
+    const kindOn = {}; days.forEach(k => { const r = mealsOn(k, 'd').map(mealFind).find(mealKind); kindOn[k] = r ? mealKind(r) : ''; });
+    days.forEach((k, i) => {
+      if (k < today || mealsOn(k, 'd').length) return;
+      const near = [kindOn[days[i - 1]], kindOn[days[i + 1]]].filter(Boolean);
+      const score = r => (used[r.id] || 0) * 1000 + (near.indexOf(mealKind(r)) >= 0 ? 100 : 0);
+      const r = from.slice().sort((a, b) => score(a) - score(b) || String(last[a.id] || '').localeCompare(String(last[b.id] || '')) || seedOf(a.id + k) - seedOf(b.id + k))[0];
+      used[r.id] = (used[r.id] || 0) + 1; kindOn[k] = mealKind(r);
+      out.push([r.id, k]);
+    });
+    return out;
+  }
+
+  // What the rest of the week needs that is not on the family list already.
+  function mealShop(days, today){
+    const plain = s => String(s).trim().toLowerCase(), have = {}, out = [];
+    fam().list.filter(x => !x.doneAt).forEach(x => { have[plain(x.text)] = 1; });
+    days.filter(k => k >= today).forEach(k => MEAL_SLOTS.forEach(s => mealsOn(k, s[0]).forEach(id => (mealFind(id).ing || []).forEach(x => {
+      if (plain(x) && !have[plain(x)]){ have[plain(x)] = 1; out.push(x.trim()); }
+    }))));
+    return out;
+  }
+
+  /* ---- plates in the air ----
+     A copy of the plate travels and the real one waits, hidden, for it to land.
+     The copy hangs outside the page, so a redraw halfway does not lose it. */
+  const plateBox = el => { const d = el && (el.querySelector('.ml-dish') || el), r = d && d.getBoundingClientRect(); return r && r.width ? r : null; };
+  const plateAt = (dk, slot, rid) => app.querySelector('[data-mpl="' + dk + '|' + slot + '|' + rid + '"]');
+  function plateFly(from, el, delay, spin){
+    const to = plateBox(el), pic = el && el.querySelector('.ml-dish');
+    if (!from || !to || hwStill() || !pic.animate) return;
+    const g = document.createElement('div'); g.className = 'ml-fly'; g.innerHTML = pic.innerHTML;
+    g.style.cssText = 'left:' + to.left + 'px;top:' + to.top + 'px;width:' + to.width + 'px;height:' + to.height + 'px';
+    shell.appendChild(g);
+    const dx = from.left + from.width / 2 - to.left - to.width / 2, dy = from.top + from.height / 2 - to.top - to.height / 2, k = from.width / to.width;
+    const far = Math.hypot(dx, dy), up = Math.min(90, 24 + far * .16), ms = Math.min(780, 380 + far * .5);
+    pic.style.opacity = '0';
+    const a = g.animate([
+      { transform: 'translate(' + dx + 'px,' + dy + 'px) scale(' + k + ') rotate(0deg)', easing: 'cubic-bezier(.3,0,.5,1)' },
+      { transform: 'translate(' + dx * .45 + 'px,' + (dy * .45 - up) + 'px) scale(' + (k * .55 + .62) + ') rotate(' + (spin || 200) + 'deg)', easing: 'cubic-bezier(.4,0,.4,1)', offset: .5 },
+      { transform: 'translate(0,0) scale(1) rotate(360deg)' }], { duration: ms, delay: delay || 0, fill: 'both' });
+    const land = () => {
+      g.remove(); pic.style.opacity = '';
+      if (pic.isConnected) pic.animate([{ transform: 'scale(1.18)' }, { transform: 'scale(.94)' }, { transform: 'scale(1)' }], { duration: 260, easing: 'ease-out' });
+    };
+    a.onfinish = land; a.oncancel = land;
+  }
+
+  function mealPut(rid, dk, slot, from){
+    if (mealAdd(rid, dk, slot) < 0){
+      if (mealsOn(dk, slot).indexOf(rid) < 0){ mealErr = slotName(slot) + ' ' + (dk === dayKey(clock()) ? 'today' : 'on ' + dayWord(dk)) + ' already has ' + MEAL_PER + '.'; render(); }
+      return;
+    }
+    mealErr = ''; mealAim = null; mealOpen = null; save(); render();
+    plateFly(from, plateAt(dk, slot, rid));
+    buzz(8);
+  }
+  function mealOff(dk, slot, rid){
+    markUndo((mealFind(rid) || {}).name + ' taken off');
+    mealSet(dk, slot, mealsOn(dk, slot).filter(id => id !== rid));
+    mealOpen = null; save(); render();
+  }
+  function mealFill(){
+    const today = dayKey(clock()), picks = mealPicks(mealWeek().map(dayKey), today);
+    if (!picks.length) return;
+    // Measured before the redraw, off the plates in the tray they come from.
+    const tray = app.querySelector('.ml-tray'), box = tray && tray.getBoundingClientRect();
+    const from = picks.map(p => { const b = plateBox(app.querySelector('[data-mrec="' + p[0] + '"]')); return b && box && b.left < box.right && b.right > box.left ? b : box && { left: box.right - 90, top: box.top + 10, width: 70, height: 70 }; });
+    markUndo(picks.length === 1 ? 'One dinner planned' : picks.length + ' dinners planned');
+    picks.forEach(p => mealAdd(p[0], p[1], 'd'));
+    save(); render();
+    picks.forEach((p, i) => plateFly(from[i], plateAt(p[1], 'd', p[0]), i * 110, i % 2 ? 160 : 230));
+  }
+
+  function mealTrayHTML(){
+    const all = meals().recipes, has = id => all.filter(r => r.cats.indexOf(id) >= 0).length;
+    const cats = mealCats().filter(c => has(c[0])), on = cats.some(c => c[0] === mealCat) ? mealCat : '';
+    const list = all.filter(r => !on || r.cats.indexOf(on) >= 0).sort((a, b) => a.name.localeCompare(b.name));
+    let h = '<section class="hm-card ml-traycard' + (mealAim ? ' aim' : '') + '">' + (mealAim
+      ? '<div class="hm-h"><h3>' + slotName(mealAim.slot) + ', <em>' + dayWord(mealAim.dk) + '</em></h3><small>Pick a plate</small><button class="linkish" data-maimoff>Never mind</button></div>'
+      : '<div class="hm-h"><h3>Your <em>recipes</em></h3><small>' + all.length + '</small></div>');
+    h += '<div class="ml-cats">' + [['', 'All']].concat(cats).map(c => '<button class="' + (c[0] === on ? 'on' : '') + '" data-mcat="' + esc(c[0]) + '" aria-pressed="' + (c[0] === on) + '">' + esc(c[1]) + '</button>').join('') + '</div>';
+    return h + '<div class="ml-tray">' + list.map(r => '<button class="ml-plate" data-mrec="' + r.id + '">' + plateHTML(r) + '<b>' + esc(r.name) + '</b>' + (r.mins ? '<small>' + dur(r.mins) + '</small>' : '') + '</button>').join('') + '</div></section>';
+  }
+  function mealWeekHTML(now){
+    const days = mealWeek(), today = dayKey(now), keys = days.map(dayKey);
+    const any = keys.some(k => MEAL_SLOTS.some(s => mealsOn(k, s[0]).length)), empty = keys.filter(k => k >= today && !mealsOn(k, 'd').length).length;
+    const shop = mealShop(keys, today).length;
+    let h = '<section class="hm-card ml-week"><div class="hm-h"><h3>' + (mealShift === 0 ? 'This <em>week</em>' : mealShift === 1 ? 'Next <em>week</em>' : mealShift === -1 ? 'Last <em>week</em>' : 'Week of <em>' + days[0].getDate() + ' ' + MON[days[0].getMonth()] + '</em>') + '</h3>' +
+      '<span class="fm-nav"><button class="dnav" data-mweek="-1" aria-label="The week before">\u2039</button>' + (mealShift ? '<button class="linkish" data-mweek="0">This week</button>' : '') + '<button class="dnav" data-mweek="1" aria-label="The week after">\u203a</button></span></div>';
+    if (mealErr) h += '<p class="ai-error">' + esc(mealErr) + '</p>';
+    h += '<div class="ml-grid"><i class="ml-corner"></i>' + MEAL_SLOTS.map((s, i) => '<span class="ml-sl" style="--s:' + i + '">' + s[1] + '</span>').join('') + days.map((d, x) => {
+      const k = keys[x];
+      return '<span class="ml-dl' + (k === today ? ' on' : k < today ? ' past' : '') + '" style="--d:' + x + '">' + SD[d.getDay()] + ' <b>' + d.getDate() + '</b></span>' + MEAL_SLOTS.map((s, y) => {
+        const on = mealsOn(k, s[0]);
+        return '<div class="ml-slot n' + on.length + (k === today ? ' on' : '') + (mealAim && mealAim.dk === k && mealAim.slot === s[0] ? ' aimed' : '') + '" data-mslot="' + k + '|' + s[0] + '" style="--d:' + x + ';--s:' + y + '">' +
+          on.map(id => '<button class="ml-on" data-mpl="' + k + '|' + s[0] + '|' + id + '" aria-label="' + esc(mealFind(id).name) + ', ' + s[1].toLowerCase() + ' ' + DAYS[d.getDay()] + '">' + plateHTML(mealFind(id)) + '<b>' + esc(mealFind(id).name) + '</b></button>').join('') +
+          (on.length < MEAL_PER ? '<button class="ml-plus" data-maim="' + k + '|' + s[0] + '" aria-label="Choose ' + s[1].toLowerCase() + ' for ' + DAYS[d.getDay()] + '">+</button>' : '') + '</div>';
+      }).join('');
+    }).join('') + '</div><div class="ml-acts">' +
+      (empty ? '<button class="go" data-mfill>Plan ' + (empty === 1 ? 'the last dinner' : 'the ' + empty + ' empty dinners') + ' for me</button>' : '') +
+      (shop ? '<button class="ghost" data-mshop>Put ' + shop + ' thing' + (shop === 1 ? '' : 's') + ' on the shopping list</button>' : '') +
+      (any ? '<button class="linkish" data-mclear>Clear the week</button>' : '') + '</div>';
+    return h + '</section>';
+  }
+  // The next few dinners, on the family page.
+  function famMealsHTML(now){
+    if (!meals().recipes.length) return '<button class="hm-card hm-blank butter ml-door" data-room="meals"><img alt="" src="' + plateURL('curry') + '"><span><b>What is for dinner?</b><p>Keep your recipes, and drag them onto the week.</p></span></button>';
+    const days = [0, 1, 2, 3, 4].map(i => { const d = new Date(now); d.setDate(d.getDate() + i); return d; });
+    return '<section class="hm-card butter ml-next">' + hmHead('What is for', 'dinner', 'meals') + '<div>' + days.map((d, i) => {
+      const k = dayKey(d), r = mealFind(mealsOn(k, 'd')[0]);
+      return r ? '<button class="ml-on" data-mpl="' + k + '|d|' + r.id + '"><small>' + (i ? SD[d.getDay()] : 'Tonight') + '</small>' + plateHTML(r) + '<b>' + esc(r.name) + '</b></button>'
+        : '<button class="ml-on none" data-room="meals"><small>' + (i ? SD[d.getDay()] : 'Tonight') + '</small><i>+</i><b>Not yet</b></button>';
+    }).join('') + '</div></section>';
+  }
+  function mealsView(now){
+    const n = meals().recipes.length;
+    let h = '<div class="rm-head"><div><h1>What is for <em>dinner</em></h1><p>' + (n ? 'Drag a plate onto a day, or tap a + and pick one.' : 'Your recipes on a shelf of their own, and a week to put them in.') + '</p></div>' +
+      '<button class="go" data-mrnew>Add a recipe</button></div>';
+    if (n) return h + mealTrayHTML() + mealWeekHTML(now);
+    return h + '<section class="hm-card butter ml-first"><div class="ml-fan">' + ['curry', 'fish', 'bolognese', 'tart', 'oats'].map((k, i) => '<img alt="" src="' + plateURL(k) + '" style="--i:' + i + '">').join('') + '</div>' +
+      '<h3>Start with a <em>dozen</em></h3><p>Twelve everyday dishes across breakfast, entrees, mains and desserts, with chicken, fish, meat and mince. Change them, bin them, or skip them and add your own.</p>' +
+      '<div class="ml-acts"><button class="go" data-mstart>Give me the dozen</button><button class="ghost" data-mrnew>I will add my own</button></div></section>';
+  }
+
+  /* ---- one recipe ---- */
+  function mealOpenHTML(){
+    const r = mealFind(mealOpen.id); if (!r) return '';
+    const at = mealOpen.at, today = dayKey(clock()), days = mealWeek().map(dayKey);
+    let h = '<div class="modal-back" data-mxclose></div><div class="modal ml-card"><button class="ddet-x" data-mxclose aria-label="Close">\u00d7</button><div class="ml-hero" style="--t:var(--' + ['butter', 'blush', 'mint', 'lilac'][seedOf(r.id) % 4] + ')">' + plateHTML(r) + '</div>' +
+      '<h2>' + esc(r.name) + '</h2><p class="ml-meta">' + [r.mins ? dur(r.mins) : ''].concat(r.cats.map(mealCatName)).filter(Boolean).map(esc).join(' \u00b7 ') + '</p>';
+    if (at) h += '<p class="ml-at">On for ' + slotName(at.slot).toLowerCase() + ', ' + dayWord(at.dk) + '. <button class="linkish" data-moff="' + at.dk + '|' + at.slot + '|' + r.id + '">Take it off</button></p>';
+    else h += '<div class="rvbar-h">Put it on</div><div class="seg sub ml-seg">' + MEAL_SLOTS.map(s => '<button data-mxslot="' + s[0] + '"' + (s[0] === mealOpen.slot ? ' class="on"' : '') + '>' + s[1] + '</button>').join('') + '</div><div class="ml-days">' + days.map(k => {
+      const has = mealsOn(k, mealOpen.slot);
+      return '<button data-mxday="' + k + '"' + (k < today || has.length >= MEAL_PER || has.indexOf(r.id) >= 0 ? ' disabled' : '') + '><small>' + SD[parseDay(k).getDay()] + '</small><b>' + parseDay(k).getDate() + '</b></button>';
+    }).join('') + '</div>';
+    if ((r.ing || []).length) h += '<div class="rvbar-h">What it needs</div><ul class="ml-ing">' + r.ing.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>';
+    if (r.how) h += '<div class="rvbar-h">How</div><p class="ml-how">' + esc(r.how) + '</p>';
+    return h + '<div class="modal-actions"><button class="ghost" data-mredit="' + r.id + '">Change it</button><span style="flex:1"></span><button class="go" data-mxclose>Close</button></div></div>';
+  }
+
+  function mealEditOpen(id){
+    const r = id && mealFind(id);
+    clearModalDrafts(); mealErr = ''; mealOpen = null; mealAim = null; picErr = '';
+    mealEdit = r ? Object.assign(JSON.parse(JSON.stringify(r)), { was: r.pic || '' }) : { id: '', name: '', cats: mealCat ? [mealCat] : [], mins: 30, art: '', pic: '', ing: [], how: '', was: '' };
+    render();
+  }
+  const fieldVal = (id, was) => { const el = document.getElementById(id); return el ? el.value : was; };
+  function mealSync(){
+    const e = mealEdit; if (!e) return;
+    e.name = String(fieldVal('mr_name', e.name)).slice(0, 80);
+    e.mins = Math.max(0, Math.min(1440, Math.round(+fieldVal('mr_mins', e.mins) || 0)));
+    e.ing = String(fieldVal('mr_ing', e.ing.join('\n'))).split('\n').map(x => x.trim().slice(0, 80)).filter(Boolean).slice(0, 60);
+    e.how = String(fieldVal('mr_how', e.how)).slice(0, 4000);
+  }
+  function mealEditHTML(){
+    const e = mealEdit, art = e.art || artFor(e.name, e.cats);
+    return '<div class="modal-back"></div><div class="modal ml-edit"><div class="modal-h">' + (e.id ? 'Change this recipe' : 'A new recipe') + '</div>' +
+      '<div class="ml-top"><div class="ml-pick">' + plateHTML(Object.assign({}, e, { art: art })) + '</div><div><label class="fld"><span>What is it called</span><input id="mr_name" type="text" maxlength="80" autocomplete="off" value="' + esc(e.name) + '"></label>' +
+      '<label class="fld"><span>Minutes to make</span><input id="mr_mins" type="number" inputmode="numeric" min="0" max="1440" value="' + (e.mins || '') + '"></label></div></div>' +
+      '<div class="fld"><span>The picture</span><div class="ml-arts">' + Object.keys(FOOD).map(k => '<button class="' + (!e.pic && k === art ? 'on' : '') + '" data-mart="' + k + '" aria-label="' + FOOD[k][0] + '" title="' + FOOD[k][0] + '"><img alt="" src="' + plateURL(k) + '"></button>').join('') + '</div>' +
+        '<button class="ghost ml-photo" data-pictake="meal"' + (picBusy ? ' disabled' : '') + '>' + (picBusy || (e.pic ? 'Use a different photo' : 'Use my own photo')) + '</button>' + (e.pic ? ' <button class="linkish" data-picoff="meal">Back to a drawing</button>' : '') + '</div>' + (picErr ? '<p class="ai-error">' + esc(picErr) + '</p>' : '') +
+      '<div class="fld"><span>Categories</span><div class="ml-cats">' + mealCats().map(c => '<button class="' + (e.cats.indexOf(c[0]) >= 0 ? 'on' : '') + '" data-mrcat="' + esc(c[0]) + '" aria-pressed="' + (e.cats.indexOf(c[0]) >= 0) + '">' + esc(c[1]) + '</button>').join('') + '</div>' +
+        '<div class="ml-newcat"><input id="mr_cat" type="text" maxlength="24" autocomplete="off" placeholder="Your own, like slow cooker" aria-label="A category of your own"><button class="ghost" data-mrcatadd>Add</button></div></div>' +
+      '<label class="fld"><span>What it needs, one to a line</span><textarea id="mr_ing" rows="5">' + esc(e.ing.join('\n')) + '</textarea></label>' +
+      '<label class="fld"><span>How you make it</span><textarea id="mr_how" rows="4" placeholder="Paste it, or leave it empty">' + esc(e.how) + '</textarea></label>' +
+      (mealErr ? '<p class="ai-error">' + esc(mealErr) + '</p>' : '') +
+      '<div class="modal-actions">' + (e.id ? '<button class="del" data-mrdel>Delete</button>' : '') + '<span style="flex:1"></span><button class="ghost" data-mrcancel>Cancel</button><button class="go" data-mrsave>Save</button></div></div>';
+  }
+  function mealEditClose(){
+    // A photo taken and then not kept has nowhere to belong.
+    if (mealEdit && mealEdit.pic && mealEdit.pic !== mealEdit.was) picDrop(mealEdit.pic);
+    mealEdit = null; mealErr = ''; clearModalDrafts(); render();
+  }
+  function mealSave(){
+    mealSync(); const e = mealEdit, m = meals();
+    if (!e.name.trim()){ mealErr = 'What is it called?'; render(); return; }
+    if (!e.id && m.recipes.length >= MEAL_MAX){ mealErr = 'That is ' + MEAL_MAX + ' recipes, which is as many as Athena holds.'; render(); return; }
+    const rec = { id: e.id || 'mr_' + uid8(), name: e.name.trim(), cats: e.cats, mins: e.mins, art: e.art || '', pic: e.pic || '', ing: e.ing, how: e.how.trim() };
+    const at = m.recipes.findIndex(r => r.id === rec.id);
+    if (at >= 0) m.recipes[at] = rec; else m.recipes.push(rec);
+    if (e.was && e.was !== rec.pic) picDrop(e.was);
+    mealEdit = null; mealErr = ''; clearModalDrafts(); save(); render();
+  }
+  function mealDelete(){
+    const id = mealEdit.id, r = mealFind(id); if (!r) return;
+    if (mealEdit.pic && mealEdit.pic !== r.pic) picDrop(mealEdit.pic);
+    markUndo(r.name + ' deleted');
+    meals().recipes = meals().recipes.filter(x => x.id !== id);
+    Object.keys(meals().plan).forEach(k => MEAL_SLOTS.forEach(s => { if ((meals().plan[k] || {})[s[0]]) mealSet(k, s[0], mealsOn(k, s[0])); }));
+    mealEdit = null; clearModalDrafts(); save(); render();
+    if (r.pic) picDrop(r.pic, () => meals().recipes.some(x => x.pic === r.pic));
+  }
+
+  /* ---- carrying one ----
+     The same manners as dragging an area: a mouse just drags, a finger holds a
+     moment first, because a finger that moves straight away is scrolling. */
+  function mdStart(){
+    const box = plateBox(md.el); if (!box){ md = null; return; }
+    md.on = true; tugging = null;
+    const g = document.createElement('div'); g.className = 'ml-fly held'; g.innerHTML = md.el.querySelector('.ml-dish').innerHTML;
+    g.style.cssText = 'left:0;top:0;width:76px;height:76px'; shell.appendChild(g); md.ghost = g;
+    md.el.classList.add('lifted'); shell.classList.add('ml-on-air');
+    if (md.touch) buzz(12);
+    mdMove(md.x, md.y);
+  }
+  function mdMove(x, y){
+    md.tilt = Math.max(-28, Math.min(28, (md.tilt || 0) * .8 + (x - md.x) * .9)); md.x = x; md.y = y;
+    md.ghost.style.transform = 'translate(' + (x - 38) + 'px,' + (y - (md.touch ? 84 : 38)) + 'px) rotate(' + md.tilt.toFixed(1) + 'deg)';
+    const t = document.elementFromPoint(x, md.touch ? y - 46 : y), s = t && t.closest && t.closest('[data-mslot]'), old = app.querySelector('.ml-slot.over');
+    if (old && old !== s) old.classList.remove('over');
+    if (s) s.classList.add('over');
+    md.over = s ? s.dataset.mslot : '';
+    if (y < 90) window.scrollBy(0, -10); else if (y > window.innerHeight - 90) window.scrollBy(0, 10);
+  }
+  function mdEnd(drop){
+    const d = md; md = null; if (!d) return;
+    clearTimeout(d.t); if (!d.on) return;
+    swallowNextClick();
+    const at = d.ghost.getBoundingClientRect(); d.ghost.remove();
+    shell.classList.remove('ml-on-air');
+    app.querySelectorAll('.lifted,.ml-slot.over').forEach(x => x.classList.remove('lifted', 'over'));
+    if (!drop || !d.over || !mealFind(d.rid)) return;
+    const to = d.over.split('|');
+    if (d.from){
+      if (d.from.dk === to[0] && d.from.slot === to[1]) return;
+      if (mealsOn(to[0], to[1]).length >= MEAL_PER || mealsOn(to[0], to[1]).indexOf(d.rid) >= 0) return;
+      mealSet(d.from.dk, d.from.slot, mealsOn(d.from.dk, d.from.slot).filter(id => id !== d.rid));
+    }
+    mealPut(d.rid, to[0], to[1], at);
+  }
+  function mdListen(){
+    shell.addEventListener('pointerdown', e => {
+      if (e.button || md || view !== 'meals') return;
+      const el = e.target.closest && e.target.closest('.ml-plate[data-mrec], .ml-on[data-mpl]'); if (!el) return;
+      const p = el.dataset.mpl ? el.dataset.mpl.split('|') : null;
+      md = { el: el, rid: p ? p[2] : el.dataset.mrec, from: p ? { dk: p[0], slot: p[1] } : null, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, pid: e.pointerId, touch: e.pointerType === 'touch', on: false };
+      if (md.touch) md.t = setTimeout(() => { if (md && !md.on) mdStart(); }, 280);
+    });
+    shell.addEventListener('pointermove', e => {
+      if (!md || e.pointerId !== md.pid) return;
+      if (!md.on){
+        const far = Math.hypot(e.clientX - md.x0, e.clientY - md.y0);
+        if (md.touch){ if (far > 9) mdEnd(false); return; }
+        if (far < 6) return;
+        mdStart(); if (!md) return;
+      }
+      e.preventDefault(); mdMove(e.clientX, e.clientY);
+    });
+    shell.addEventListener('pointerup', e => { if (md && e.pointerId === md.pid) mdEnd(true); });
+    shell.addEventListener('pointercancel', e => { if (md && e.pointerId === md.pid) mdEnd(false); });
+    shell.addEventListener('touchmove', e => { if (md && md.on && e.cancelable) e.preventDefault(); }, { passive: false });
+    shell.addEventListener('contextmenu', e => { if (md && md.touch) e.preventDefault(); });
+    shell.addEventListener('keydown', e => { if (e.key === 'Escape' && md && md.on){ e.stopPropagation(); mdEnd(false); } }, true);
+  }
+
+  /* ---- a photo for one thing ----
+     A recipe's plate or a book's jacket. Kept in the same private store as the
+     vision board, under a folder of its own. */
+  let picFor = '', picBusy = '', picErr = '';
+  const picHome = () => picFor === 'meal' ? mealEdit : picFor === 'shelf' ? shelfEdit : null;
+  async function picTake(file){
+    const kind = picFor, e = picHome(); if (!file || !e) return;
+    if (kind === 'meal') mealSync(); else shelfSync();
+    if (!cloud || !session){ picErr = 'Not signed in on this device, so there is nowhere safe to put a photo.'; render(); return; }
+    picErr = ''; picBusy = 'Putting it up\u2026'; render();
+    try {
+      const small = await shrinkImage(file), path = session.user.id + '/' + kind + '/pc_' + uid8() + '.jpg';
+      const { error } = await sb.storage.from('note-images').upload(path, small.blob, { contentType: 'image/jpeg', upsert: false });
+      if (error) throw error;
+      // Closed while it was on its way: nothing to hang it on.
+      if (picHome() !== e) picDrop(path);
+      else { const was = e.pic; if (was && was !== e.was) picDrop(was); if (kind === 'meal') mealSync(); else shelfSync(); e.pic = path; }
+    } catch (err){ const p = photoProblem(err); picErr = p.plain || p.raw; }
+    picBusy = ''; clearModalDrafts(); render();
+  }
+  // Waits out the undo bar, and asks again whether anything still wears it.
+  function picDrop(path, wanted){
+    setTimeout(() => {
+      if (wanted && wanted()) return;
+      if (cloud && session) sb.storage.from('note-images').remove([path]).catch(() => {});
+    }, wanted ? 12000 : 0);
+  }
+
+  /* ==========================================================================
+     The shelf: books and podcasts
+     S.shelf = [{ id, kind:'book'|'pod', title, by, state:'want'|'now'|'done',
+                  pages, at, stars, note, color, pic, addedAt, doneAt }]
+     A book is its spine until it is touched. Then it comes off the shelf, turns
+     to face you, and the cover opens on whatever was worth remembering.
+     ========================================================================== */
+  const SHELF_STATES = [['now', 'On the go'], ['want', 'Next up'], ['done', 'Finished']];
+  const SHELF_MAX = 400;
+  let shelfShow = '', shelfOpen = null, shelfEdit = null, shelfErr = '';
+  const shelfAll = () => (S.shelf || (S.shelf = []));
+  const shelfFind = id => shelfAll().find(x => x.id === id);
+  const jacketOf = x => JACKETS[x.color >= 0 ? x.color % JACKETS.length : seedOf(x.title) % JACKETS.length];
+  const shelfOrder = l => l.slice().sort((a, b) => ['now', 'want', 'done'].indexOf(a.state) - ['now', 'want', 'done'].indexOf(b.state) ||
+    String(b.doneAt || b.addedAt || '').localeCompare(String(a.doneAt || a.addedAt || '')));
+  // A thick book is a thick spine, and no two stand quite the same height.
+  function spineOf(x){
+    const s = seedOf(x.title + x.by);
+    return { w: Math.round(30 + Math.min(26, (x.pages || 260) / 26)), h: 132 + s % 36 };
+  }
+  const coverHTML = x => '<span class="sh-face">' + (x.pic ? picHTML({ path: x.pic, caption: x.title }) : '<img alt="" src="' + coverURL(x) + '"><span class="sh-title" style="--c:' + jacketOf(x)[0] + ';color:' + inkOn(jacketOf(x)[0]) + '"><b>' + esc(x.title) + '</b>' + (x.by ? '<small>' + esc(x.by) + '</small>' : '') + '</span>') + '</span>';
+  const starsHTML = (x, tap) => '<span class="sh-stars"' + (tap ? '' : ' role="img" aria-label="' + (x.stars || 0) + ' out of 5"') + '>' + [1, 2, 3, 4, 5].map(n => tap
+    ? '<button class="' + (n <= (x.stars || 0) ? 'on' : '') + '" data-shstar="' + x.id + '|' + n + '" aria-label="' + n + ' out of 5">\u2605</button>' : '<i class="' + (n <= (x.stars || 0) ? 'on' : '') + '">\u2605</i>').join('') + '</span>';
+
+  function shelfView(now){
+    const all = shelfAll(), books = all.filter(x => x.kind === 'book'), pods = all.filter(x => x.kind === 'pod'), year = String(now.getFullYear());
+    const going = all.filter(x => x.state === 'now'), done = all.filter(x => x.state === 'done' && String(x.doneAt || '').slice(0, 4) === year);
+    let h = '<div class="rm-head"><div><h1>On my <em>shelf</em></h1><p>' + (all.length ? [going.length ? going.length + ' on the go' : '', done.length ? done.length + ' finished this year' : '', all.filter(x => x.state === 'want').length ? all.filter(x => x.state === 'want').length + ' next up' : ''].filter(Boolean).join(', ') || 'Books and podcasts' : 'Books and podcasts, somewhere you can see them.') + '</p></div>' +
+      '<button class="go" data-shnew="book">Add a book</button></div>';
+    if (!all.length) return h + '<section class="hm-card lilac sh-first"><div class="sh-row ghost">' + [['North of Here', 300], ['Small Rooms', 180], ['Lanterns', 420], ['Wild Honey', 240], ['Orchard Road', 340], ['Quiet Houses', 210]].map((b, i) => {
+        const x = { title: b[0], by: '', pages: b[1] }, s = spineOf(x); return '<i class="sh-book" style="--c:' + jacketOf(x)[0] + ';--w:' + s.w + 'px;--h:' + s.h + 'px;--i:' + i + '"></i>'; }).join('') + '</div>' +
+      '<h3>Nothing on it <em>yet</em></h3><p>Add what you are reading or listening to. Every book gets a spine and a jacket drawn from its title, or you can use a photo of the real one.</p>' +
+      '<div class="ml-acts"><button class="go" data-shnew="book">Add a book</button><button class="ghost" data-shnew="pod">Add a podcast</button></div></section>';
+
+    const show = SHELF_STATES.some(s => s[0] === shelfShow) ? shelfShow : '', row = shelfOrder(books.filter(x => !show || x.state === show));
+    h += '<section class="hm-card sh-card"><div class="hm-h"><h3>The <em>shelf</em></h3><small>' + (books.length ? 'Touch one to take it down' : '') + '</small></div>';
+    if (books.length > 3) h += '<div class="ml-cats">' + [['', 'All']].concat(SHELF_STATES.filter(s => books.some(x => x.state === s[0]))).map(s => '<button class="' + (s[0] === show ? 'on' : '') + '" data-shshow="' + s[0] + '" aria-pressed="' + (s[0] === show) + '">' + s[1] + '</button>').join('') + '</div>';
+    h += '<div class="sh-row">' + row.map((x, i) => {
+      const j = jacketOf(x), s = spineOf(x);
+      return '<button class="sh-book ' + x.state + ' b' + seedOf(x.title) % 3 + '" data-shopen="' + x.id + '" style="--c:' + j[0] + ';--k:' + j[1] + ';--g:' + j[2] + ';--ink:' + inkOn(j[0]) + ';--w:' + s.w + 'px;--h:' + s.h + 'px;--i:' + Math.min(i, 24) + '" aria-label="' + esc(x.title) + '"><span>' + esc(x.title) + '</span></button>';
+    }).join('') + '<button class="sh-book add" data-shnew="book" aria-label="Add a book" style="--w:38px;--h:132px;--i:' + Math.min(row.length, 24) + '">+</button></div></section>';
+
+    h += '<div class="hm-grid sh-two">';
+    if (going.length) h += '<section class="hm-card butter">' + hmHead('On the', 'go') + going.map(x => {
+      const pct = x.pages ? Math.min(100, Math.round((x.at || 0) / x.pages * 100)) : 0, what = x.kind === 'pod' ? 'episode' : 'page';
+      return '<div class="sh-now"><button class="sh-mini ' + x.kind + '" data-shopen="' + x.id + '" aria-label="Open ' + esc(x.title) + '">' + coverHTML(x) + '</button><div><b>' + esc(x.title) + '</b><small>' + esc(x.by || '') + '</small>' +
+        (x.pages ? '<div class="sh-bar" role="img" aria-label="' + pct + ' percent"><i style="--p:' + pct + '%"></i></div><div class="sh-step"><button data-shstep="' + x.id + '|' + (x.kind === 'pod' ? -1 : -10) + '" aria-label="Back">\u2212</button><span>' + what + ' <b>' + (x.at || 0) + '</b> of ' + x.pages + '</span><button data-shstep="' + x.id + '|' + (x.kind === 'pod' ? 1 : 10) + '" aria-label="On">+</button></div>'
+          : '<button class="linkish" data-shset="' + x.id + '|done">Finished it</button>') + '</div></div>';
+    }).join('') + '</section>';
+    const pages = done.filter(x => x.kind === 'book').reduce((n, x) => n + (x.pages || 0), 0) + going.filter(x => x.kind === 'book').reduce((n, x) => n + (x.at || 0), 0);
+    h += '<section class="hm-card mint">' + hmHead('My ' + year, 'so far') + '<div class="sh-stats"><div><b data-up="' + done.filter(x => x.kind === 'book').length + '">' + done.filter(x => x.kind === 'book').length + '</b><small>finished</small></div><div><b data-up="' + pages + '">' + pages.toLocaleString() + '</b><small>pages</small></div><div><b data-up="' + pods.length + '">' + pods.length + '</b><small>podcast' + (pods.length === 1 ? '' : 's') + '</small></div></div></section></div>';
+
+    h += '<section class="hm-card sh-pods"><div class="hm-h"><h3>In my <em>ears</em></h3><button class="linkish" data-shnew="pod">+ Add a podcast</button></div>' + (pods.length ? '<div class="sh-tiles">' + shelfOrder(pods).map(x =>
+      '<button class="sh-pod ' + x.state + '" data-shopen="' + x.id + '" style="--c:' + jacketOf(x)[0] + '"><span class="sh-sleeve"><i class="sh-disc"></i>' + coverHTML(x) + (x.state === 'now' ? '<i class="sh-eq"><u></u><u></u><u></u><u></u></i>' : '') + '</span><b>' + esc(x.title) + '</b><small>' + esc(x.by || (SHELF_STATES.find(s => s[0] === x.state) || [])[1]) + '</small></button>').join('') + '</div>'
+      : '<p class="hm-calm">Shows you love, and the ones people keep telling you about.</p>') + '</section>';
+    return h;
+  }
+
+  /* ---- taking one down ---- */
+  function shelfOpenHTML(){
+    const x = shelfFind(shelfOpen.id); if (!x) return '';
+    const j = jacketOf(x), pod = x.kind === 'pod';
+    return '<div class="modal-back" data-shclose></div><div class="modal sh-modal"><button class="ddet-x" data-shclose aria-label="Close">\u00d7</button>' +
+      '<div class="sh-stage" style="--c:' + j[0] + ';--k:' + j[1] + '"><div class="sh-vol ' + x.kind + (shelfOpen.flip ? ' open' : '') + '" data-shflip role="button" tabindex="0" aria-label="' + (pod ? 'Play the record' : shelfOpen.flip ? 'Close the cover' : 'Open the cover') + '">' + (pod ? '<i class="sh-disc"></i>' : '<div class="sh-page"><small>' + (x.note ? 'Worth remembering' : 'What stayed with you goes here') + '</small><p>' + esc(x.note || '') + '</p></div>') +
+        '<div class="sh-cover">' + coverHTML(x) + '</div></div></div>' +
+      '<h2>' + esc(x.title) + '</h2>' + (x.by ? '<p class="ml-meta">' + esc(x.by) + '</p>' : '') +
+      '<div class="seg sub ml-seg">' + SHELF_STATES.map(s => '<button data-shset="' + x.id + '|' + s[0] + '"' + (s[0] === x.state ? ' class="on"' : '') + '>' + s[1] + '</button>').join('') + '</div>' +
+      (x.state === 'done' ? '<div class="sh-rate">' + starsHTML(x, 1) + '</div>' : '') +
+      '<label class="fld"><span>What stayed with you</span><textarea id="sh_note" rows="3" maxlength="1200" placeholder="A line, an idea, who to lend it to">' + esc(x.note || '') + '</textarea></label>' +
+      '<div class="modal-actions"><button class="ghost" data-shedit="' + x.id + '">Change it</button><span style="flex:1"></span><button class="go" data-shclose>Put it back</button></div></div>';
+  }
+  function shelfTake(id, el){
+    const x = shelfFind(id); if (!x) return;
+    const from = el && el.getBoundingClientRect();
+    clearDraft('sh_note'); shelfOpen = { id: id, flip: false }; render();
+    const v = app.querySelector('.sh-vol'); if (!v || !from || hwStill() || !v.animate) return;
+    const to = v.getBoundingClientRect(), dx = from.left + from.width / 2 - to.left - to.width / 2, dy = from.top + from.height / 2 - to.top - to.height / 2, k = from.height / to.height;
+    v.animate(x.kind === 'pod'
+      ? [{ transform: 'translate(' + dx + 'px,' + dy + 'px) scale(' + k + ')' }, { transform: 'translate(' + dx * .2 + 'px,' + (dy * .2 - 26) + 'px) scale(1.04) rotate(-5deg)', offset: .6 }, { transform: 'none' }]
+      // Edge on, the way it stood, then round to face you on the way out.
+      : [{ transform: 'translate(' + dx + 'px,' + dy + 'px) rotateY(78deg) scale(' + k + ')' }, { transform: 'translate(' + dx * .8 + 'px,' + (dy - 46) + 'px) rotateY(66deg) rotateZ(-7deg) scale(' + (k * 1.05) + ')', offset: .3 }, { transform: 'translate(0,-8px) rotateY(-14deg) scale(1.03)', offset: .82 }, { transform: 'none' }],
+      { duration: 760, easing: 'cubic-bezier(.3,.7,.3,1)' });
+  }
+  // Whatever was typed is kept, however the book is put down.
+  function shelfNote(stay){
+    const x = shelfOpen && shelfFind(shelfOpen.id), el = document.getElementById('sh_note');
+    if (x && el && el.value.trim() !== (x.note || '')){ x.note = el.value.trim().slice(0, 1200); save(); }
+    // Clearing a draft empties the box as well. With the box staying on the
+    // screen, the next save would read that as the note having been rubbed out.
+    if (!stay) clearDraft('sh_note');
+  }
+  // Turned in place, so the cover swings and is not redrawn already open.
+  function shelfFlip(){
+    shelfNote(true); shelfOpen.flip = !shelfOpen.flip;
+    const v = app.querySelector('.sh-vol'), p = v && v.querySelector('.sh-page'), x = shelfFind(shelfOpen.id);
+    if (!v) return;
+    v.classList.toggle('open', shelfOpen.flip);
+    if (p && x){ p.querySelector('small').textContent = x.note ? 'Worth remembering' : 'What stayed with you goes here'; p.querySelector('p').textContent = x.note || ''; }
+  }
+  function shelfPut(){ shelfNote(); shelfOpen = null; render(); }
+  function shelfSet(id, state){
+    const x = shelfFind(id); if (!x) return;
+    if (shelfOpen) shelfNote();
+    if (state === 'done' && x.state !== 'done'){ x.doneAt = dayKey(clock()); if (x.pages) x.at = x.pages; tingPlay('task'); buzz([10, 30, 14]); }
+    if (state !== 'done'){ if (x.state === 'done') x.at = 0; x.doneAt = null; }
+    x.state = state; save(); render();
+  }
+  function shelfStep(id, by){
+    const x = shelfFind(id); if (!x || !x.pages) return;
+    x.at = Math.max(0, Math.min(x.pages, (x.at || 0) + by));
+    if (x.at === x.pages){ shelfSet(id, 'done'); return; }
+    tingPlay('pip'); save(); render();
+  }
+
+  function shelfEditOpen(x, kind){
+    if (shelfOpen) shelfNote();
+    clearModalDrafts(); shelfErr = ''; picErr = ''; shelfOpen = null;
+    shelfEdit = x ? Object.assign(JSON.parse(JSON.stringify(x)), { was: x.pic || '' }) : { id: '', kind: kind || 'book', title: '', by: '', state: 'now', pages: 0, at: 0, stars: 0, note: '', color: -1, pic: '', was: '' };
+    render();
+  }
+  function shelfSync(){
+    const e = shelfEdit; if (!e) return;
+    e.title = String(fieldVal('sh_title', e.title)).slice(0, 120); e.by = String(fieldVal('sh_by', e.by)).slice(0, 80);
+    const n = (id, was) => Math.max(0, Math.min(20000, Math.round(+fieldVal(id, was) || 0)));
+    e.pages = n('sh_pages', e.pages); e.at = Math.min(e.pages || 0, n('sh_at', e.at));
+  }
+  function shelfEditHTML(){
+    const e = shelfEdit, pod = e.kind === 'pod', x = Object.assign({}, e, { title: e.title || (pod ? 'Your podcast' : 'Your book') });
+    return '<div class="modal-back"></div><div class="modal ml-edit"><div class="modal-h">' + (e.id ? 'Change this one' : pod ? 'A podcast' : 'A book') + '</div>' +
+      '<div class="ml-top"><div class="sh-mini big ' + e.kind + '">' + coverHTML(x) + '</div><div><label class="fld"><span>Title</span><input id="sh_title" type="text" maxlength="120" autocomplete="off" value="' + esc(e.title) + '"></label>' +
+      '<label class="fld"><span>' + (pod ? 'Who makes it' : 'Who wrote it') + '</span><input id="sh_by" type="text" maxlength="80" autocomplete="off" value="' + esc(e.by) + '"></label></div></div>' +
+      '<div class="fld"><span>' + (pod ? 'Its colour' : 'Its jacket') + '</span><div class="sh-cols">' + JACKETS.map((j, i) => '<button class="' + (jacketOf(x) === j ? 'on' : '') + '" data-shcol="' + i + '" style="background:' + j[0] + '" aria-label="Colour ' + (i + 1) + '"></button>').join('') + '</div>' +
+        '<button class="ghost ml-photo" data-pictake="shelf"' + (picBusy ? ' disabled' : '') + '>' + (picBusy || (e.pic ? 'Use a different photo' : 'Use a photo of the cover')) + '</button>' + (e.pic ? ' <button class="linkish" data-picoff="shelf">Back to a drawing</button>' : '') + '</div>' + (picErr ? '<p class="ai-error">' + esc(picErr) + '</p>' : '') +
+      '<div class="fld"><span>Where is it up to</span><div class="seg sub ml-seg">' + SHELF_STATES.map(s => '<button data-shstate="' + s[0] + '"' + (s[0] === e.state ? ' class="on"' : '') + '>' + s[1] + '</button>').join('') + '</div></div>' +
+      '<div class="fld two"><label><span>' + (pod ? 'Episodes, if you are counting' : 'Pages') + '</span><input id="sh_pages" type="number" inputmode="numeric" min="0" max="20000" value="' + (e.pages || '') + '"></label>' +
+      (e.state === 'now' ? '<label><span>' + (pod ? 'Up to episode' : 'Up to page') + '</span><input id="sh_at" type="number" inputmode="numeric" min="0" max="20000" value="' + (e.at || '') + '"></label>' : '') + '</div>' +
+      (shelfErr ? '<p class="ai-error">' + esc(shelfErr) + '</p>' : '') +
+      '<div class="modal-actions">' + (e.id ? '<button class="del" data-shdel>Delete</button>' : '') + '<span style="flex:1"></span><button class="ghost" data-shcancel>Cancel</button><button class="go" data-shsave>' + (e.id ? 'Save' : 'Put it on the shelf') + '</button></div></div>';
+  }
+  function shelfEditClose(){
+    if (shelfEdit && shelfEdit.pic && shelfEdit.pic !== shelfEdit.was) picDrop(shelfEdit.pic);
+    shelfEdit = null; shelfErr = ''; clearModalDrafts(); render();
+  }
+  function shelfSave(){
+    shelfSync(); const e = shelfEdit, was = shelfFind(e.id);
+    if (!e.title.trim()){ shelfErr = 'It needs a title.'; render(); return; }
+    if (!was && shelfAll().length >= SHELF_MAX){ shelfErr = 'The shelf holds ' + SHELF_MAX + ' and it is full.'; render(); return; }
+    const done = e.state === 'done', x = { id: e.id || 'sh_' + uid8(), kind: e.kind, title: e.title.trim(), by: e.by.trim(), state: e.state, pages: e.pages, at: done ? e.pages : e.state === 'now' ? e.at : 0,
+      stars: e.stars || 0, note: e.note || '', color: e.color, pic: e.pic || '', addedAt: e.addedAt || dayKey(clock()), doneAt: done ? (e.doneAt || dayKey(clock())) : null };
+    if (was) S.shelf[S.shelf.indexOf(was)] = x; else shelfAll().push(x);
+    if (e.was && e.was !== x.pic) picDrop(e.was);
+    shelfEdit = null; clearModalDrafts(); save(); render();
+    const el = !was && app.querySelector('[data-shopen="' + x.id + '"]');
+    if (el && el.animate && !hwStill()) el.animate([{ transform: 'translateY(-120px) rotate(9deg)', opacity: 0 }, { transform: 'translateY(6px) rotate(-2deg)', opacity: 1, offset: .7 }, { transform: 'none' }], { duration: 620, easing: 'cubic-bezier(.4,0,.3,1)' });
+  }
+  function shelfDelete(){
+    const x = shelfFind(shelfEdit.id); if (!x) return;
+    if (shelfEdit.pic && shelfEdit.pic !== x.pic) picDrop(shelfEdit.pic);
+    markUndo(x.title + ' taken off the shelf');
+    S.shelf = shelfAll().filter(y => y.id !== x.id);
+    shelfEdit = null; clearModalDrafts(); save(); render();
+    if (x.pic) picDrop(x.pic, () => shelfAll().some(y => y.pic === x.pic));
+  }
+
+  /* ---- arriving somewhere ----
+     Walking into a room, its cards rise into place and its numbers run up.
+     Only then: a tick or a keystroke redraws the page as well, and a page that
+     dances every time it is touched is a page nobody wants to touch. */
+  let arriving = false, lastRoom = '';
+  function arrive(){
+    app.classList.toggle('fresh', arriving);
+    // Slow movement keeps time with the clock, so a redraw carries on from
+    // where it was and does not jump back to the start.
+    app.style.setProperty('--tick', '-' + Math.round(performance.now() % 240000) + 'ms');
+    if (!arriving) return;
+    arriving = false;
+    if (hwStill()) return;
+    app.querySelectorAll('.rm-head,.segrow,.hw,.hm-strip button,.hm-card,.fm-card,.fm-subs,.ar-card,.cd-card,.vb-item,.fm-ask').forEach((el, i) => el.style.setProperty('--in', Math.min(i, 14) * 45 + 'ms'));
+    app.querySelectorAll('[data-up]').forEach(el => {
+      const to = +el.dataset.up || 0, t0 = performance.now(); if (to < 2) return;
+      const go = t => { if (!el.isConnected) return; const p = Math.min(1, (t - t0) / 900); el.textContent = Math.round(to * (1 - Math.pow(1 - p, 3))).toLocaleString(); if (p < 1) requestAnimationFrame(go); };
+      requestAnimationFrame(go);
+    });
+  }
+
   /* ---------- Home, in blocks ----------
      S.profile.home = { big: [[id, w, h], ...], small: [...] }, and nothing at
      all until somebody moves something. Two layouts, because a block that is
@@ -10363,6 +11003,8 @@
       next: { label: 'What is next', w: 1, h: 2, tint: 'lilac', html: hwNext },
       habits: { label: 'Habits', w: 1, h: 2, tint: 'blush', html: hwHabits },
       family: { label: famName(), w: 1, h: 2, tint: 'mint', html: hwFamily },
+      dinner: { label: 'Dinner tonight', w: 1, h: 3, tint: 'butter', html: hwDinner },
+      shelf: { label: 'On my shelf', w: 1, h: 3, tint: 'lilac', html: hwShelf },
       count: { label: 'Countdown', w: 1, h: 2, bare: 1, html: hwCount },
       climb: { label: 'The climb', w: 1, h: 2, html: hwClimb },
       scratch: { label: 'Scratchpad', w: 1, h: 3, grow: parkOpen !== null || parkEdit !== null, html: hwScratch },
@@ -10559,6 +11201,18 @@
           esc(famWho(pl)) + (pl.start ? ' \u00b7 ' + famWhen(pl) : '') + '</small></span></li>').join('') + '</ul>', 'family')
       : hwCalm('Nobody has anything on.')) +
       (left ? '<button class="linkish hw-do" data-room="family">' + left + (left === 1 ? ' thing' : ' things') + ' on the list</button>' : '');
+  }
+  function hwDinner(now){
+    const dk = dayKey(now), on = mealsOn(dk, 'd').map(mealFind);
+    return hmHead('Dinner', 'tonight', 'meals') + (on.length ? '<div class="hw-plates">' + on.map(r => '<button class="ml-on" data-mpl="' + dk + '|d|' + r.id + '">' + plateHTML(r) + '<b>' + esc(r.name) + '</b></button>').join('') + '</div>'
+      : hwCalm('Nothing planned.') + '<button class="linkish hw-do" data-room="meals">Pick something</button>');
+  }
+  function hwShelf(now){
+    const x = shelfOrder(shelfAll()).find(y => y.state === 'now');
+    if (!x) return hmHead('On my', 'shelf', 'shelf') + hwCalm('Nothing on the go.');
+    const pct = x.pages ? Math.round((x.at || 0) / x.pages * 100) : 0;
+    return hmHead('On my', 'shelf', 'shelf') + '<div class="sh-now"><button class="sh-mini ' + x.kind + '" data-shopen="' + x.id + '" aria-label="Open ' + esc(x.title) + '">' + coverHTML(x) + '</button><div><b>' + esc(x.title) + '</b><small>' + esc(x.by || '') + '</small>' +
+      (x.pages ? '<div class="sh-bar"><i style="--p:' + pct + '%"></i></div><small>' + pct + '%</small>' : '') + '</div></div>';
   }
   function hwCount(now, w, h){
     const c = cdAhead(now)[0];
@@ -11643,7 +12297,8 @@
     // No capture on this one. A bill is in front of you and an invitation is
     // already on your phone, so this one should open the roll, not the lens.
     '<input id="askfile" type="file" accept="image/*" hidden>' +
-    '<input id="visionfile" type="file" accept="image/*" multiple hidden>';
+    '<input id="visionfile" type="file" accept="image/*" multiple hidden>' +
+    '<input id="picfile" type="file" accept="image/*" hidden>';
 
   function bottomBarHTML(){
     if (!paned()) return '';
@@ -12098,6 +12753,12 @@
     });
 
     shell.addEventListener('change', e => {
+      if (e.target && e.target.id === 'picfile'){
+        const f = e.target.files && e.target.files[0];
+        e.target.value = '';
+        picTake(f);
+        return;
+      }
       if (e.target && e.target.id === 'visionfile'){
         // Copied out first. The list belongs to the input and empties with it.
         const picked = Array.prototype.slice.call(e.target.files || []);
@@ -12576,7 +13237,8 @@
   };
   const MODAL_IDS = ['e_title','e_note','e_cat','e_allday','e_start','e_end','e_repeat','e_date','e_monthday','s_name',
     'te_title','te_note','te_cat','te_prio','te_rep','te_due','te_when','te_mins','te_at','te_monthday','tk_when','tk_mins',
-    'ne_title','ne_body','ne_area','he_cat','ne_tag','ne_newfolder','ne_newin','ne_newitem','rk_edit','wr_head','s_tz','s_voicename','s_wxplace'];
+    'ne_title','ne_body','ne_area','he_cat','ne_tag','ne_newfolder','ne_newin','ne_newitem','rk_edit','wr_head','s_tz','s_voicename','s_wxplace',
+    'mr_name','mr_mins','mr_cat','mr_ing','mr_how','sh_title','sh_by','sh_pages','sh_at','sh_note'];
   const clearModalDrafts = () => { MODAL_IDS.forEach(clearDraft); tagDraft = ''; newFolder = null; };
 
   function paint(h){
@@ -12616,6 +13278,10 @@
     if (th) th.scrollTop = thEnd ? th.scrollHeight : thAt;
     if (typeof window !== 'undefined' && window.scrollTo && sy) window.scrollTo(0, sy);
     fitHome();
+    // Only on walking in: see arrive.
+    const at = [view, view === 'grow' ? growMode + openGoal : '', view === 'areas' ? areaCat + '|' + areaSub : ''].join();
+    if (at !== lastRoom){ lastRoom = at; arriving = true; }
+    arrive();
     if (app.querySelector('img[data-imgpath]')) hydrateImages();
     sweepRing();
     watchPickbar();
@@ -12802,7 +13468,8 @@
       (inCal ? tabs('caltab', (paned() ? [['day','Day']] : []).concat([['week','Week'],['blocks','Blocks']]),
         view === 'blocks' ? 'blocks' : weekShown() ? 'week' : 'day') : '')+
       (view === 'grow' && !(growMode === 'goals' && openGoal)
-        ? tabs('growmode', [['goals','Goals'],['habits','Habits'],['routines','Routines'],['commitments','Commitments']], growMode) : '')+
+        ? tabs('growmode', [['goals','Goals'],['habits','Habits'],['routines','Routines'],['commitments','Commitments'],['shelf','Shelf']], growMode) : '')+
+      (view === 'family' || view === 'meals' ? tabs('room', [['family', esc(famName())], ['meals', 'Meals']], view) : '')+
       (weekShown() && canGrid() ? '<button class="expand" data-expand="1">'+(expanded?'Collapse to strips':'Expand to full grid')+'</button>' : '')+
       (weekShown() && !canGrid() ? '<button class="expand" data-weekmode="1">'+(weekMode==='days'?'See all 7 days':'See 3 days')+'</button>' : '');
     if (seg) h += '<div class="segrow">' + seg + '</div>';
@@ -12859,6 +13526,7 @@
     }
     else if (view === 'home') h += homeHTML(now);
     else if (view === 'family') h += familyView(now);
+    else if (view === 'meals') h += mealsView(now);
     else if (view === 'vision') h += visionView();
     else if (view === 'countdowns') h += countdownsView(now);
     else if (view === 'blocks') h += blocksManagerHTML(now);
@@ -12867,6 +13535,7 @@
     else if (view === 'grow')   h += growMode === 'goals' ? goalsView(now)
                                    : growMode === 'routines' ? routinesView(now)
                                    : growMode === 'commitments' ? commitmentsView(now)
+                                   : growMode === 'shelf' ? shelfView(now)
                                    : habitsView(now);
     else if (view === 'notes')  h += notesView(now);
 
@@ -12903,6 +13572,10 @@
     if (visEdit) h += visionEditorHTML();
     if (visWords) h += visWordsHTML();
     if (famEdit) h += familyEditorHTML();
+    if (mealOpen) h += mealOpenHTML();
+    if (mealEdit) h += mealEditHTML();
+    if (shelfOpen) h += shelfOpenHTML();
+    if (shelfEdit) h += shelfEditHTML();
     if (menuEdit) h += menuEditorHTML();
     if (noteEdit) h += noteEditorHTML();
     if (morning) h += morningHTML(now);
@@ -14786,6 +15459,8 @@
       const x = p.facts.find(y => hit(y.k, y.v));
       return { act: 'person:' + p.id, c: '', t: p.name, sub: x ? x.k + ': ' + x.v : '', meta: '' };
     }));
+    add('Recipes', meals().recipes.filter(r => hit(r.name, (r.ing || []).join(' '), r.cats.map(mealCatName).join(' '))).map(r => ({ act: 'meal:' + r.id, c: '', t: r.name, sub: '', meta: r.cats.map(mealCatName).join(' \u00b7 ') })));
+    add('Shelf', shelfAll().filter(x => hit(x.title, x.by, x.note)).map(x => ({ act: 'shelf:' + x.id, c: '', t: x.title, sub: x.by || '', meta: x.kind === 'pod' ? 'Podcast' : 'Book' })));
     add('Countdowns', cdAll().filter(c => hit(c.title)).map(c => ({ act: 'countdown:' + c.id, c: c.cat, t: c.title,
       sub: '', meta: goalDate(cdNext(c, clock())) })));
 
@@ -14882,6 +15557,8 @@
     }
     if (kind === 'goal'){ view = 'grow'; growMode = 'goals'; openGoal = id; render(); return; }
     if (kind === 'person'){ view = 'family'; famOpenPerson(id); return; }
+    if (kind === 'meal'){ view = 'meals'; mealOpen = { id: id, slot: 'd' }; render(); return; }
+    if (kind === 'shelf'){ view = 'grow'; growMode = 'shelf'; shelfOpen = { id: id }; render(); return; }
     if (kind === 'countdown'){ view = 'countdowns'; cdOpen(cdFind(id)); return; }
     if (kind === 'routine'){ view = 'grow'; growMode = 'routines'; render(); return; }
     if (kind === 'habit'){ view = 'grow'; growMode = 'habits'; render(); return; }
@@ -15797,6 +16474,7 @@
   hwListen();
   tugListen();
   afListen();
+  mdListen();
 
   // Swipe left/right on the Day view to step through days (phones).
   let swX = null, swY = null;
@@ -16292,6 +16970,73 @@
       save(); render(); return;
     }
     if ((m = t('[data-fmshift]'))){ famShift = +m.dataset.fmshift ? famShift + +m.dataset.fmshift : 0; render(); return; }
+    // ---- meals ----
+    if ((m = t('[data-mcat]'))){ mealCat = m.dataset.mcat; const sc = app.querySelector('.ml-traycard .ml-cats'), x = sc ? sc.scrollLeft : 0; render(); const s2 = app.querySelector('.ml-traycard .ml-cats'); if (s2) s2.scrollLeft = x; return; }
+    if ((m = t('[data-mweek]'))){ const n = +m.dataset.mweek; mealShift = n ? Math.max(-26, Math.min(26, mealShift + n)) : 0; mealAim = null; mealErr = ''; render(); return; }
+    if ((m = t('[data-maim]'))){
+      const p = m.dataset.maim.split('|'); mealErr = '';
+      mealAim = mealAim && mealAim.dk === p[0] && mealAim.slot === p[1] ? null : { dk: p[0], slot: p[1] }; render();
+      const tr = mealAim && app.querySelector('.ml-traycard'); if (tr && tr.getBoundingClientRect().top < 0) tr.scrollIntoView({ block: 'start', behavior: hwStill() ? 'auto' : 'smooth' });
+      return;
+    }
+    if (t('[data-maimoff]')){ mealAim = null; render(); return; }
+    if ((m = t('[data-mrec]'))){
+      if (mealAim) mealPut(m.dataset.mrec, mealAim.dk, mealAim.slot, plateBox(m)); else { mealOpen = { id: m.dataset.mrec, slot: 'd' }; render(); }
+      return;
+    }
+    if ((m = t('[data-mpl]'))){ const p = m.dataset.mpl.split('|'); mealOpen = { id: p[2], slot: p[1], at: { dk: p[0], slot: p[1] } }; render(); return; }
+    if (t('[data-mxclose]')){ mealOpen = null; render(); return; }
+    if ((m = t('[data-mxslot]'))){ mealOpen.slot = m.dataset.mxslot; render(); return; }
+    if ((m = t('[data-mxday]'))){ const s = mealOpen.slot, id = mealOpen.id; mealPut(id, m.dataset.mxday, s, plateBox(app.querySelector('.ml-hero'))); return; }
+    if ((m = t('[data-moff]'))){ const p = m.dataset.moff.split('|'); mealOff(p[0], p[1], p[2]); return; }
+    if (t('[data-mfill]')){ mealFill(); return; }
+    if (t('[data-mclear]')){ markUndo('Week cleared'); mealWeek().map(dayKey).forEach(k => { delete meals().plan[k]; }); save(); render(); return; }
+    if (t('[data-mshop]')){
+      const l = mealShop(mealWeek().map(dayKey), today); if (!l.length) return;
+      markUndo(l.length + (l.length === 1 ? ' thing' : ' things') + ' added to the ' + famName() + ' list');
+      l.forEach(x => fam().list.push({ id: 'fi_' + uid8(), text: x.slice(0, 120), doneAt: null })); save(); render(); return;
+    }
+    if (t('[data-mstart]')){
+      MEAL_START.forEach(r => meals().recipes.push({ id: 'mr_' + uid8(), name: r[0], cats: r[1].split(','), mins: r[2], art: r[3], pic: '', ing: r[4].split('|'), how: '' }));
+      arriving = true; save(); render(); return;
+    }
+    if (t('[data-mrnew]')){ mealEditOpen(''); return; }
+    if ((m = t('[data-mredit]'))){ mealEditOpen(m.dataset.mredit); return; }
+    if ((m = t('[data-mart]'))){
+      mealSync(); mealEdit.art = m.dataset.mart; if (mealEdit.pic && mealEdit.pic !== mealEdit.was) picDrop(mealEdit.pic); mealEdit.pic = '';
+      const x = app.querySelector('.ml-arts').scrollLeft; render(); app.querySelector('.ml-arts').scrollLeft = x; return;
+    }
+    if ((m = t('[data-mrcat]'))){ mealSync(); const c = mealEdit.cats, i = c.indexOf(m.dataset.mrcat); if (i >= 0) c.splice(i, 1); else c.push(m.dataset.mrcat); render(); return; }
+    if (t('[data-mrcatadd]')){
+      const v = String(fieldVal('mr_cat', '')).trim().slice(0, 24); if (!v) return;
+      mealSync(); let c = mealCats().find(x => x[1].toLowerCase() === v.toLowerCase());
+      if (!c){ c = ['mc_' + uid8(), v]; meals().cats.push({ id: c[0], label: v }); save(); }
+      if (mealEdit.cats.indexOf(c[0]) < 0) mealEdit.cats.push(c[0]);
+      clearDraft('mr_cat'); render(); return;
+    }
+    if (t('[data-mrcancel]')){ mealEditClose(); return; }
+    if (t('[data-mrsave]')){ mealSave(); return; }
+    if (t('[data-mrdel]')){ mealDelete(); return; }
+    if ((m = t('[data-pictake]'))){ picFor = m.dataset.pictake; const f = document.getElementById('picfile'); if (f && !picBusy){ f.value = ''; f.click(); } return; }
+    if ((m = t('[data-picoff]'))){
+      const k = m.dataset.picoff, e = k === 'meal' ? mealEdit : shelfEdit; if (k === 'meal') mealSync(); else shelfSync();
+      if (e.pic !== e.was) picDrop(e.pic); e.pic = ''; render(); return;
+    }
+    // ---- the shelf ----
+    if ((m = t('[data-shnew]'))){ shelfEditOpen(null, m.dataset.shnew); return; }
+    if ((m = t('[data-shopen]'))){ shelfTake(m.dataset.shopen, m); return; }
+    if (t('[data-shflip]')){ shelfFlip(); return; }
+    if (t('[data-shclose]')){ shelfPut(); return; }
+    if ((m = t('[data-shset]'))){ const p = m.dataset.shset.split('|'); shelfSet(p[0], p[1]); return; }
+    if ((m = t('[data-shstep]'))){ const p = m.dataset.shstep.split('|'); shelfStep(p[0], +p[1]); return; }
+    if ((m = t('[data-shstar]'))){ const p = m.dataset.shstar.split('|'), x = shelfFind(p[0]); if (x){ shelfNote(); x.stars = x.stars === +p[1] ? 0 : +p[1]; tingPlay('pip'); save(); render(); } return; }
+    if ((m = t('[data-shshow]'))){ shelfShow = m.dataset.shshow; render(); return; }
+    if ((m = t('[data-shedit]'))){ shelfEditOpen(shelfFind(m.dataset.shedit)); return; }
+    if ((m = t('[data-shcol]'))){ shelfSync(); shelfEdit.color = +m.dataset.shcol; render(); return; }
+    if ((m = t('[data-shstate]'))){ shelfSync(); shelfEdit.state = m.dataset.shstate; render(); return; }
+    if (t('[data-shcancel]')){ shelfEditClose(); return; }
+    if (t('[data-shsave]')){ shelfSave(); return; }
+    if (t('[data-shdel]')){ shelfDelete(); return; }
     if (t('[data-fmsave]')){ famSave(); return; }
     if (t('[data-fmclose]')){ famClose(); return; }
     if (t('[data-fmdel]')){ famRemove(); return; }
@@ -17299,6 +18044,10 @@
     if (e.key === 'Enter' && e.target.id === 'cm_text'){ e.preventDefault(); const b = app.querySelector('[data-cmadd]'); if (b) b.click(); return; }
     if (e.key === 'Enter' && e.target.id === 'tk_title'){ e.preventDefault(); const b = app.querySelector('[data-addtask]'); if (b) b.click(); return; }
     if (e.key === 'Enter' && e.target.id === 'fml_text'){ e.preventDefault(); const b = app.querySelector('[data-fmlistadd]'); if (b) b.click(); return; }
+    if (e.key === 'Enter' && e.target.id === 'mr_name'){ e.preventDefault(); mealSave(); return; }
+    if (e.key === 'Enter' && e.target.id === 'mr_cat'){ e.preventDefault(); const b = app.querySelector('[data-mrcatadd]'); if (b) b.click(); return; }
+    if (e.key === 'Enter' && (e.target.id === 'sh_title' || e.target.id === 'sh_by')){ e.preventDefault(); shelfSave(); return; }
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.closest && e.target.closest('[data-shflip]')){ e.preventDefault(); shelfFlip(); return; }
     if (e.key === 'Enter' && e.target.id === 'mn_new'){ e.preventDefault(); menuAdd(); return; }
     if (e.key === 'Enter' && e.target.id === 'fm_name'){ e.preventDefault(); famSave(); return; }
     if (e.key === 'Enter' && e.target.id === 'ar_title'){ e.preventDefault(); const b = app.querySelector('[data-aradd]'); if (b) b.click(); return; }
@@ -17306,6 +18055,11 @@
     if (e.key === 'Enter' && e.target.id === 'fd_name'){ e.preventDefault(); const b = app.querySelector('[data-foldersave]'); if (b) b.click(); return; }
     if (e.key === 'Enter' && e.target.id === 'ne_newfolder'){ e.preventDefault(); const b = app.querySelector('[data-foldermake]'); if (b) b.click(); return; }
     if (e.key === 'Enter' && e.target.id === 'ar_subname'){ e.preventDefault(); subSave(); return; }
+    if (e.key === 'Escape' && mealEdit){ mealEditClose(); return; }
+    if (e.key === 'Escape' && mealOpen){ mealOpen = null; render(); return; }
+    if (e.key === 'Escape' && mealAim){ mealAim = null; render(); return; }
+    if (e.key === 'Escape' && shelfEdit){ shelfEditClose(); return; }
+    if (e.key === 'Escape' && shelfOpen){ shelfPut(); return; }
     if (e.key === 'Escape' && napFor){ napFor = null; napErr = ''; render(); return; }
     if (e.key === 'Escape' && tidy){ tidy = null; render(); return; }
     if (e.key === 'Escape' && areaMove){ areaMove = null; render(); return; }
@@ -17557,7 +18311,7 @@
 
   function userBusy(){
     const ae = document.activeElement;
-    return !!((homeEdit && view === 'home') || editing || settingsOpen || aiOpen || goalAI || ob || taskEdit || napFor || visWords || subName || areaMove || af || tidy || folderEdit || noteEdit || habEdit || restoring || searchOpen || tomorrowOpen || !!askChanges || !!sitting || !!morning ||
+    return !!((homeEdit && view === 'home') || md || mealEdit || shelfEdit || shelfOpen || editing || settingsOpen || aiOpen || goalAI || ob || taskEdit || napFor || visWords || subName || areaMove || af || tidy || folderEdit || noteEdit || habEdit || restoring || searchOpen || tomorrowOpen || !!askChanges || !!sitting || !!morning ||
       (ae && (ae.tagName === 'INPUT' || ae.tagName === 'SELECT' || ae.tagName === 'TEXTAREA')));
   }
   function applyUpdate(tries){
