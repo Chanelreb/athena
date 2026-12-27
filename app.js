@@ -17,7 +17,7 @@
   // KEEP IN STEP WITH version.json. The running copy compares itself against
   // that file on the server, so if the two drift the check either never fires
   // or fires forever. Both change together, every release.
-  const BUILD = '2026-12-27.7';
+  const BUILD = '2026-12-27.8';
 
   // --- Supabase client & auth ---------------------------------------------
   // The publishable key is public by design; row-level security is what keeps
@@ -9641,12 +9641,13 @@
 
      A height is a number of short rows rather than a number of squares, so a
      block can be made to fit what is in it instead of the nearest size up. */
+  const HW_PULL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7l10 10M7 12V7h5M17 12v5h-5"/></svg>';
   const HW_ROW = 40, HW_GAP = 14, HW_TALL = 16;
   const HW_DOTS = '<svg viewBox="0 0 24 24" fill="currentColor">' + [[8, 6], [16, 6], [8, 12], [16, 12], [8, 18], [16, 18]].map(p =>
     '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="1.9"/>').join('') + '</svg>';
   const hwKey = () => paned() ? 'small' : 'big';
   const hwCols = () => paned() ? 2 : 4;
-  let homeEdit = false, hwDrag = null, hwHold = null, hwHeld = false;
+  let homeEdit = false, homePick = null, hwDrag = null, hwHold = null, hwHeld = false;
 
   /* id: [name, least wide on a laptop, least tall, tint, what it says].
      grow is for the ones that are a sentence or a row of buttons rather than a
@@ -9658,6 +9659,7 @@
       week: { label: 'Your week', w: 2, h: 2, bare: 1, grow: 1, html: now => homeWeekHTML(now) },
       ask: { label: 'Ask Athena', w: 2, h: 2, bare: 1, grow: 1, html: (now, w, h) => '<div class="askbig' + (h < 3 ? ' slimask' : '') + '">' + askBarHTML() + '</div>' },
       rocks: { label: 'Rocks', w: 1, h: 3, grow: !!rockEdit, html: hwRocks },
+      hard: { label: 'Must not miss', w: 2, h: 2, tint: 'warn', grow: 1, html: now => hardBannerHTML(now) },
       needs: { label: 'Needs you', w: 1, h: 2, html: hwNeeds },
       next: { label: 'What is next', w: 1, h: 2, tint: 'lilac', html: hwNext },
       habits: { label: 'Habits', w: 1, h: 2, tint: 'blush', html: hwHabits },
@@ -9684,10 +9686,10 @@
     // Nothing is given room for something that is not there yet.
     const pics = visFront(1).length ? 3 : 2, people = fam().people.length;
     return paned()
-      ? [['photos', 2, pics], ['hello', 2, 2], ['week', 2, 2], ['rocks', 2, 5], ['needs', 2, 6], ['next', 2, 3], ['habits', 2, 6],
+      ? [['photos', 2, pics], ['hello', 2, 2], ['week', 2, 2], ['rocks', 2, 5], ['hard', 2, 2], ['needs', 2, 6], ['next', 2, 3], ['habits', 2, 6],
          ['count', 2, 4], ['climb', 2, 5], ['areas', 2, 7], ['quick', 2, 2]].concat(people ? [['family', 2, 4]] : [])
       : [['photos', 4, pics], ['hello', 4, 2], ['week', 4, 2], ['ask', 4, 3], ['rocks', 2, 5], ['next', 1, 5], ['count', 1, 5],
-         ['needs', 2, 5], ['habits', 2, 5], ['climb', 2, 5]].concat(people ? [['scratch', 1, 5], ['family', 1, 5]] : [['scratch', 2, 5]], [ ['areas', 4, 3], ['quick', 4, 1]]);
+         ['hard', 4, 2], ['needs', 2, 5], ['habits', 2, 5], ['climb', 2, 5]].concat(people ? [['scratch', 1, 5], ['family', 1, 5]] : [['scratch', 2, 5]], [ ['areas', 4, 3], ['quick', 4, 1]]);
   }
 
   /* What is on Home and how big. Read defensively: an area can be deleted, and
@@ -9696,7 +9698,14 @@
     if (hwDrag && hwDrag.list) return hwDrag.list;
     const kept = S.profile && S.profile.home && S.profile.home[hwKey()];
     const all = homeBlocks(), cols = hwCols(), seen = {};
-    return (Array.isArray(kept) ? kept : homeStart()).filter(x => Array.isArray(x) && all[x[0]] && !seen[x[0]] && (seen[x[0]] = 1))
+    let from = Array.isArray(kept) ? kept : homeStart();
+    // Saved before Must not miss was a block. Nobody has put it away, so it
+    // goes in where it starts, just above what needs doing.
+    if (from === kept && !((S.profile.home.v || {})[hwKey()] >= 2) && !kept.some(x => x && x[0] === 'hard')){
+      const at = kept.findIndex(x => x && x[0] === 'needs'), i = at < 0 ? kept.length : at;
+      from = kept.slice(0, i).concat([['hard', cols, 2]], kept.slice(i));
+    }
+    return from.filter(x => Array.isArray(x) && all[x[0]] && !seen[x[0]] && (seen[x[0]] = 1))
       .map(x => hwSized({ id: x[0], w: x[1], h: x[2] }, all, cols));
   }
   function hwSized(x, all, cols){
@@ -9705,15 +9714,17 @@
   }
   function homeSave(list){
     if (!S.profile) S.profile = blank().profile;
-    S.profile.home = Object.assign({}, S.profile.home, { [hwKey()]: list.map(x => [x.id, x.w, x.h]) });
+    const was = S.profile.home || {}, key = hwKey();
+    S.profile.home = Object.assign({}, was, { [key]: list.map(x => [x.id, x.w, x.h]), v: Object.assign({}, was.v, { [key]: 2 }) });
     save(); render();
   }
-  function hwOff(id){ homeSave(homeLayout().filter(x => x.id !== id)); }
+  function hwOff(id){ if (homePick === id) homePick = null; homeSave(homeLayout().filter(x => x.id !== id)); }
   function hwOn(id){
     const all = homeBlocks(); if (!all[id]) return;
+    if (paned()) homePick = id;
     const was = homeStart().find(x => x[0] === id) || [id, paned() || all[id].w > 1 ? 2 : 1, 4];
     homeSave(homeLayout().filter(x => x.id !== id).concat(hwSized({ id: id, w: was[1], h: was[2] }, all, hwCols())));
-    hwFocus(id);
+    hwFocus(id); hwShow();
   }
   // From the keyboard, or anything else that is not a drag.
   function hwNudge(id, by, dw, dh){
@@ -9724,6 +9735,45 @@
   }
   const hwEl = id => document.getElementById('hw_' + id);
   function hwFocus(id){ const el = hwEl(id); if (el){ el.focus({ preventScroll: true }); el.scrollIntoView({ block: 'nearest' }); } }
+
+  /* ---- one block, with buttons ----
+     Pulling a corner is a fine way to size something with a mouse. With a
+     thumb the corner is under the thumb, and a narrow block on the right has
+     no screen left to be pulled into. So a tap picks a block, and what can be
+     done to it is along the bottom in words. */
+  function hwPick(id){ homePick = id; render(); hwShow(); }
+  // How tall it is on the page, which for a sentence can be more than was asked.
+  const hwRows = id => { const el = hwEl(id); return el ? Number(el.style.gridRow.replace(/\D/g, '')) || 0 : 0; };
+  function hwSize(w, by){
+    const l = homeLayout(), i = l.findIndex(x => x.id === homePick); if (i < 0) return;
+    l[i] = hwSized({ id: homePick, w: w || l[i].w, h: by ? (hwRows(homePick) || l[i].h) + by : l[i].h }, homeBlocks(), hwCols());
+    homeSave(l); hwShow(by > 0);
+  }
+  function hwShift(by){
+    const l = homeLayout(), i = l.findIndex(x => x.id === homePick), j = i + by;
+    if (i < 0 || j < 0 || j >= l.length) return;
+    homeSave(hwMoved(l, i, j)); hwShow();
+  }
+  // Kept clear of the bar above it and the buttons below it.
+  function hwShow(foot){
+    const el = homePick && hwEl(homePick), top = app.querySelector('.hw-tools'), bar = app.querySelector('.hw-pick'); if (!el || !bar) return;
+    const r = el.getBoundingClientRect(), lo = (top ? top.getBoundingClientRect().bottom : 0) + 10, hi = bar.getBoundingClientRect().top - 12;
+    const up = r.top - lo, down = r.bottom - hi;
+    const by = foot ? Math.max(0, down) : up < 0 ? up : down > 0 ? Math.min(down, up) : 0;
+    if (by) window.scrollBy(0, by);
+  }
+  function hwPickHTML(all, list){
+    const i = list.findIndex(x => x.id === homePick); if (i < 0) return '';
+    const x = list[i], d = all[x.id], cols = hwCols(), least = Math.min(d.w, cols);
+    const names = cols === 2 ? ['Half', 'Full'] : ['Quarter', 'Half', 'Three quarters', 'Full'];
+    const b = (id, attr, word, off, on) => '<button id="hp_' + id + '" ' + attr + (off ? ' disabled' : '') + (on === undefined ? '' : ' aria-pressed="' + on + '"') + '>' + word + '</button>';
+    return '<div class="hw-under"></div><div class="hw-pick" role="group" aria-label="' + esc(d.label) + '"><div class="hp-h"><b>' + esc(d.label) + '</b>' +
+      '<button id="hp_shut" class="hp-shut" data-hwunpick aria-label="Close">\u00d7</button></div>' +
+      '<div class="hp-r"><span>Width</span>' + names.map((n, k) => b('w' + (k + 1), 'data-hwwide="' + (k + 1) + '"', n, k + 1 < least, x.w === k + 1)).join('') + '</div>' +
+      '<div class="hp-r"><span>Height</span>' + b('less', 'data-hwtall="-1"', 'Shorter', x.h <= d.h) + b('more', 'data-hwtall="1"', 'Taller', x.h >= HW_TALL) + '</div>' +
+      '<div class="hp-r"><span>Move</span>' + b('up', 'data-hwshift="-1"', 'Up', !i) + b('down', 'data-hwshift="1"', 'Down', i === list.length - 1) +
+        b('off', 'data-hwoff="' + esc(x.id) + '"', 'Put away') + '</div></div>';
+  }
 
   /* ---- what each one says ----
      w and h are what it has been given. A list is always written out whole and
@@ -9862,30 +9912,29 @@
 
   function homeHTML(now){
     const all = homeBlocks(), list = homeLayout().slice();
-    // Said above the blocks and not in one, so nobody can put a deadline away.
-    let h = hardBannerHTML(now) + slipHTML(now) + sessionPromptHTML(now) + offerHTML(now) + visNote();
+    let h = slipHTML(now) + sessionPromptHTML(now) + offerHTML(now) + visNote();
     // A clock that has been started is never somewhere you cannot see it, and
     // one that is paused still needs its Resume.
     if (!homeEdit && (timerRunning() || timerLeft() !== timer.mins * 60000) && !list.some(x => x.id === 'timer')) list.unshift({ id: 'timer', w: paned() ? 2 : 1, h: 3 });
-    if (homeEdit) h += '<div class="hw-tools"><p><b>Your Home.</b> ' + (paned() ? 'Hold the dots to move a block, pull its corner to resize it. Your laptop has its own layout.'
+    if (homeEdit) h += '<div class="hw-tools"><p><b>Your Home.</b> ' + (paned() ? 'Tap a block to resize it or move it. Your laptop has its own layout.'
         : 'Drag a block to move it, pull its corner to resize it. Your phone has its own layout.') + '</p>' +
       '<button class="ghost" data-hwtray>+ Add</button><button class="ghost" data-hwreset>Put it back</button><button class="go" data-hwdone>Done</button></div>';
     h += '<div class="hw-grid' + (homeEdit ? ' editing' : '') + '" style="--cols:' + hwCols() + '">' + list.map(x => {
       const d = all[x.id], said = d.html(now, x.w, x.h);
       if (!said && !homeEdit) return '';
       const tint = d.tint ? ' ' + d.tint : '';
-      return '<section class="hw' + tint + (d.bare ? ' bare' : '') + (d.ac ? ' ac' : '') + (hwDrag && hwDrag.id === x.id ? ' up' : '') + '" id="hw_' + esc(x.id) + '" data-hw="' + esc(x.id) + '"' +
+      return '<section class="hw' + tint + (d.bare ? ' bare' : '') + (d.ac ? ' ac' : '') + (hwDrag && hwDrag.id === x.id ? ' up' : '') + (homeEdit && homePick === x.id ? ' picked' : '') + '" id="hw_' + esc(x.id) + '" data-hw="' + esc(x.id) + '"' +
         (d.grow ? ' data-grow' : '') + ' style="grid-column:span ' + x.w + ';grid-row:span ' + x.h + (d.ac ? ';--ac:' + d.ac : '') + '"' +
         (homeEdit ? ' tabindex="0" role="group" aria-label="' + esc(d.label) + ', ' + x.w + ' wide and ' + x.h + ' tall. Arrow keys move it, Shift and an arrow resizes it, Delete puts it away."' : '') + '>' +
         '<div class="hw-b"' + (homeEdit ? ' inert' : '') + '>' + (said || hwCalm(esc(d.label) + ' shows up here once there is something in it.')) + '</div>' +
-        (homeEdit ? '<i class="hw-grip" aria-hidden="true">' + HW_DOTS + '</i><button class="hw-x" data-hwoff="' + esc(x.id) + '" aria-label="Put away ' + esc(d.label) + '">\u00d7</button><i class="hw-rz" aria-hidden="true"></i>' : '') +
+        (homeEdit ? '<i class="hw-grip" aria-hidden="true">' + HW_DOTS + '</i><button class="hw-x" data-hwoff="' + esc(x.id) + '" aria-label="Put away ' + esc(d.label) + '">\u00d7</button><i class="hw-rz" aria-hidden="true">' + HW_PULL + '</i>' : '') +
         '</section>';
     }).join('') + '</div>';
     if (homeEdit){
       const away = Object.keys(all).filter(id => !list.some(x => x.id === id));
       h += '<div class="hw-tray" id="hw-tray"><h3>Put away</h3>' + (away.length
         ? '<div>' + away.map(id => '<button data-hwon="' + esc(id) + '">+ ' + esc(all[id].label) + '</button>').join('') + '</div>'
-        : hwCalm('Everything is on Home.')) + '</div>';
+        : hwCalm('Everything is on Home.')) + '</div>' + hwPickHTML(all, list);
     } else {
       h += '<div class="hw-foot"><button class="ghost" data-hwedit>Edit Home</button>' +
         (list.some(x => x.id === 'hello') ? '' : '<span class="greetbtns">' + homeTools() + '</span>') + '</div>';
@@ -9903,6 +9952,9 @@
       const rows = Math.ceil((b.scrollHeight + spare + HW_GAP) / (HW_ROW + HW_GAP) - .02);
       const has = Number(el.style.gridRow.replace(/\D/g, '')) || 1;
       if (rows > has) el.style.gridRow = 'span ' + rows;
+      // It is as short as what is in it already.
+      const less = rows >= has && homeEdit && el.dataset.hw === homePick && document.getElementById('hp_less');
+      if (less) less.disabled = true;
     });
     const jobs = [];
     grid.querySelectorAll('.hw-fit').forEach(f => {
@@ -9931,10 +9983,17 @@
      The order in the list is the only position there is. Blocks flow, the way
      they do on a phone, so nothing can be dropped on top of anything. */
   const hwMoved = (list, from, to) => { const l = list.slice(); l.splice(to, 0, l.splice(from, 1)[0]); return l; };
+  // Which way the finger is going: 1 for on down the page, -1 for back up it.
+  function hwWay(d){
+    const r = d.ref || (d.ref = { x: d.x0, y: d.sy }), dx = d.x - r.x, dy = d.y - r.y;
+    if (Math.hypot(dx, dy) < 8) return d.dir || 0;
+    d.ref = { x: d.x, y: d.y };
+    return Math.sign(Math.abs(dy) >= Math.abs(dx) ? dy : dx);
+  }
   const hwStill = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
-  function hwStart(){ if (view !== 'home') return; homeEdit = true; render(); }
-  function hwStop(){ homeEdit = false; hwDrag = null; render(); }
+  function hwStart(id){ if (view !== 'home') return; homeEdit = true; homePick = id || null; render(); hwShow(); }
+  function hwStop(){ homeEdit = false; homePick = null; hwDrag = null; render(); }
 
   // The block under the finger follows it; the space it will land in stays put.
   function hwCarry(){
@@ -9944,13 +10003,19 @@
   }
   function hwOver(){
     const d = hwDrag, el = hwEl(d.id); if (!el) return;
+    d.dir = hwWay(d);
     if (d.at && Math.hypot(d.x - d.at.x, d.y - d.at.y) < 18) return;
-    const grid = el.parentNode, g = grid.getBoundingClientRect(), x = d.x - g.left, y = d.y - g.top;
+    const grid = el.parentNode, g = grid.getBoundingClientRect(), y = d.y - g.top;
+    // Across the page it is the block that has to be over the other one, not
+    // the finger: on a phone the finger is on the dots, away in the corner.
+    const x = d.x - d.gx - g.left + el.offsetWidth / 2, all = el.offsetWidth > g.width - 4;
     const kids = Array.prototype.slice.call(grid.children);
-    const hit = kids.find(k => k !== el && x > k.offsetLeft + k.offsetWidth * .15 && x < k.offsetLeft + k.offsetWidth * .85 && y > k.offsetTop + 8 && y < k.offsetTop + k.offsetHeight - 8);
+    const hit = kids.find(k => k !== el && (all || (x > k.offsetLeft + k.offsetWidth * .08 && x < k.offsetLeft + k.offsetWidth * .92)) && y > k.offsetTop + 8 && y < k.offsetTop + k.offsetHeight - 8);
     if (!hit) return;
     const from = d.list.findIndex(o => o.id === d.id), to = d.list.findIndex(o => o.id === hit.dataset.hw);
-    if (from < 0 || to < 0) return;
+    // Past a taller one, the finger is still over it once they have changed
+    // places. Without this they would change straight back.
+    if (from < 0 || to < 0 || (to - from) * d.dir <= 0) return;
     const was = kids.map(k => [k, k.offsetLeft, k.offsetTop]);
     d.list = hwMoved(d.list, from, to); d.at = { x: d.x, y: d.y };
     grid.insertBefore(el, from < to ? hit.nextSibling : hit);
@@ -9962,15 +10027,23 @@
   function hwPull(){
     const d = hwDrag, el = hwEl(d.id); if (!el) return;
     const i = d.list.findIndex(o => o.id === d.id), cw = (el.parentNode.clientWidth + HW_GAP) / hwCols();
-    const top = window.scrollY || 0;
-    const next = hwSized({ id: d.id, w: d.w + Math.round((d.x - d.x0) / cw), h: d.h + Math.round((d.y + top - d.y0) / (HW_ROW + HW_GAP)) }, homeBlocks(), hwCols());
+    const top = window.scrollY || 0, all = homeBlocks();
+    // A phone has only the two widths, so a third of the way is asking for it.
+    const over = (d.x - d.x0) / cw, wide = paned() ? Math.sign(over) * Math.floor(Math.abs(over) + .67) : Math.round(over);
+    const next = hwSized({ id: d.id, w: d.w + wide, h: d.h + Math.round((d.y + top - d.y0) / (HW_ROW + HW_GAP)) }, all, hwCols());
     if (next.w === d.list[i].w && next.h === d.list[i].h) return;
-    d.list = d.list.slice(); d.list[i] = next; render();
+    d.list = d.list.slice(); d.list[i] = next;
+    // Only this block is redrawn, and never the corner being held. A phone can
+    // lose track of a finger when what it landed on is taken off the page.
+    el.style.gridColumn = 'span ' + next.w; el.style.gridRow = 'span ' + next.h;
+    el.firstElementChild.innerHTML = all[d.id].html(clock(), next.w, next.h) || hwCalm(esc(all[d.id].label) + ' shows up here once there is something in it.');
+    fitHome();
+    if (el.querySelector('img[data-imgpath]')) hydrateImages();
   }
   // Held near the top or the bottom, the page comes along.
   function hwDrift(){
     const d = hwDrag; if (!d || !d.moved) return;
-    const by = d.y < 110 ? -9 : d.y > window.innerHeight - 110 ? 9 : 0;
+    const by = d.y < 110 && d.y < d.sy ? -9 : d.y > window.innerHeight - 110 && d.y > d.sy ? 9 : 0;
     if (by){ window.scrollBy(0, by); if (d.pull) hwPull(); else { hwOver(); hwCarry(); } }
     requestAnimationFrame(hwDrift);
   }
@@ -9982,7 +10055,7 @@
       if (!homeEdit){
         if (e.pointerType !== 'touch' || e.target.closest('input, textarea, select')) return;
         letGo();
-        hwHold = { x: e.clientX, y: e.clientY, t: setTimeout(() => { hwHold = null; hwHeld = true; hwStart(); }, 600) };
+        hwHold = { x: e.clientX, y: e.clientY, t: setTimeout(() => { hwHold = null; hwHeld = true; hwStart(el.dataset.hw); }, 600) };
         return;
       }
       if (e.button || hwDrag || e.target.closest('[data-hwoff]')) return;
@@ -9991,7 +10064,7 @@
       if (e.pointerType === 'touch' && !pull && !e.target.closest('.hw-grip')) return;
       e.preventDefault();
       const r = el.getBoundingClientRect(), cw = (el.parentNode.clientWidth + HW_GAP) / hwCols();
-      hwDrag = { id: el.dataset.hw, pull: pull, pid: e.pointerId, list: homeLayout(), x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY + (window.scrollY || 0),
+      hwDrag = { id: el.dataset.hw, pull: pull, pid: e.pointerId, list: homeLayout(), x: e.clientX, y: e.clientY, sy: e.clientY, x0: e.clientX, y0: e.clientY + (window.scrollY || 0),
         gx: e.clientX - r.left, gy: e.clientY - r.top, w: Math.round((el.offsetWidth + HW_GAP) / cw), h: Math.round((el.offsetHeight + HW_GAP) / (HW_ROW + HW_GAP)) };
       el.focus({ preventScroll: true });
       try { shell.setPointerCapture(e.pointerId); } catch(_){}
@@ -10002,7 +10075,8 @@
       d.x = e.clientX; d.y = e.clientY;
       if (!d.moved){
         if (Math.hypot(d.x - d.x0, d.y + (window.scrollY || 0) - d.y0) < 5) return;
-        d.moved = true; const el = hwEl(d.id); if (el) el.classList.add('up');
+        d.moved = true; const el = hwEl(d.id), bar = app.querySelector('.hw-pick'); if (el) el.classList.add('up');
+        if (bar) bar.hidden = true;
         requestAnimationFrame(hwDrift);
       }
       if (d.pull) hwPull(); else { hwOver(); hwCarry(); }
@@ -10013,13 +10087,14 @@
       if (hwHeld){ hwHeld = false; swallowNextClick(); }
       const d = hwDrag; if (!d || e.pointerId !== d.pid) return;
       hwDrag = null; if (!d.moved) return;
-      swallowNextClick(); homeSave(d.list); hwFocus(d.id);
+      swallowNextClick(); if (e.pointerType === 'touch' || paned()) homePick = d.id;
+      homeSave(d.list); hwFocus(d.id); hwShow();
     });
     shell.addEventListener('pointercancel', e => { letGo(); hwHeld = false; if (hwDrag && e.pointerId === hwDrag.pid){ hwDrag = null; render(); } });
     shell.addEventListener('contextmenu', e => { if ((hwHold || hwHeld) && e.target.closest && e.target.closest('.hw')) e.preventDefault(); });
     shell.addEventListener('keydown', e => {
       if (!homeEdit || view !== 'home') return;
-      if (e.key === 'Escape'){ if (app.querySelector('.modal')) return; if (hwDrag){ hwDrag = null; render(); } else hwStop(); return; }
+      if (e.key === 'Escape'){ if (app.querySelector('.modal')) return; if (hwDrag){ hwDrag = null; render(); } else if (homePick) hwPick(null); else hwStop(); return; }
       const el = e.target; if (!el.classList || !el.classList.contains('hw')) return;
       const id = el.dataset.hw, on = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
       if (on){ e.preventDefault(); if (e.shiftKey) hwNudge(id, 0, on[0], on[1]); else hwNudge(id, on[0] || on[1], 0, 0); }
@@ -15367,8 +15442,16 @@
     if (t('[data-hwtray]')){ const el = document.getElementById('hw-tray'); if (el) el.scrollIntoView({ block: 'center', behavior: hwStill() ? 'auto' : 'smooth' }); return; }
     if ((m = t('[data-hwoff]'))){ hwOff(m.dataset.hwoff); return; }
     if ((m = t('[data-hwon]'))){ hwOn(m.dataset.hwon); return; }
+    if (t('[data-hwunpick]')){ hwPick(null); return; }
+    if ((m = t('[data-hwwide]'))){ hwSize(+m.dataset.hwwide, 0); return; }
+    if ((m = t('[data-hwtall]'))){ hwSize(0, +m.dataset.hwtall); return; }
+    if ((m = t('[data-hwshift]'))){ hwShift(+m.dataset.hwshift); return; }
+    // A mouse has the corners. A finger, or a small screen, gets the buttons.
+    if (homeEdit && view === 'home' && (paned() || e.pointerType === 'touch') && (m = t('.hw'))){
+      hwPick(homePick === m.dataset.hw ? null : m.dataset.hw); return;
+    }
     if (t('[data-hwreset]')){
-      markUndo('Home is back how it started');
+      markUndo('Home is back how it started'); homePick = null;
       if (S.profile && S.profile.home) delete S.profile.home[hwKey()];
       save(); render(); return;
     }

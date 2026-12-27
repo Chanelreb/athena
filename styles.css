@@ -4065,6 +4065,9 @@
   #soft-app .hw.lilac { background: var(--lilac); }
   #soft-app .hw.butter { background: var(--butter); }
   #soft-app .hw.mint { background: var(--mint); }
+  #soft-app .hw.warn { background: color-mix(in srgb, var(--warn) 13%, var(--bg)); }
+  #soft-app .hw .hb-h { font-size: 20px; letter-spacing: 0; text-transform: none; margin-bottom: 4px; }
+  #soft-app .hw .hardbar { margin: 0; padding: 0; border: 0; background: none; box-shadow: none; }
   #soft-app .hw.ac { background: color-mix(in srgb, var(--ac) 20%, var(--bg)); --line: color-mix(in srgb, var(--text) 16%, transparent); }
   #soft-app .hw.ac .ar-row:not(.on, .late) .ar-tick { border-color: color-mix(in srgb, var(--text) 45%, transparent); }
   #soft-app .hw.bare { background: none; padding: 0; }
@@ -4171,6 +4174,7 @@
     background: var(--bg); color: var(--text); font: 20px/1 var(--sans, sans-serif); cursor: pointer;
   }
   #soft-app .hw-rz { position: absolute; z-index: 2; right: 0; bottom: 0; width: 38px; height: 38px; cursor: nwse-resize; touch-action: none; }
+  #soft-app .hw-rz svg { display: none; }
   #soft-app .hw-rz::after { content: ''; position: absolute; right: 7px; bottom: 7px; width: 15px; height: 15px; border: solid var(--live); border-width: 0 3.5px 3.5px 0; border-radius: 0 0 9px 0; filter: drop-shadow(0 0 1px var(--bg)) drop-shadow(0 0 1.5px var(--bg)); }
   #soft-app .hw-grip { display: none; }
   @media (pointer: coarse), (max-width: 999px) {
@@ -4178,8 +4182,31 @@
       display: block; position: absolute; z-index: 2; left: 5px; bottom: 5px; width: 40px; height: 40px; padding: 9px; border: 1px solid var(--line); border-radius: 50%;
       background: var(--bg); color: var(--live); touch-action: none; cursor: grab;
     }
-    #soft-app .hw-rz { width: 46px; height: 46px; }
+    /* Big enough to be found by a thumb, and reaching past the circle. */
+    #soft-app .hw-rz { width: 58px; height: 58px; right: -6px; bottom: -6px; }
+    #soft-app .hw-rz::after { display: none; }
+    #soft-app .hw-rz svg { display: block; position: absolute; right: 11px; bottom: 11px; width: 40px; height: 40px; padding: 8px; border-radius: 50%; background: var(--live); color: var(--on-live); }
   }
+  #soft-app .editing .hw.picked { outline: 2.5px solid var(--live); }
+  /* What can be done to the block that was tapped. */
+  #soft-app .hw-pick {
+    position: fixed; z-index: 42; left: 50%; bottom: 0; transform: translateX(-50%); width: min(100%, 560px); box-sizing: border-box;
+    padding: 12px 14px calc(14px + env(safe-area-inset-bottom)); background: var(--bg); border-radius: 22px 22px 0 0; box-shadow: 0 -10px 34px rgba(40,25,35,.2);
+  }
+  #soft-app .hw-pick[hidden] { display: none; }
+  /* With a block picked, the page needs the room more than the hint does. */
+  @media (max-width: 999px) { #soft-app .hw-tools:has(~ .hw-pick) p { display: none; } }
+  #soft-app:has(.hw-pick) .undobar { bottom: calc(248px + env(safe-area-inset-bottom)); }
+  #soft-app .hw-under { height: 170px; }
+  #soft-app .hp-h { display: flex; align-items: center; justify-content: space-between; margin: 0 0 6px 2px; }
+  #soft-app .hp-h b { font-family: var(--serif); font-weight: 400; font-size: 20px; }
+  #soft-app .hp-r { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+  #soft-app .hp-r span { flex: 0 0 48px; font-size: 13.5px; color: var(--dim); }
+  #soft-app .hw-pick button { flex: 1 1 0; min-width: 0; min-height: 46px; padding: 4px 6px; border: 1.5px solid transparent; border-radius: 13px; background: var(--raise); color: var(--text); font: inherit; font-size: 15px; cursor: pointer; }
+  #soft-app .hw-pick button[aria-pressed="true"] { border-color: var(--live); background: var(--blush); font-weight: 600; }
+  #soft-app .hw-pick button:disabled { opacity: .38; cursor: default; }
+  #soft-app .hw-pick .hp-shut { flex: 0 0 44px; min-height: 44px; font-size: 22px; line-height: 1; background: none; }
+  #soft-app .hw-pick button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
   #soft-app .hw-tray { margin: 22px 0 0; padding: 16px 17px 18px; border: 1.5px dashed var(--line); border-radius: 20px; scroll-margin: 90px; }
   #soft-app .hw-tray h3 { margin: 0 0 10px; font-family: var(--serif); font-weight: 400; font-size: 20px; }
   #soft-app .hw-tray > div { display: flex; flex-wrap: wrap; gap: 9px; }
