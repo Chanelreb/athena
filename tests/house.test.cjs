@@ -38,7 +38,7 @@ ok('a birth still in the future does not go backwards', on('2027-05-05', true, 2
 
 // ---- one list of rooms ----
 const rooms = [...app.slice(app.indexOf('const ROOMS = ['), app.indexOf('const GROW_ROOMS')).matchAll(/\['([a-z]+)', '/g)].map(m => m[1]);
-ok('ten headings everybody has', rooms.length, 10);
+ok('twelve headings everybody has', rooms.length, 12);
 const icons = app.slice(app.indexOf('const ROOM_ICON = {'), app.indexOf('// Whose house it is'));
 ok('every room has an icon', rooms.filter(r => !new RegExp('\\b' + r + ': RI').test(icons)), []);
 ok('the rail and the phone menu are one drawing of it', (app.match(/items = menuItems\(\)/g) || []).length, 1);
@@ -66,7 +66,7 @@ ok('a photo already shown is not looked up again', /imgShown\[p\.path\] \? ' dat
 ok('a plain weekly task does not sit there looking late',
   /tk\.repeat\.freq === 'daily' \|\| !!repDays\(tk\) \|\| !!repMonthday\(tk\)/.test(lift('homeNeeds')), true);
 ok('words over a photo get a scrim', /\.cdn\.haspic::after \{[^}]*linear-gradient/.test(css), true);
-ok('both themes have the card tints', (css.match(/--blush: #/g) || []).length, 2);
+ok('both themes have the card tints', [/:root \{ --blush: #/, /html\[data-theme="light"\] \{ --blush: #/].map(r => r.test(css)), [true, true]);
 
 console.log(bad ? '\n' + bad + ' failed' : '\n' + ran + ' house tests pass');
 process.exit(bad ? 1 : 0);

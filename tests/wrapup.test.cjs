@@ -32,7 +32,7 @@ const world = S => new Function('S', `
   const markUndo = () => undone++, announce = s => { said = s; }, save = () => {}, render = () => {}, clearDraft = () => {}, briefMins = d => d.getHours() * 60 + d.getMinutes();
   ${cut("  let tomorrowOpen = false;", "  // The ones already answered")}
   ${cut("  let wrapStep = 'day';", "  function wrapPromptHTML(now){")}
-  ${cut("  function tomorrowApply(){", "  /* ---------- habits ---------- */")}
+  ${cut("  function taskOnto(", "  /* ---------- habits ---------- */")}
   return { loose: () => { const l = looseEnds(); return l.tasks.concat(l.blocks).map(x => x.id); }, plan: () => wrapPlan(wrapRows()), due: () => wrapDue(clock()), undone: () => undone, said: () => said,
     apply(o){ tmrw = o; tomorrowApply(); return said; }, time(t){ at = t; } };
 `)(S);

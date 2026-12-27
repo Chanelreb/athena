@@ -2,10 +2,13 @@
   /* --on-live: text sitting on the accent. --pill-ink: text sitting on a
      category colour, which is a different question and needs its own answer.
      --warn: reserved for "something is wrong", never the accent. */
-  :root { --on-live: #2C2932; --pill-ink: #2C2932; --warn: #E5A87E; --warn-soft: #413229; }
+  :root { --on-live: #2C2932; --pill-ink: #2C2932; --warn: #E5A87E; --warn-soft: #413229;
+    --acc: #E5A87E; --acc-soft: #413229; --acc-deep: #E5A87E;
+    --n-page: #26232C; --n-top: #35313D; --n-bg: #2C2932; --n-raise: #383441; --n-line: #474250;
+    --p-1: #F7E9EC; --p-2: #F0EAF1; --p-3: #EAE9ED; }
 
 /* ===== Page reset (was inline in <head>) ===== */
-  html, body { margin: 0; padding: 0; background: #26232C; min-height: 100%; }
+  html, body { margin: 0; padding: 0; background: var(--n-page); min-height: 100%; }
   body { padding: 12px; }
   /* Respect notches and the home indicator when installed to a home screen. */
   @supports (padding: max(0px)) {
@@ -42,13 +45,13 @@
 
 /* ===== App styles (was the #soft-app <style> block) ===== */
   #soft-app {
-    --bg: #2C2932;
-    --raise: #383441;
-    --line: #474250;
+    --bg: var(--n-bg);
+    --raise: var(--n-raise);
+    --line: var(--n-line);
     --text: #EFEAE5;
     --dim: #A9A1A8;
     --ghost: #6E6774;
-    --live: #E5A87E;
+    --live: var(--acc);
     /* Meetings are drawn in their own colour, deliberately not one of
        yours: a booked hour is not a category, it is somebody else. */
     --meet: #8FA3C4;
@@ -56,12 +59,12 @@
     /* Not the accent. Reserved for the one button that destroys work. */
     --danger: #D98A7B;
     --on-danger: #2C2932;
-    --live-soft: #413229;
+    --live-soft: var(--acc-soft);
 
     --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
 
-    background: linear-gradient(178deg, #35313D 0%, #2C2932 300px);
+    background: linear-gradient(178deg, var(--n-top) 0%, var(--n-bg) 300px);
     color: var(--text);
     font-family: var(--sans);
     font-size: 16px;
@@ -869,7 +872,7 @@
     #ath-update { bottom: max(16px, env(safe-area-inset-bottom)); }
   }
   #ath-update button {
-    background: #E5A87E; color: var(--on-live); border: 0; border-radius: 999px;
+    background: var(--acc); color: var(--on-live); border: 0; border-radius: 999px;
     padding: 7px 15px; font: inherit; font-weight: 600; cursor: pointer;
   }
   #ath-update button:hover { opacity: .9; }
@@ -944,7 +947,7 @@
   /* ===== Light theme =====
      JS resolves the choice (dark / light / match device) and stamps the result
      on <html>, so this one block covers every case. */
-  html[data-theme="light"], html[data-theme="light"] body { background: #EAE9ED; }
+  html[data-theme="light"], html[data-theme="light"] body { background: var(--p-3); }
   /* Pearl ground, dusty rose accent. The accent is deliberately quiet: at 27%
      saturation it is warm without competing with the category colours, which
      are the only hues on the screen that carry meaning.
@@ -955,7 +958,8 @@
      #915451 so it still reads as text on its own tint: at the accent itself
      that pairing measures 4.04, under the 4.5 it needs, and at #915451 it
      measures 4.83. */
-  html[data-theme="light"] { --on-live: #FFFFFF; --pill-ink: #1B1A1E; --warn: #915451; --warn-soft: #F5E6E5; }
+  html[data-theme="light"] { --on-live: #FFFFFF; --pill-ink: #1B1A1E; --warn: #915451; --warn-soft: #F5E6E5;
+    --acc: #A05F5C; --acc-soft: #F5E6E5; --acc-deep: #8C4F4C; }
   html[data-theme="light"] #soft-app {
     /* Plain white, not cream. A card is where the work is, and the one place
        on the screen that should feel like nothing at all. */
@@ -968,7 +972,7 @@
     --text: #1B1A1E;
     --dim: #5B5A60;
     --ghost: #8D8C93;
-    --live: #A05F5C;
+    --live: var(--acc);
     /* The one cool thing on the screen, and now a complement to the accent
        rather than a stranger beside a grey one. Still deliberately not one of
        yours: a booked hour is somebody else. */
@@ -982,7 +986,7 @@
     /* A tint of the accent now, not a deeper grey. With a charcoal accent the
        block you were in could not stand out by hue and had to do it by
        weight; it can do it by hue again. */
-    --live-soft: #F5E6E5;
+    --live-soft: var(--acc-soft);
     /* Flat white. The old gradient faded cream into cream, which was warmth
        doing no work; against a pearl page the card edge is the separation. */
     background: #FFFFFF;
@@ -1001,7 +1005,7 @@
   html[data-theme="light"] #soft-app .undobar { box-shadow: 0 12px 32px rgba(58,56,66,.20); }
   html[data-theme="light"] #soft-app .cb.dragging { box-shadow: 0 8px 22px rgba(58,56,66,.25); }
   html[data-theme="light"] #ath-update { background: #FFFFFF; color: #1B1A1E; border-color: #E4E3E8; box-shadow: 0 12px 32px rgba(58,56,66,.20); }
-  html[data-theme="light"] #ath-update button { background: #A05F5C; color: #FFFFFF; }
+  html[data-theme="light"] #ath-update button { background: var(--acc); color: #FFFFFF; }
 
   /* theme picker in settings */
   #soft-app .themerow { display: flex; gap: 8px; margin-bottom: 12px; }
@@ -2181,8 +2185,8 @@
      the scratchpad in a panel is the same scratchpad, drawn by the same rules. */
   .ath-side {
     display: none;
-    --bg: #2C2932; --raise: #383441; --line: #474250; --text: #EFEAE5;
-    --dim: #A9A1A8; --ghost: #6E6774; --live: #E5A87E; --live-soft: #413229;
+    --bg: var(--n-bg); --raise: var(--n-raise); --line: var(--n-line); --text: #EFEAE5;
+    --dim: #A9A1A8; --ghost: #6E6774; --live: var(--acc); --live-soft: var(--acc-soft);
     --meet: #8FA3C4; --meet-wash: #8FA3C412;
     --danger: #D98A7B; --on-danger: #2C2932;
     color: var(--text);
@@ -2191,7 +2195,7 @@
   }
   html[data-theme="light"] .ath-side {
     --bg: #FFFFFF; --raise: #F4F3F6; --line: #E4E3E8; --text: #1B1A1E;
-    --dim: #5B5A60; --ghost: #8D8C93; --live: #A05F5C; --live-soft: #F5E6E5;
+    --dim: #5B5A60; --ghost: #8D8C93; --live: var(--acc); --live-soft: var(--acc-soft);
   }
   .ath-side *, .ath-side *::before, .ath-side *::after { box-sizing: border-box; }
   @media (min-width: 1000px) {
@@ -2243,8 +2247,8 @@
     stroke: var(--ghost); stroke-linecap: round;
     transition: stroke-dashoffset .3s linear;
   }
-  :is(#soft-app, .ath-side) .tmr.going .tmr-ring .trfg { stroke: #E5A87E; }
-  html[data-theme="light"] :is(#soft-app, .ath-side) .tmr.going .tmr-ring .trfg { stroke: #A05F5C; }
+  :is(#soft-app, .ath-side) .tmr.going .tmr-ring .trfg { stroke: var(--acc); }
+  html[data-theme="light"] :is(#soft-app, .ath-side) .tmr.going .tmr-ring .trfg { stroke: var(--acc); }
   /* A second is a second: easing it would make the last one look wrong. */
   @media (prefers-reduced-motion: reduce) { :is(#soft-app, .ath-side) .tmr-ring .trfg { transition: none; } }
   :is(#soft-app, .ath-side) .tmr-face {
@@ -2268,8 +2272,8 @@
   :is(#soft-app, .ath-side) .pomo-q:hover { border-color: var(--ghost); color: var(--dim); }
   /* Running gets its own colour rather than the accent, so it still reads on a
      theme whose accent is deliberately quiet. */
-  :is(#soft-app, .ath-side) .tmr.going .tmr-face { color: #E5A87E; }
-  html[data-theme="light"] :is(#soft-app, .ath-side) .tmr.going .tmr-face { color: #A05F5C; }
+  :is(#soft-app, .ath-side) .tmr.going .tmr-face { color: var(--acc); }
+  html[data-theme="light"] :is(#soft-app, .ath-side) .tmr.going .tmr-face { color: var(--acc); }
   :is(#soft-app, .ath-side) .tmr.just .tmr-face { animation: pop .5s ease; }
   :is(#soft-app, .ath-side) .tmr-mins { display: flex; align-items: center; gap: 4px; justify-content: center; margin-bottom: 14px; flex-wrap: wrap; }
   :is(#soft-app, .ath-side) .tmr-mins button {
@@ -3704,9 +3708,27 @@
   :root { --blush: #3D3037; --lilac: #35324A; --butter: #3D362F; --mint: #2D3A38; }
   html[data-theme="light"] { --blush: #FBEBED; --lilac: #EEEAF8; --butter: #FAF1E2; --mint: #E8F2EC; }
 
+  /* ---- colours to choose from ----
+     Rose is the one everything above is written in. The others only change the
+     accent and the tint of the ground, so an area keeps its own colour. */
+  :root[data-look="coral"] { --acc: #E59E8F; --acc-soft: #43312D; --acc-deep: #E59E8F; --on-live: #2F2523; --n-page: #292221; --n-top: #3D312F; --n-bg: #322927; --n-raise: #403432; --n-line: #524542; --blush: #433330; }
+  html[data-theme="light"][data-look="coral"] { --acc: #B24D38; --acc-soft: #F4E7E4; --acc-deep: #A14533; --on-live: #FFFFFF; --blush: #FAEFED; --p-1: #F6E9E6; --p-2: #F1EBE9; --p-3: #ECE9E9; }
+  :root[data-look="honey"] { --acc: #E3C291; --acc-soft: #433A2D; --acc-deep: #E3C291; --on-live: #2F2A23; --n-page: #292621; --n-top: #3D372F; --n-bg: #322E27; --n-raise: #3B352D; --n-line: #524C42; --blush: #433B30; }
+  html[data-theme="light"][data-look="honey"] { --acc: #8F6526; --acc-soft: #F4EDE4; --acc-deep: #835C23; --on-live: #FFFFFF; --blush: #FAF5ED; --p-1: #F6F0E6; --p-2: #F1EEE9; --p-3: #ECEBE9; }
+  :root[data-look="sage"] { --acc: #A3D2B4; --acc-soft: #2D4335; --acc-deep: #A3D2B4; --on-live: #232F27; --n-page: #212924; --n-top: #2F3D34; --n-bg: #27322B; --n-raise: #2C3A31; --n-line: #425248; --blush: #304337; }
+  html[data-theme="light"][data-look="sage"] { --acc: #477859; --acc-soft: #E4F4EA; --acc-deep: #416F52; --on-live: #FFFFFF; --blush: #EDFAF2; --p-1: #E6F6EC; --p-2: #E9F1EC; --p-3: #E9ECEA; }
+  :root[data-look="sea"] { --acc: #9CD4D8; --acc-soft: #2D4243; --acc-deep: #9CD4D8; --on-live: #232E2F; --n-page: #212929; --n-top: #2F3C3D; --n-bg: #273132; --n-raise: #2C393A; --n-line: #425152; --blush: #304243; }
+  html[data-theme="light"][data-look="sea"] { --acc: #33787D; --acc-soft: #E4F3F4; --acc-deep: #2F6E72; --on-live: #FFFFFF; --blush: #EDF9FA; --p-1: #E6F5F6; --p-2: #E9F1F1; --p-3: #E9ECEC; }
+  :root[data-look="sky"] { --acc: #91B7E3; --acc-soft: #2D3743; --acc-deep: #91B7E3; --on-live: #23282F; --n-page: #212529; --n-top: #2F353D; --n-bg: #272C32; --n-raise: #31373F; --n-line: #424952; --blush: #303943; }
+  html[data-theme="light"][data-look="sky"] { --acc: #446E9F; --acc-soft: #E4EBF4; --acc-deep: #3E6591; --on-live: #FFFFFF; --blush: #EDF3FA; --p-1: #E6EEF6; --p-2: #E9EDF1; --p-3: #E9EAEC; }
+  :root[data-look="lavender"] { --acc: #B092E2; --acc-soft: #352D43; --acc-deep: #B092E2; --on-live: #27232F; --n-page: #242129; --n-top: #342F3D; --n-bg: #2B2732; --n-raise: #393442; --n-line: #484252; --blush: #373043; }
+  html[data-theme="light"][data-look="lavender"] { --acc: #7353A9; --acc-soft: #EAE4F4; --acc-deep: #6E50A2; --on-live: #FFFFFF; --blush: #F2EDFA; --p-1: #ECE6F6; --p-2: #ECE9F1; --p-3: #EAE9EC; }
+  :root[data-look="berry"] { --acc: #DF95BD; --acc-soft: #432D39; --acc-deep: #DF95BD; --on-live: #2F2329; --n-page: #292125; --n-top: #3D2F36; --n-bg: #32272D; --n-raise: #403239; --n-line: #52424A; --blush: #43303A; }
+  html[data-theme="light"][data-look="berry"] { --acc: #AE477E; --acc-soft: #F4E4EC; --acc-deep: #9C4071; --on-live: #FFFFFF; --blush: #FAEDF4; --p-1: #F6E6EF; --p-2: #F1E9ED; --p-3: #ECE9EB; }
+
   /* The page itself. Pearl still, with a little of the rose let into one end. */
   html[data-theme="light"] body {
-    background: linear-gradient(155deg, #F7E9EC 0%, #F0EAF1 42%, #EAE9ED 100%) no-repeat #EAE9ED;
+    background: linear-gradient(155deg, var(--p-1) 0%, var(--p-2) 42%, var(--p-3) 100%) no-repeat var(--p-3);
     min-height: 100vh;
   }
 
@@ -3827,7 +3849,7 @@
   #soft-app .hm-card.lilac { background: var(--lilac); }
   #soft-app .hm-card.butter { background: var(--butter); }
   /* The accent on a tint is a shade under what small text needs. */
-  html[data-theme="light"] #soft-app :is(.blush, .lilac, .butter) { --live: #8C4F4C; }
+  html[data-theme="light"] #soft-app :is(.blush, .lilac, .butter) { --live: var(--acc-deep); }
   #soft-app .hm-h { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; }
   #soft-app .hm-h h3 { font-family: var(--serif); font-weight: 400; font-size: 21px; margin: 0; line-height: 1.2; }
   #soft-app .hm-h small { color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
@@ -3998,7 +4020,7 @@
   #soft-app .fm-today { list-style: none; margin: 0; padding: 0; }
   #soft-app .fm-today li { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
   #soft-app .hm-card.mint { background: var(--mint); }
-  html[data-theme="light"] #soft-app .mint { --live: #8C4F4C; }
+  html[data-theme="light"] #soft-app .mint { --live: var(--acc-deep); }
   #soft-app .fm-two { margin-bottom: 8px; }
   @media (min-width: 720px) { #soft-app .fm-two { grid-template-columns: 1fr 1fr; } }
   #soft-app .fm-add { display: flex; gap: 8px; margin-bottom: 6px; }
@@ -4142,7 +4164,7 @@
   #soft-app .hw-park .parked { margin-top: 6px; }
   #soft-app .hw-park.tight .park-empty { display: none; }
   /* It takes whole rows, so what is left over is shared above and below. */
-  #soft-app .hw[data-hw="hello"] .hw-b { justify-content: center; }
+  #soft-app .hw[data-hw="hello"] .hw-b { justify-content: safe center; }
   @container (max-width: 175px) {
     /* No room for the name and the word, so the word becomes an arrow. */
     #soft-app .hw .hm-h h3 { font-size: 18px; }
@@ -4319,8 +4341,8 @@
 
   /* ---- areas as folders ---- */
   /* These two hang off the shell, outside the app, so they carry their own tokens. */
-  .af-ghost, #ath-drop { --bg: #2C2932; --text: #EFEAE5; --live: #E5A87E; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  html[data-theme="light"] :is(.af-ghost, #ath-drop) { --bg: #FFFFFF; --text: #1B1A1E; --live: #A05F5C; }
+  .af-ghost, #ath-drop { --bg: var(--n-bg); --text: #EFEAE5; --live: var(--acc); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  html[data-theme="light"] :is(.af-ghost, #ath-drop) { --bg: #FFFFFF; --text: #1B1A1E; --live: var(--acc); }
   .af-ghost {
     position: fixed; left: 0; top: 0; z-index: 90; pointer-events: none; padding: 9px 16px; border-radius: 13px;
     background: var(--live); color: var(--on-live); font-size: 14.5px; font-weight: 600; box-shadow: 0 10px 28px rgba(20,18,24,.28);
@@ -4610,3 +4632,94 @@
   #soft-app .ml-next .ml-on { cursor: pointer; } #soft-app .ml-next .ml-on small { display: block; margin-bottom: 6px; font-size: 12.5px; color: var(--dim); } #soft-app .ml-next .ml-on .ml-dish, #soft-app .ml-next .none i { width: min(82px, 100%); }
   #soft-app .ml-next .ml-on b { font-size: 12.5px; } #soft-app .ml-next .none { color: var(--dim); } #soft-app .ml-next .none i { display: grid; place-items: center; margin: 0 auto 3px; aspect-ratio: 1; border-radius: 50%; border: 1.5px dashed var(--dim); box-sizing: border-box; font-style: normal; font-size: 20px; opacity: .6; }
   #soft-app .ml-door { display: flex; align-items: center; gap: 18px; width: 100%; margin-bottom: 16px; text-align: left; } #soft-app .ml-door img { width: 96px; flex: 0 0 auto; filter: drop-shadow(0 7px 9px rgba(70, 40, 50, .2)); transition: transform .5s cubic-bezier(.3, 1.4, .5, 1); } #soft-app .ml-door:hover img { transform: rotate(25deg) scale(1.06); }
+
+  /* ==========================================================================
+     The check-in, the wheel, Travel and Money
+     ========================================================================== */
+  @keyframes athPopIn { from { opacity: 0; transform: scale(.3); } to { opacity: 1; transform: none; } }
+  @keyframes athBlink { 0%, 94%, 100% { transform: scaleY(1); } 97% { transform: scaleY(.1); } }
+  @keyframes athWave { to { transform: translateX(50px); } }
+  @keyframes athRing { from { stroke-dasharray: 0 100; } }
+  @keyframes athFill { from { transform: scale(0); } }
+  @keyframes athJar { from { transform: translateY(96px); } }
+  @media (prefers-reduced-motion: no-preference) {
+    #soft-app .md-row button { animation: athPopIn .45s cubic-bezier(.3, 1.4, .5, 1) calc(var(--i) * 55ms) backwards; }
+    #soft-app .md-eyes { transform-origin: 20px 17px; animation: athBlink 5s var(--tick, 0ms) infinite; }
+    #soft-app .mn-wave { animation: athWave 3.4s linear var(--tick, 0ms) infinite; }
+    #soft-app.fresh .mn-rs { animation: athRing .9s cubic-bezier(.3, .7, .3, 1) calc(var(--i) * 90ms + 200ms) backwards; }
+    #soft-app.fresh .lw-s { animation: athFill .7s cubic-bezier(.3, 1.2, .4, 1) calc(var(--i, 0) * 60ms + 200ms) backwards; }
+    #soft-app.fresh .mn-jf { animation: athJar 1.1s cubic-bezier(.3, .8, .3, 1) .3s backwards; }
+    #soft-app.fresh :is(.tk, .lw-card, .md) { animation: athIn .55s cubic-bezier(.2, .7, .3, 1) var(--in, 0ms) backwards; }
+  }
+
+  /* ---- how you are ---- */
+  #soft-app .md { margin: 14px 0 0; padding: 16px 18px; border-radius: 20px; background: var(--bg); } #soft-app .md.in { margin: 0 0 18px; background: var(--blush); }
+  #soft-app .md h3 { margin: 0 0 12px; font: 400 20px/1.2 var(--serif); text-transform: none; letter-spacing: 0; color: var(--text); } #soft-app .md h3 em { color: var(--live); }
+  #soft-app .md-row { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; max-width: 460px; } #soft-app .md-row.en { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #soft-app .md-row button { padding: 6px 2px; border: 0; border-radius: 14px; background: none; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; text-align: center; } #soft-app .md-row button span { display: block; margin-top: 5px; }
+  #soft-app .md-f { display: block; width: 48px; height: 48px; margin: 0 auto; transition: transform .35s cubic-bezier(.3, 1.6, .5, 1); } #soft-app .md-row button:hover .md-f { transform: translateY(-4px) rotate(-9deg) scale(1.12); } #soft-app .md-f.sm { width: 34px; height: 34px; margin: 0; flex: 0 0 auto; }
+  #soft-app .md-bat { display: flex; align-items: flex-end; justify-content: center; gap: 4px; height: 34px; } #soft-app .md-bat u { width: 11px; border-radius: 4px; background: var(--line); transition: transform .3s; transform-origin: 50% 100%; } #soft-app .md-bat u:nth-child(1) { height: 13px; } #soft-app .md-bat u:nth-child(2) { height: 22px; } #soft-app .md-bat u:nth-child(3) { height: 32px; } #soft-app .md-bat u.on { background: var(--live); } #soft-app .md-row button:hover .md-bat u.on { transform: scaleY(1.12); }
+  #soft-app .md > .linkish { margin-top: 8px; font-size: 13.5px; }
+  #soft-app .md-is { display: flex; align-items: center; gap: 12px; } #soft-app .md-is p { flex: 1; margin: 0; font-size: 15px; }
+  #soft-app .md-light { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); } #soft-app .md-light h3 { margin-bottom: 4px; } #soft-app .md-light p, #soft-app .md-kind { margin: 0 0 10px; color: var(--dim); font-size: 14px; } #soft-app .md-kind { margin: 12px 0 0; }
+  #soft-app .md-light ul { list-style: none; margin: 0 0 12px; padding: 0; } #soft-app .md-light li { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); } #soft-app .md-light li:first-child { border: 0; } #soft-app .md-light li > span { flex: 1; min-width: 0; } #soft-app .md-light li b { display: block; font-size: 15px; font-weight: 500; overflow-wrap: anywhere; } #soft-app .md-light li small { font-size: 13px; color: var(--dim); }
+  #soft-app :is(.md-light, .hm-card .fm-add, .tk-days) .go { min-height: 42px; padding: 0 16px; border: 0; border-radius: 12px; background: var(--live); color: var(--on-live); font: inherit; font-size: 14.5px; font-weight: 600; cursor: pointer; }
+  #soft-app .md-grid { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 5px; } #soft-app .md-grid i { aspect-ratio: 1; border-radius: 50%; background: var(--line); opacity: .9; } #soft-app .md-grid .md-f { width: 100%; height: 100%; } #soft-app .md-grid .md-eyes { animation: none; } #soft-app .hw[style*="span 1"] .md-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+
+  /* ---- the wheel ---- */
+  #soft-app .lw-card { margin: 0 0 26px; padding: 18px; border-radius: 20px; background: var(--raise); } #soft-app .lw-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; } #soft-app .lw-top h2 { margin: 0; font: 400 22px var(--serif); text-transform: none; letter-spacing: 0; color: var(--text); } #soft-app .lw-top em { color: var(--live); }
+  #soft-app .lw { display: block; width: 100%; max-width: 380px; margin: 0 auto; overflow: visible; } #soft-app .lw text { font: 500 12.5px var(--sans); fill: var(--text); pointer-events: none; }
+  #soft-app .lw-card .lw { width: 70%; max-width: 330px; margin: 14px auto; } #soft-app .lw-card .lw text { font-size: 18px; } @media (min-width: 720px) { #soft-app .lw-card .lw { width: 74%; } #soft-app .lw-card .lw text { font-size: 15px; } }
+  #soft-app .lw g { cursor: pointer; } #soft-app .lw-b { fill: var(--c); fill-opacity: .16; stroke: var(--raise); stroke-width: 3; transition: fill-opacity .2s; } #soft-app .lw g:hover .lw-b, #soft-app .lw g.on .lw-b { fill-opacity: .34; }
+  #soft-app .lw-s { fill: var(--c); stroke: var(--raise); stroke-width: 2; vector-effect: non-scaling-stroke; transform-origin: 160px 160px; transition: transform .55s cubic-bezier(.3, 1.5, .4, 1); } #soft-app .lw-w { fill: none; stroke: var(--text); stroke-opacity: .55; stroke-width: 1.6; stroke-dasharray: 3 4; } #soft-app .lw-c { fill: var(--raise); }
+  #soft-app .lw-say { font-size: 15px; } #soft-app .lw-say p { margin: 0 0 8px; } #soft-app .lw-dim { color: var(--dim); font-size: 14px; }
+  #soft-app .lw-set b { display: block; font: 400 21px var(--serif); margin-bottom: 8px; } #soft-app .lw-set > div { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 4px; margin-bottom: 12px; } #soft-app .lw-set button { min-height: 40px; padding: 0; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); color: var(--dim); font: inherit; font-size: 14px; cursor: pointer; } #soft-app .lw-set button.on { background: var(--live); border-color: var(--live); color: var(--on-live); }
+  @media (min-width: 720px) { #soft-app .lw-two { display: grid; grid-template-columns: 1.2fr 1fr; align-items: center; gap: 24px; } }
+  #soft-app .lw-n { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; } #soft-app .lw-n i { flex: 0 0 auto; width: 18px; height: 18px; border-radius: 50%; } #soft-app .lw-n input { flex: 1; min-width: 0; padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--raise); color: var(--text); font: inherit; font-size: 16px; }
+  #soft-app .hw-lw { flex: 1; min-height: 0; width: 100%; padding: 0; border: 0; background: none; cursor: pointer; } #soft-app .hw-lw .lw { width: 100%; max-width: none; height: 100%; } #soft-app .hw :is(.lw-c) { fill: var(--bg); } #soft-app .hw :is(.lw-b, .lw-s) { stroke: var(--bg); }
+
+  /* ---- tickets ---- */
+  #soft-app .tk-list { display: grid; gap: 18px; } @media (min-width: 720px) { #soft-app .tk-list { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); } }
+  #soft-app .tk { position: relative; display: block; width: 100%; padding: 0; border: 0; border-radius: 20px; background: var(--bg); color: var(--text); font: inherit; text-align: left; overflow: hidden; box-shadow: 0 14px 28px -20px rgba(60, 30, 40, .55); } #soft-app button.tk { cursor: pointer; transition: transform .35s cubic-bezier(.3, 1.4, .5, 1); } #soft-app button.tk:hover { transform: translateY(-4px) rotate(-.6deg); }
+  #soft-app .tk-pic { display: block; aspect-ratio: 2.3; overflow: hidden; } #soft-app .tk-pic img { display: block; width: 100%; height: 100%; object-fit: cover; } 
+  /* The tear: two bites out of the sides and a dotted line between them. */
+  #soft-app .tk-in { position: relative; display: block; padding: 18px 20px 16px; border-top: 2px dashed var(--line); }
+  #soft-app .tk { background: none; --cut: #0000 97%, #000; } #soft-app .tk-in { background: var(--bg); }
+  #soft-app .tk-in { mask: radial-gradient(circle 10px at 0 0, var(--cut)), radial-gradient(circle 10px at 100% 0, var(--cut)); mask-composite: intersect; } #soft-app .tk-pic { mask: radial-gradient(circle 10px at 0 100%, var(--cut)), radial-gradient(circle 10px at 100% 100%, var(--cut)); mask-composite: intersect; }
+  @media (min-width: 720px) { #soft-app .tk.big .tk-in { mask-image: radial-gradient(circle 10px at 0 0, var(--cut)), radial-gradient(circle 10px at 0 100%, var(--cut)); } #soft-app .tk.big .tk-pic { mask-image: radial-gradient(circle 10px at 100% 0, var(--cut)), radial-gradient(circle 10px at 100% 100%, var(--cut)); } #soft-app .tk-two { grid-template-columns: 1.15fr 1fr; } }
+  #soft-app .tk-n small { font-family: var(--sans); }
+  #soft-app .tk-r { display: flex; justify-content: space-between; gap: 16px; } #soft-app .tk-r b { font: 400 22px/1.15 var(--serif); overflow-wrap: anywhere; } #soft-app .tk-r b:last-child { text-align: right; color: var(--live); font-style: italic; }
+  #soft-app .tk-sky { display: block; width: 100%; height: auto; margin: 2px 0 10px; overflow: visible; } #soft-app .tk-line { fill: none; stroke: var(--ghost); stroke-width: 1.6; stroke-dasharray: 2 5; stroke-linecap: round; } #soft-app .tk-dot { fill: var(--ghost); } #soft-app .tk-dot.end { fill: var(--live); } #soft-app .tk-plane path { fill: var(--live); }
+  #soft-app .tk-f { display: flex; gap: 22px; font-size: 14.5px; } #soft-app .tk-f small { display: block; min-height: 18px; font-size: 12px; color: var(--dim); } #soft-app .tk-n { margin-left: auto; text-align: right; font: 400 18px/1.2 var(--serif); }
+  #soft-app .tk.been { opacity: .78; } #soft-app .tk.been .tk-pic { filter: saturate(.55); }
+  @media (min-width: 720px) { #soft-app .tk.big { display: grid; grid-template-columns: 1.15fr 1fr; } #soft-app .tk.big .tk-pic { aspect-ratio: auto; min-height: 230px; } #soft-app .tk.big .tk-in { align-self: stretch; display: flex; flex-direction: column; justify-content: center; border-top: 0; border-left: 2px dashed var(--line); } }
+  #soft-app .hw .tk { height: 100%; display: flex; flex-direction: column; align-items: stretch; } #soft-app .hw .tk-in { padding: 12px 16px; } #soft-app .hw .tk-pic { flex: 1; min-height: 0; aspect-ratio: auto; } #soft-app .hw .tk-in { flex: 0 0 auto; } #soft-app .hw .tk-f span:nth-child(2) { display: none; } #soft-app .hw .tk-sky { max-width: 260px; margin: 0 auto 4px; }
+  #soft-app .tk-back { display: flex; justify-content: space-between; margin: 0 0 14px; } #soft-app .tk-two { margin: 18px 0; align-items: start; }
+  #soft-app .tk-pk { display: flex; gap: 18px; align-items: flex-start; } #soft-app .tk-pk > div { flex: 1; min-width: 0; } #soft-app .tk-case { flex: 0 0 auto; width: 104px; } #soft-app .tk-cb { fill: #E9CBB0; } #soft-app .tk-cf { fill: #C4745F; transform-origin: 60px 102px; transition: transform .6s cubic-bezier(.3, 1.3, .4, 1); }
+  @media (max-width: 480px) { #soft-app .tk-case { width: 74px; } #soft-app .tk-pk { gap: 12px; } }
+  #soft-app .hm-card .fm-add { margin-top: 12px; } #soft-app .fm-add .num { flex: 0 0 92px; width: 92px; min-width: 0; } #soft-app .fm-add input[type="time"].num { flex-basis: 112px; }
+  #soft-app .tk-bud { display: flex; align-items: baseline; gap: 8px; } #soft-app .tk-bud b { font: 400 34px/1.1 var(--serif); } #soft-app .tk-bud small { color: var(--dim); font-size: 14px; }
+  #soft-app .tk-sp { list-style: none; margin: 8px 0 0; padding: 0; } #soft-app .tk-sp li { display: flex; align-items: center; gap: 10px; padding: 6px 0; font-size: 14.5px; } #soft-app .tk-sp span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  #soft-app .tk-day { display: flex; gap: 16px; padding: 12px 0; border-top: 1px solid var(--line); } #soft-app .tk-day:nth-child(2) { border: 0; } #soft-app .tk-day > span { flex: 0 0 52px; } #soft-app .tk-day > span b { display: block; font: 400 24px/1 var(--serif); } #soft-app .tk-day.on > span b { color: var(--live); } #soft-app .tk-day small { font-size: 12.5px; color: var(--dim); } #soft-app .tk-day > div { flex: 1; min-width: 0; } #soft-app .tk-day p { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 15px; } #soft-app .tk-day p .del { margin-left: auto; }
+  #soft-app .tk-fan { display: flex; justify-content: center; } #soft-app .tk-fan img { width: clamp(96px, 30vw, 170px); border-radius: 12px; border: 5px solid #fff; box-shadow: 0 10px 18px -8px rgba(60, 30, 40, .45); margin: 0 -14px; } #soft-app .tk-fan img:nth-child(1) { transform: rotate(-7deg); } #soft-app .tk-fan img:nth-child(2) { transform: translateY(-8px); z-index: 1; } #soft-app .tk-fan img:nth-child(3) { transform: rotate(7deg); }
+  #soft-app .tk-prev { margin: 0 0 14px; border-radius: 14px; overflow: hidden; aspect-ratio: 2.6; } #soft-app .tk-prev img { display: block; width: 100%; height: 100%; object-fit: cover; }
+
+  /* ---- money ---- */
+  #soft-app .mn-hide { min-height: 42px; padding: 0 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--text); font: inherit; font-size: 14.5px; cursor: pointer; }
+  #soft-app .mn-two { margin-bottom: 16px; align-items: start; } @media (min-width: 720px) { #soft-app .mn-two { grid-template-columns: 1.25fr 1fr; } }
+  #soft-app .mn-top { display: flex; align-items: center; gap: 24px; } #soft-app .mn-ring { position: relative; flex: 0 0 176px; } #soft-app .mn-ring svg { display: block; width: 100%; transform: rotate(-90deg); } #soft-app .mn-ring circle { fill: none; stroke-width: 13; } #soft-app .mn-rb { stroke: var(--raise); } #soft-app .mn-rs { stroke-dasharray: var(--p) 100; } #soft-app .mn-ring > div { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; } #soft-app .mn-ring b { font: 400 28px/1.1 var(--serif); font-variant-numeric: tabular-nums; } #soft-app .mn-ring small { font-size: 13px; color: var(--dim); }
+  #soft-app .mn-key { flex: 1; min-width: 0; list-style: none; margin: 0; padding: 0; font-size: 14px; } #soft-app .mn-key li { display: flex; align-items: center; gap: 9px; padding: 4px 0; } #soft-app .mn-key i { flex: 0 0 auto; width: 11px; height: 11px; border-radius: 50%; } #soft-app .mn-key b { margin-left: auto; font-weight: 600; }
+  #soft-app .mn-io { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 18px; } #soft-app .mn-io > * { padding: 12px; border: 0; border-radius: 14px; background: var(--raise); color: var(--text); font: inherit; text-align: left; } #soft-app .mn-io button { cursor: pointer; } #soft-app .mn-io small { display: block; font-size: 12.5px; color: var(--dim); } #soft-app .mn-io b { font: 400 20px var(--serif); } #soft-app .mn-fine { margin: 10px 0 0; font-size: 13px; color: var(--dim); }
+  #soft-app .mn-bills { list-style: none; margin: 0; padding: 0; } #soft-app .mn-bills button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 9px 0; border: 0; border-top: 1px solid var(--line); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; } #soft-app .mn-bills li:first-child button { border-top: 0; } #soft-app .mn-bills span { flex: 1; min-width: 0; } #soft-app .mn-bills span b { display: block; font-size: 15px; font-weight: 500; overflow-wrap: anywhere; } #soft-app .mn-bills small { font-size: 13px; color: var(--dim); } #soft-app .mn-bills .soon small { color: var(--live); font-weight: 600; } #soft-app .mn-in { margin-top: 18px; }
+  #soft-app .mn-slips, #soft-app .mn-two + .hm-card { margin-bottom: 16px; } #soft-app .mn-roll { display: flex; flex-wrap: wrap; gap: 18px 14px; margin-top: 18px; }
+  #soft-app .mn-slip { position: relative; flex: 0 0 132px; padding: 14px 13px 20px; background: #FFFDF8; color: #2B2230; transform: rotate(var(--r)); filter: drop-shadow(0 5px 6px rgba(60, 30, 40, .22)); clip-path: polygon(0 0, 100% 0, 100% calc(100% - 7px), 95% 100%, 90% calc(100% - 7px), 85% 100%, 80% calc(100% - 7px), 75% 100%, 70% calc(100% - 7px), 65% 100%, 60% calc(100% - 7px), 55% 100%, 50% calc(100% - 7px), 45% 100%, 40% calc(100% - 7px), 35% 100%, 30% calc(100% - 7px), 25% 100%, 20% calc(100% - 7px), 15% 100%, 10% calc(100% - 7px), 5% 100%, 0 calc(100% - 7px)); border-top: 5px solid var(--c); transition: transform .3s cubic-bezier(.3, 1.5, .5, 1); } #soft-app .mn-slip:hover { transform: rotate(0) translateY(-4px); }
+  #soft-app .mn-slip small { font-size: 12px; color: #75686F; } #soft-app .mn-slip b { display: block; margin: 3px 0 8px; font-size: 14px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; } #soft-app .mn-slip span { display: block; padding-top: 7px; border-top: 1px dashed #CFC3C8; font: 400 19px var(--serif); } #soft-app .mn-slip .del { position: absolute; right: 2px; top: 2px; color: #75686F; }
+  #soft-app .mn-jars { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 16px; } #soft-app .mn-jars button { padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-align: center; cursor: pointer; } #soft-app .mn-jars button b { display: block; margin-top: 6px; font-size: 14.5px; font-weight: 600; overflow-wrap: anywhere; } #soft-app .mn-jars small { font-size: 13px; color: var(--dim); } #soft-app .mn-jars .hm-calm { grid-column: 1 / -1; }
+  #soft-app .mn-jar { display: block; width: 92px; margin: 0 auto; transition: transform .35s cubic-bezier(.3, 1.5, .5, 1); } #soft-app button:hover > .mn-jar { transform: rotate(-5deg) scale(1.05); } #soft-app .mn-jg { fill: #fff; fill-opacity: .5; } #soft-app .mn-jo { fill: none; stroke: var(--ghost); stroke-width: 2.4; } #soft-app .mn-jf { transform: translateY(var(--y)); } #soft-app .mn-fan { display: flex; justify-content: center; gap: 10px; }
+  @media (max-width: 480px) { #soft-app .mn-top { flex-direction: column; } #soft-app .mn-ring { flex: 0 0 auto; width: 190px; } #soft-app .mn-key { width: 100%; } #soft-app .mn-slip { flex: 1 1 128px; max-width: 160px; } }
+
+  /* ---- choosing the colours ---- */
+  #soft-app .looks { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; } #soft-app .looks button { padding: 9px 4px 7px; border: 1.5px solid var(--line); border-radius: 13px; background: none; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; } #soft-app .looks button.on { border-color: var(--live); font-weight: 600; }
+  #soft-app .looks i { display: block; width: 34px; height: 34px; margin: 0 auto 6px; border-radius: 50%; background: linear-gradient(135deg, var(--a) 50%, var(--b) 50%); transition: transform .4s cubic-bezier(.3, 1.5, .5, 1); } #soft-app .looks button:hover i { transform: rotate(180deg); }
+  #soft-app :is(.md button, .tk, .mn-jars button, .looks button, .lw-set button):focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) { #soft-app :is(.tk, .md-f, .lw-s, .tk-cf, .mn-slip, .mn-jar, .looks i) { transition: none; } }

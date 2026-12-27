@@ -17,7 +17,7 @@ const shown = l => l.filter(x => !x.off).map(x => x.id), hidden = l => l.filter(
 const S = { profile: {}, categories: [cat('p', 'Personal'), cat('w', 'Work'), cat('f', 'Family')] };
 
 ok('an ordinary menu, with their own areas among their people', shown(items(S)),
-  ['home', 'day', 'calendar', 'tasks', 'you', 'family', 'area:w', 'vision', 'countdowns', 'notes']);
+  ['home', 'day', 'calendar', 'tasks', 'you', 'family', 'area:w', 'vision', 'countdowns', 'travel', 'money', 'notes']);
 ok('an area that would repeat a heading waits under More', hidden(items(S)), ['area:p', 'area:f', 'areas']);
 ok('and is told apart by name', items(S).find(x => x.id === 'area:f').label, 'Family area');
 ok('a room they renamed counts as a heading too', hidden(items({ profile: {}, categories: [cat('c', 'Our crew')] }, 'Our crew')), ['area:c', 'areas']);
@@ -29,7 +29,7 @@ ok('hidden is hidden, but never Home', hidden(l), ['notes', 'area:p']);
 ok('something deleted leaves no hole', l.some(x => /gone/.test(x.id)), false);
 const later = items({ profile: { menu: mine }, categories: S.categories.concat(cat('b', 'Business')) });
 ok('an area made after the order still turns up, and in view', later.find(x => x.id === 'area:b').off, false);
-ok('and nothing is lost or doubled', [later.length, new Set(later.map(x => x.id)).size], [14, 14]);
+ok('and nothing is lost or doubled', [later.length, new Set(later.map(x => x.id)).size], [16, 16]);
 
 ok('blocks and the week are one heading', /view === 'blocks' \? 'calendar'/.test(app), true);
 ok('goals, habits, routines, commitments and the shelf are one', /\[\['goals','Goals'\],\['habits','Habits'\],\['routines','Routines'\],\['commitments','Commitments'\],\['shelf','Shelf'\]\]/.test(app), true);
