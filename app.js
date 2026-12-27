@@ -17,7 +17,7 @@
   // KEEP IN STEP WITH version.json. The running copy compares itself against
   // that file on the server, so if the two drift the check either never fires
   // or fires forever. Both change together, every release.
-  const BUILD = '2026-12-27.10';
+  const BUILD = '2026-12-27.11';
 
   // --- Supabase client & auth ---------------------------------------------
   // The publishable key is public by design; row-level security is what keeps
@@ -349,10 +349,10 @@
     // Notes are for keeping, Park is for today's scratch. A note is
     // { id, kind:'text'|'list', title, body, items:[{id,text,done}],
     //   color, folder, tags:[string], pinned, archived, createdAt, updatedAt }
-    // A folder is the one place a note lives; tags cut across all of them.
-    // folder is null for anything not filed, which the shelf calls Inbox.
+    // area and sub are the one place a note lives, the same ones a task has;
+    // tags cut across all of them. folder is from before that, see the tidy.
     notes: [],
-    folders: [],       // { id, name }
+    folders: [],       // { id, name }, only until they have been sorted into areas
 
     // A routine is to habits what a block is to tasks: a container that happens
     // at a time and holds an ordered set of small things.
@@ -1710,7 +1710,7 @@
      every block, colour, count and menu that matches on the area goes on
      working without knowing sub areas exist. A sub that no longer belongs to
      the area a thing is in simply stops applying. */
-  const SUB_MAX = 30;
+  const SUB_MAX = 32;
   const subsOf = cid => ((S.categories || []).find(c => c.id === cid) || {}).subs || [];
   const subOf = x => (x && x.sub && subsOf(x.cat).find(s => s.id === x.sub)) || null;
   const inSub = (x, sid) => !sid || (subOf(x) || {}).id === sid;
@@ -4201,9 +4201,8 @@
      since untagged and tagged at once is always empty. */
   let tagSel = [];
   let tagEdit = null;         // { was, name } while a tag is being renamed
-  let openFolder = null;      // the folder being looked inside, or null for the shelf
-  let folderEdit = null;      // { id, name } while one is being renamed, '' id for a new one
-  let folderBusy = false;     // the shelf is showing its manage controls
+  let openFolder = null;      // 'area' or 'area|part' being looked inside, or null for the shelf
+  let folderEdit = null;      // { id, name, into } while one is being renamed, '' id for a new one
   let tagDraft = '';          // what is being typed into the tag box
   let newFolder = null;       // the name being typed for a folder made from the editor
 
@@ -4213,55 +4212,136 @@
 
   const notesAll = () => (S.notes || []);
 
-  /* ---- folders ----
-     A folder is the one home a note has, which is the whole difference from
-     a tag: every note is in exactly one, counts add up, and nothing is in
-     two places. Kept in a list of their own rather than derived from the
-     notes, because an empty folder is a real thing you want to be able to
-     make before you have anything to put in it. Tags are the opposite and
-     are derived, which is why they are not here. */
-  const FOLDER_MAX = 32;
-  const foldersAll = () => (S.folders || (S.folders = []));
-  const findFolder = id => foldersAll().find(f => f.id === id) || null;
-  const folderName = id => (findFolder(id) || {}).name || '';
-  const cleanFolder = s => String(s || '').trim().replace(/\s+/g, ' ').slice(0, FOLDER_MAX);
-  // Unfiled is not a folder, it is the absence of one. Calling it Inbox on
-  // screen is a label, not a row, so nobody can rename or delete it and find
-  // their loose notes have nowhere to be.
-  // Where a note actually lives, as opposed to where it claims to. A folder
-  // that has gone is the same as no folder at all.
-  const homeOf = n => (n && n.folder && findFolder(n.folder)) ? n.folder : null;
-  const notesIn = (id, list) => (list || notesAll()).filter(n => homeOf(n) === id);
+  /* ---- where a note lives ----
+     In an area, or in a part of one: the same folders the menu has, so there
+     is one filing system and not two. A note is in exactly one place, which is
+     the whole difference from a tag, and filing it here or on the area's own
+     page is the same act. A place is written 'area' or 'area|part'.
 
-  function folderAdd(name){
+     Notes used to have folders of their own, in S.folders with n.folder naming
+     one. They stay readable until their owner has said where each belongs,
+     which is what the tidy below is for, and nothing makes a new one. */
+  const FOLDER_MAX = SUB_MAX;
+  const homeOf = n => {
+    if (!n || !n.area || !(S.categories || []).some(c => c.id === n.area)) return null;
+    return n.area + (n.sub && subsOf(n.area).some(s => s.id === n.sub) ? '|' + n.sub : '');
+  };
+  // An area includes its parts, the same as it does everywhere else.
+  const notesIn = (key, list) => (list || notesAll()).filter(n => {
+    const h = homeOf(n);
+    return h === key || (!!h && !!key && key.indexOf('|') < 0 && h.split('|')[0] === key);
+  });
+  function folderName(key){
+    const p = String(key || '').split('|'), c = (S.categories || []).find(x => x.id === p[0]);
+    if (!c) return '';
+    return p[1] ? (subsOf(p[0]).find(s => s.id === p[1]) || {}).label || '' : c.label;
+  }
+  const folderPath = key => (String(key || '').indexOf('|') > 0 ? folderName(key.split('|')[0]) + ' \u203a ' : '') + folderName(key);
+  const cleanFolder = s => String(s || '').trim().replace(/\s+/g, ' ').slice(0, FOLDER_MAX);
+  // into is the area it goes inside, or '+own' for one that stands by itself.
+  function folderAdd(name, into){
     const nm = cleanFolder(name);
     if (!nm) return null;
-    const seen = foldersAll().find(f => tagKey(f.name) === tagKey(nm));
-    if (seen) return seen;                 // one spelling, same as tags
-    const f = { id: 'fd_' + uid8(), name: nm };
-    S.folders = foldersAll().concat([f]);
-    return f;
-  }
-  function folderRename(id, name){
-    const f = findFolder(id), nm = cleanFolder(name);
-    if (!f || !nm) return null;
-    const clash = foldersAll().find(x => x.id !== id && tagKey(x.name) === tagKey(nm));
-    if (clash){
-      // Renaming onto another folder merges them, the same as tags do.
-      notesIn(id).forEach(n => { n.folder = clash.id; touchNote(n); });
-      S.folders = foldersAll().filter(x => x.id !== id);
-      return clash;
+    if (into === '+own'){
+      let c = S.categories.find(x => tagKey(x.label) === tagKey(nm));
+      if (!c) S.categories.push(c = { id: 'c_' + uid8(), label: nm, color: freshColor() });
+      return c.id;
     }
-    f.name = nm;
-    return f;
+    const c = areaById(into);
+    return c ? c.id + '|' + subInto(c, nm) : null;
   }
-  // Losing a folder must never lose what was in it. Everything falls back to
-  // unfiled, which is where it would have been had the folder never existed.
-  function folderRemove(id){
-    const moved = notesIn(id);
-    moved.forEach(n => { n.folder = null; touchNote(n); });
-    S.folders = foldersAll().filter(f => f.id !== id);
-    return moved.length;
+  function folderRename(key, name){
+    const p = String(key).split('|'), l = subsOf(p[0]), s = l.find(x => x.id === p[1]), nm = cleanFolder(name);
+    if (!s || !nm) return null;
+    const clash = l.find(x => x !== s && tagKey(x.label) === tagKey(nm));
+    if (!clash){ s.label = nm; return key; }
+    // Renaming onto another merges them, the same as tags do.
+    refile(p[0], sid => sid === s.id ? [p[0], clash.id] : null);
+    areaById(p[0]).subs = l.filter(x => x !== s);
+    return p[0] + '|' + clash.id;
+  }
+
+  /* ---- the folders notes used to have ----
+     Shown once, to anybody who has some. Every folder arrives with the best
+     guess already chosen: the area or part of the same name, or a new part of
+     the area its notes were already shown in. Where there is no telling, it
+     asks. A note that was in a folder and also shown somewhere else is in two
+     places, and picking for her would be guessing, so that is asked as well. */
+  let tidy = null;            // { to: { folder: choice }, pick: { note: 'f' | 'a' }, tried }
+  const oldFolders = () => (S.folders || []).filter(f => f && f.id);
+  const oldNotes = f => notesAll().filter(n => n.folder === f.id);
+  const oldName = n => n.folder && !homeOf(n) ? (oldFolders().find(f => f.id === n.folder) || {}).name || '' : '';
+  function tidyGuess(f){
+    const k = tagKey(f.name), tally = {};
+    oldNotes(f).forEach(n => { const h = homeOf(n); if (h){ const c = h.split('|')[0]; tally[c] = (tally[c] || 0) + 1; } });
+    const most = Object.keys(tally).sort((x, y) => tally[y] - tally[x])[0];
+    const area = (S.categories || []).find(c => tagKey(c.label) === k);
+    if (area) return 'to:' + area.id;
+    const has = (S.categories || []).filter(c => subsOf(c.id).some(s => tagKey(s.label) === k)), c = has.find(x => x.id === most) || (has.length === 1 ? has[0] : null);
+    if (c) return 'to:' + c.id + '|' + subsOf(c.id).find(s => tagKey(s.label) === k).id;
+    return most && !has.length ? 'in:' + most : '';
+  }
+  // Where a choice would put things. A part not made yet has no id, so '+'.
+  function tidyLands(f, v){
+    if (!v || v === 'none') return null;
+    if (v.indexOf('to:') === 0) return v.slice(3);
+    if (v === 'own') return (S.categories.find(c => tagKey(c.label) === tagKey(f.name)) || { id: '+' }).id;
+    const cid = v.slice(3), s = subsOf(cid).find(x => tagKey(x.label) === tagKey(cleanFolder(f.name)));
+    return cid + '|' + (s ? s.id : '+');
+  }
+  // Being shown in an area and filed in a part of that area is one place, said twice.
+  const tidyTorn = f => {
+    const at = tidyLands(f, tidy.to[f.id]);
+    return !at ? [] : oldNotes(f).filter(n => { const h = homeOf(n); return h && h !== at && at.indexOf(h + '|') !== 0; });
+  };
+  function tidyOpen(){
+    tidy = { to: {}, pick: {}, tried: false };
+    oldFolders().forEach(f => { tidy.to[f.id] = tidyGuess(f); });
+    render();
+  }
+  function tidyHTML(){
+    const l = oldFolders();
+    let torn = [];
+    let h = '<div class="modal-back" data-tidyclose></div><div class="modal sit tidy"><div class="modal-h">One set of folders</div>' +
+      '<p class="ai-intro">Your note folders are moving in with the areas in your menu. Say where each one belongs. Nothing is deleted.</p>';
+    l.forEach(f => {
+      const v = tidy.to[f.id], n = oldNotes(f).length, opt = (x, t) => '<option value="' + esc(x) + '"' + (x === v ? ' selected' : '') + '>' + esc(t) + '</option>';
+      torn = torn.concat(tidyTorn(f).map(x => ({ n: x, f: f })));
+      h += '<label class="ty-row' + (tidy.tried && !v ? ' miss' : '') + '"><span><b>' + esc(f.name) + '</b><em>' + (n ? n + (n === 1 ? ' note' : ' notes') : 'empty') + '</em></span>' +
+        '<select data-tidyto="' + esc(f.id) + '">' + opt('', 'Choose where\u2026') +
+        (S.categories || []).map(c => '<optgroup label="' + esc(c.label) + '">' +
+          (subsOf(c.id).some(s => tagKey(s.label) === tagKey(cleanFolder(f.name))) ? '' : opt('in:' + c.id, c.label + ' \u203a ' + f.name + ' (new)')) +
+          subsOf(c.id).map(s => opt('to:' + c.id + '|' + s.id, c.label + ' \u203a ' + s.label)).join('') +
+          opt('to:' + c.id, c.label + ' itself') + '</optgroup>').join('') +
+        '<optgroup label="Somewhere else">' + opt('own', 'An area of its own') + opt('none', n ? 'Not filed, tagged ' + f.name : 'Nowhere, it is empty') + '</optgroup></select></label>';
+    });
+    if (torn.length) h += '<div class="rvbar-h">In two places at once</div><p class="setnote">Each note lives in one place now. Which is right?</p>' + torn.map(x => {
+      const p = tidy.pick[x.n.id], b = (k, t) => '<button data-tidypick="' + esc(x.n.id) + '|' + k + '" aria-pressed="' + (p === k) + '" class="' + (p === k ? 'on' : '') + '">' + esc(t) + '</button>';
+      return '<div class="ty-torn' + (tidy.tried && !p ? ' miss' : '') + '"><b>' + esc(noteHeadline(x.n) || 'A photo') + '</b><div>' + b('f', x.f.name) + b('a', folderPath(homeOf(x.n))) + '</div></div>';
+    }).join('');
+    return h + (tidy.tried ? '<p class="ty-need" role="status">Just the ones marked are left.</p>' : '') +
+      '<div class="modal-actions"><span style="flex:1"></span><button class="ghost" data-tidyclose>Not now</button><button class="go" data-tidygo>Move them</button></div></div>';
+  }
+  function tidyGo(){
+    const l = oldFolders().map(f => ({ f: f, v: tidy.to[f.id], notes: oldNotes(f), torn: tidyTorn(f) }));
+    if (l.some(x => !x.v || x.torn.some(n => !tidy.pick[n.id]))){
+      tidy.tried = true; render();
+      const m = app.querySelector('.tidy .miss'); if (m) m.scrollIntoView({ block: 'center' });
+      return;
+    }
+    markUndo(l.length === 1 ? 'Note folder moved' : l.length + ' note folders moved');
+    l.forEach(x => {
+      const key = x.v === 'none' ? null : x.v.indexOf('to:') === 0 ? x.v.slice(3) : folderAdd(x.f.name, x.v === 'own' ? '+own' : x.v.slice(3));
+      x.notes.forEach(n => {
+        n.folder = null;
+        // Staying where it was shown, or nowhere: the old name is kept as a tag.
+        if (!key || (x.torn.indexOf(n) >= 0 && tidy.pick[n.id] === 'a')){ noteAddTag(n, x.f.name); return; }
+        const p = key.split('|');
+        n.area = p[0]; n.sub = p[1] || null; noteDropTag(n, folderName(key));
+      });
+    });
+    S.folders = []; tidy = null; openFolder = null;
+    save(); render();
   }
 
   /* ---- tags ----
@@ -4308,7 +4388,7 @@
     if (!t || noteHasTag(n, t) || noteTags(n).length >= TAGS_PER_NOTE) return false;
     // A note filed in Recipes does not also need tagging Recipes. Two words
     // saying one thing is exactly the muddle that having both invites.
-    if (n.folder && tagKey(folderName(n.folder)) === tagKey(t)) return false;
+    if (homeOf(n) && tagKey(folderName(homeOf(n))) === tagKey(t)) return false;
     // Borrow the spelling already in play, so one tag never becomes two.
     const seen = tagsInUse().find(x => tagKey(x.tag) === tagKey(t));
     n.tags = noteTags(n).concat([seen ? seen.tag : t]);
@@ -4370,9 +4450,10 @@
   /* Filing a note where a tag already said it belonged drops the tag, for the
      same reason. This runs when the folder is chosen rather than quietly in
      the background, so the chip visibly goes as the folder is picked. */
-  function noteFile(n, folderId){
-    n.folder = folderId || null;
-    if (n.folder) noteDropTag(n, folderName(n.folder));
+  function noteFile(n, key){
+    const p = String(key || '').split('|');
+    n.area = p[0] || null; n.sub = p[1] || null; n.folder = null;
+    if (key) noteDropTag(n, folderName(key));
     touchNote(n);
   }
 
@@ -4397,7 +4478,7 @@
     S.notes = (S.notes || []).filter(x => x && typeof x === 'object');
     S.folders = (S.folders || []).filter(f => f && f.id);
     S.notes.forEach(x => {
-      if (x.folder && !findFolder(x.folder)){ x.folder = null; n++; }
+      if (x.folder && !S.folders.some(f => f.id === x.folder)){ x.folder = null; n++; }
     });
     return n;
   }
@@ -4414,7 +4495,7 @@
   function noteMatches(n, q){
     if (!q) return true;
     const hay = (n.title + ' ' + n.body + ' ' + noteTags(n).join(' ') + ' ' +
-      folderName(n.folder) + ' ' +
+      folderPath(homeOf(n)) + ' ' + oldName(n) + ' ' +
       (n.items || []).map(i => i.text).join(' ')).toLowerCase();
     return hay.indexOf(q) !== -1;
   }
@@ -4928,7 +5009,7 @@
     // is not the same kind of fact as what it is about, and two rows of
     // identical chips would say it was. Only outside the folder, since
     // inside it every card would carry the same word.
-    const home = !openFolder ? folderName(homeOf(n)) : '';
+    const at = homeOf(n), home = at === openFolder ? '' : openFolder ? folderName(at) : at ? folderPath(at) : oldName(n);
     if (home || tg.length) h += '<div class="note-tags">' +
       (home ? '<span class="in">' + esc(home) + '</span>' : '') +
       tg.slice(0, 2).map(t => '<span>' + esc(t) + '</span>').join('') +
@@ -4987,65 +5068,54 @@
     return h;
   }
 
-  /* The shelf: every folder, what is in it, and how much. This is the thing
-     a folder buys that a tag could not, so it leads rather than hiding behind
-     a filter. Unfiled notes get a row too, because a note with no home is
-     still somewhere and pretending otherwise is how things get lost. */
-  function folderRowHTML(id, name, list){
-    const inIt = notesIn(id, list);
-    const peek = inIt.slice(0, 3).map(n => n.title || noteHeadline(n) || 'Untitled').join(', ');
-    return '<button class="fldrow" data-folderopen="' + esc(id) + '">' +
-      '<span class="fldn">' + esc(name) + '</span>' +
-      '<span class="fldc">' + inIt.length + '</span>' +
-      '<em>' + (peek ? esc(peek) + (inIt.length > 3 ? ' and ' + (inIt.length - 3) + ' more' : '') : 'Empty') + '</em>' +
-      '</button>';
-  }
-
+  /* The shelf: the areas, with the parts of each that have something in them.
+     This is the thing a folder buys that a tag could not, so it leads rather
+     than hiding behind a filter. What is empty is one quiet line, there to be
+     opened and written in, not a screenful of rows saying nothing. */
+  const peekOf = l => l.slice(0, 3).map(n => n.title || noteHeadline(n) || 'Untitled').join(', ') + (l.length > 3 ? ' and ' + (l.length - 3) + ' more' : '');
+  const subRowHTML = (key, n) => '<button class="fldsub" data-folderopen="' + esc(key) + '"><span>' + esc(folderName(key)) + '</span><i>' + (n || 'empty') + '</i></button>';
   function shelfHTML(live){
-    let h = '';
-    if (foldersAll().length){
-      h += '<div class="fldlist">';
-      foldersAll().forEach(f => { h += folderRowHTML(f.id, f.name, live); });
-      h += '</div>';
-    }
-
-    if (folderEdit){
-      h += '<div class="ntagedit fldedit' + (foldersAll().length ? '' : ' first') + '">' +
-        '<input id="fd_name" type="text" maxlength="' + FOLDER_MAX + '" autocomplete="off" ' +
-        'placeholder="Folder name" value="' + esc(folderEdit.name) + '">' +
-        '<button class="go" data-foldersave>Save</button>' +
-        '<button class="linkish" data-foldercancel>Cancel</button>' +
-        '<small>' + (folderEdit.id
-          ? 'Renames it everywhere. The notes inside do not move.'
-          : 'A new folder, empty until you file something in it.') + '</small>' +
-        '</div>';
-      // Tags were doing a folder's job before folders existed, and retyping
-      // them would be daft. Offered here, where you have already said you
-      // want a folder, rather than sitting on the shelf forever.
-      if (!folderEdit.id){
-        const spare = tagsInUse(live)
-          .filter(t => !foldersAll().some(f => tagKey(f.name) === tagKey(t.tag)))
-          .slice(0, 6);
-        if (spare.length) h += '<div class="fldoffer">' +
-          '<p class="setnote">Or make one out of a tag you already use. Every note ' +
-          'carrying it moves in, and the tag comes off, since the folder now says it.</p>' +
-          '<div class="tagsug">' + spare.map(t =>
-            '<button data-folderfromtag="' + esc(t.tag) + '">' + esc(t.tag) + ' <span>' + t.n + '</span></button>').join('') +
-          '</div></div>';
-      }
-    } else {
-      h += '<div class="dayadd fldadd' + (foldersAll().length ? '' : ' first') + '">' +
-        '<button data-foldernew>+ New folder</button></div>';
-    }
+    const none = [];
+    let h = '', old = oldFolders();
+    if (old.length) h += '<div class="fldtidy"><p><b>Your note folders and your menu can be one thing now.</b> ' +
+      (old.length === 1 ? old[0].name + ' needs' : old.slice(0, 3).map(f => esc(f.name)).join(', ') + (old.length > 3 ? ' and ' + (old.length - 3) + ' more need' : ' need')) +
+      ' a home in your areas.</p><button class="go" data-tidyopen>Sort them out</button></div>';
+    const rows = (S.categories || []).map(c => {
+      const l = notesIn(c.id, live), subs = subsOf(c.id).map(s => [c.id + '|' + s.id, 0]).map(x => [x[0], notesIn(x[0], live).length]);
+      subs.filter(x => !x[1]).forEach(x => none.push(x[0]));
+      if (!l.length){ none.push(c.id); return ''; }
+      const full = subs.filter(x => x[1]);
+      return '<div class="fldset" style="--ac:' + catColor(c.id) + '"><button class="fldrow" data-folderopen="' + esc(c.id) + '"><span class="fldn"><i></i>' + esc(c.label) + '</span>' +
+        '<span class="fldc">' + l.length + '</span>' + (full.length ? '' : '<em>' + esc(peekOf(l)) + '</em>') + '</button>' +
+        full.map(x => subRowHTML(x[0], x[1])).join('') + '</div>';
+    }).join('');
+    if (rows) h += '<div class="fldlist">' + rows + '</div>';
+    if (none.length) h += '<div class="fldnone"><span>' + (rows ? 'Nothing in these yet' : 'File a note in') + '</span>' +
+      none.map(k => '<button data-folderopen="' + esc(k) + '">' + esc(folderPath(k)) + '</button>').join('') + '</div>';
+    return h + (folderEdit && !folderEdit.id ? folderFormHTML(live) : '<div class="dayadd fldadd"><button data-foldernew>+ New folder</button></div>');
+  }
+  function folderFormHTML(live){
+    const f = folderEdit;
+    let h = '<div class="ntagedit fldedit"><input id="fd_name" type="text" maxlength="' + FOLDER_MAX + '" autocomplete="off" placeholder="Folder name" aria-label="Folder name" value="' + esc(f.name) + '">' +
+      (f.id ? '' : '<select id="fd_in" aria-label="Where it goes">' + folderInto(f.into) + '</select>') +
+      '<button class="go" data-foldersave>Save</button><button class="linkish" data-foldercancel>Cancel</button>' +
+      '<small>' + (f.id ? 'Renames it in your menu too. What is inside does not move.' : 'It turns up in your menu as well, so tasks and goals can live there too.') + '</small></div>';
+    // Tags were doing a folder's job before folders existed, and retyping
+    // them would be daft. Offered once she has said she wants a folder.
+    const spare = f.id ? [] : tagsInUse(live).filter(t => !S.categories.some(c => tagKey(c.label) === tagKey(t.tag) || subsOf(c.id).some(s => tagKey(s.label) === tagKey(t.tag)))).slice(0, 6);
+    if (spare.length) h += '<div class="fldoffer"><p class="setnote">Or make one out of a tag you already use. Notes carrying it move in, unless they are filed somewhere else already.</p>' +
+      '<div class="tagsug">' + spare.map(t => '<button data-folderfromtag="' + esc(t.tag) + '">' + esc(t.tag) + ' <span>' + t.n + '</span></button>').join('') + '</div></div>';
     return h;
   }
+  const folderInto = on => (S.categories || []).map(c => '<option value="' + esc(c.id) + '"' + (c.id === on ? ' selected' : '') + '>Inside ' + esc(c.label) + '</option>').join('') +
+    '<option value="+own"' + (on === '+own' || !(S.categories || []).length ? ' selected' : '') + '>An area of its own</option>';
 
   function notesView(now){
     const q = noteSearch.trim().toLowerCase();
     const all = notesAll().filter(n => !!n.archived === notesArchived);
     // A folder that has been deleted from under the view, or an archive with
     // nothing of it in, should not strand you inside a room that is not there.
-    if (openFolder && !findFolder(openFolder)) openFolder = null;
+    if (openFolder && !folderName(openFolder)) openFolder = folderName(openFolder.split('|')[0]) ? openFolder.split('|')[0] : null;
     if (notesArchived) openFolder = null;
     // Inside a folder, everything below works on that folder alone: the tag
     // chips, their counts, the search. A tag is a cut across the folders when
@@ -5061,36 +5131,24 @@
       : live.filter(n => selReal().every(t => noteHasTag(n, t)));
     const shown = inTag.filter(n => noteMatches(n, q));
     const archivedCount = notesAll().filter(n => n.archived).length;
-    // The shelf is what you get when you have not asked for anything narrower.
-    // Declared before the board, which reads it: the other way round is a
-    // temporal dead zone that node --check is perfectly happy with.
-    const onShelf = !inFolder && !notesArchived && !selReal().length && !selOn('__none') && !q;
-    // On the shelf the folders speak for what is in them, so the board below
-    // shows what is not in one. Pinned notes come through wherever they live,
-    // because a pin means keep this in front of me and a folder should not
-    // quietly take that away.
-    const board = onShelf ? shown.filter(n => !homeOf(n) || n.pinned) : shown;
+    // Nothing narrower asked for, so the folders speak for what is in them and
+    // the board below shows what is not in one. Pinned notes come through
+    // wherever they live, because a pin means keep this in front of me and a
+    // folder should not quietly take that away.
+    const atRest = !notesArchived && !selReal().length && !selOn('__none') && !q, onShelf = !inFolder && atRest;
+    const parts = inFolder && openFolder.indexOf('|') < 0 ? subsOf(openFolder) : [];
+    const board = atRest ? shown.filter(n => homeOf(n) === openFolder || n.pinned) : shown;
     const pinned = board.filter(n => n.pinned);
     const rest = board.filter(n => !n.pinned);
 
     let h = '';
     if (inFolder){
-      h += '<div class="fldhead">' +
-        '<button class="fldback" data-foldershelf>\u2190 All folders</button>' +
-        '<div class="fldtop">' +
-          '<span class="fldname">' + esc(folderName(openFolder)) +
-            ' <span class="tcount">' + live.length + '</span></span>' +
-          '<span class="fldacts">' +
-            '<button data-folderrename="' + esc(openFolder) + '">Rename</button>' +
-            '<button class="danger" data-folderdelete="' + esc(openFolder) + '">Delete</button>' +
-          '</span>' +
-        '</div></div>';
-      if (folderEdit && folderEdit.id === openFolder)
-        h += '<div class="ntagedit">' +
-          '<input id="fd_name" type="text" maxlength="' + FOLDER_MAX + '" autocomplete="off" value="' + esc(folderEdit.name) + '">' +
-          '<button class="go" data-foldersave>Save</button>' +
-          '<button class="linkish" data-foldercancel>Cancel</button>' +
-          '<small>Renames it everywhere. The notes inside do not move.</small></div>';
+      const up = openFolder.split('|'), isSub = up.length > 1;
+      h += '<div class="fldhead"><button class="fldback" ' + (isSub ? 'data-folderopen="' + esc(up[0]) + '">\u2190 ' + esc(folderName(up[0])) : 'data-foldershelf>\u2190 All notes') + '</button>' +
+        '<div class="fldtop"><span class="fldname">' + esc(folderName(openFolder)) + ' <span class="tcount">' + live.length + '</span></span>' +
+        '<span class="fldacts">' + (isSub ? '<button data-folderrename="' + esc(openFolder) + '">Rename</button><button class="danger" data-subdel="' + esc(openFolder) + '">Remove</button>' : '') +
+        '<button data-room="areas:' + esc(openFolder) + '">Everything in ' + esc(folderName(openFolder)) + '</button></span></div></div>';
+      if (folderEdit && folderEdit.id === openFolder) h += folderFormHTML(live);
     }
     if (!notesArchived){
       h += '<div class="notenew">'+
@@ -5109,11 +5167,12 @@
     }
     if (!notesArchived) h += tagBarHTML(live);
     if (onShelf) h += shelfHTML(all);
+    if (atRest && parts.length) h += '<div class="fldset in">' + parts.map(s => subRowHTML(openFolder + '|' + s.id, notesIn(openFolder + '|' + s.id, all).length)).join('') + '</div>';
     if (notesAll().length >= 5 || q)
       h += '<div class="notesearch"><input id="nt_search" type="search" placeholder="Search notes…" '+
         'autocomplete="off" value="'+esc(noteSearch)+'"></div>';
 
-    if (!board.length && !(onShelf && foldersAll().length)){
+    if (!board.length && (!atRest || !all.length || (inFolder && !live.length))){
       h += '<p class="park-empty">' + (q
         ? 'Nothing matches “'+esc(noteSearch)+'”' + (selReal().length ? ' in ' + esc(selWords()) : '') + '.'
         : notesArchived
@@ -5134,8 +5193,8 @@
     }
     if (rest.length){
       // Named only when there is something above it to be distinguished from.
-      const title = onShelf && foldersAll().length ? 'Not in a folder' : 'Everything else';
-      if (pinned.length || (onShelf && foldersAll().length))
+      const title = onShelf ? 'Not filed yet' : atRest && live.some(n => homeOf(n) !== openFolder) ? 'The rest of ' + esc(folderName(openFolder)) : 'Everything else';
+      if (pinned.length || title !== 'Everything else')
         h += '<h2>' + title + ' <span class="tcount">'+rest.length+'</span></h2>';
       h += '<div class="noteboard">'+rest.map(noteCardHTML).join('')+'</div>';
     }
@@ -5184,19 +5243,13 @@
     /* Tags replaced the category this used to ask for. The category only ever
        mattered at the moment a note became a task, and catFromTags works that
        out from a tag that names one, so there is nothing left to ask. */
-    h += '<label class="fld"><span>Folder</span><select id="ne_folder">' +
-      '<option value=""' + (!n.folder ? ' selected' : '') + '>Inbox</option>' +
-      foldersAll().map(f => '<option value="' + esc(f.id) + '"' +
-        (f.id === n.folder ? ' selected' : '') + '>' + esc(f.name) + '</option>').join('') +
-      '<option value="__new">New folder\u2026</option>' +
-      '</select></label>';
+    h += '<label class="fld"><span>Where does this live?</span><select id="ne_area"><option value="">Not filed yet' + (oldName(n) ? ' (was in ' + esc(oldName(n)) + ')' : '') + '</option>' +
+      catOpts(homeOf(n) || '') + '<option value="__new"' + (newFolder !== null ? ' selected' : '') + '>New folder\u2026</option></select></label>';
     if (newFolder !== null)
       h += '<div class="ne-newfld"><input id="ne_newfolder" type="text" maxlength="' + FOLDER_MAX + '" ' +
-        'autocomplete="off" placeholder="What is it called?" value="' + esc(newFolder) + '">' +
+        'autocomplete="off" placeholder="What is it called?" aria-label="Name of the new folder" value="' + esc(newFolder) + '">' +
+        '<select id="ne_newin" aria-label="Where it goes">' + folderInto((homeOf(n) || '').split('|')[0] || (S.categories[0] || {}).id) + '</select>' +
         '<button class="ghost" data-foldermake>Make it</button></div>';
-
-    h += '<label class="fld"><span>Show it in an area</span><select id="ne_area"><option value="">None</option>' +
-      catOpts(n.area ? catKey({ cat: n.area, sub: n.sub }) : '') + '</select></label>';
 
     const tg = noteTags(n), room = tg.length < TAGS_PER_NOTE;
     h += '<div class="fld"><span>Tags</span><div class="ne-tags">' +
@@ -5218,7 +5271,7 @@
       // to create it is a suggestion sitting right there.
       const sug = tagsInUse()
         .filter(x => !noteHasTag(n, x.tag) && (!k || tagKey(x.tag).indexOf(k) !== -1) &&
-                     !(n.folder && tagKey(x.tag) === tagKey(folderName(n.folder))))
+                     !(homeOf(n) && tagKey(x.tag) === tagKey(folderName(homeOf(n)))))
         .slice(0, 8);
       if (sug.length) h += '<div class="tagsug">' + sug.map(x =>
         '<button data-notetagpick="' + esc(x.tag) + '">' + esc(x.tag) + '</button>').join('') + '</div>';
@@ -5259,10 +5312,6 @@
     if (g('ne_body'))  noteEdit.body  = g('ne_body').value.slice(0, 8000);
     if (g('ne_tag'))   tagDraft       = g('ne_tag').value;
     if (g('ne_newfolder')) newFolder  = g('ne_newfolder').value;
-    if (g('ne_area')){
-      const p = g('ne_area').value ? catPick(g('ne_area').value) : { cat: null, sub: null };
-      noteEdit.area = p.cat; noteEdit.sub = p.sub;
-    }
     (noteEdit.items || []).forEach(i => {
       const el = document.querySelector('[data-noteitemtext="'+i.id+'"]');
       if (el) i.text = el.value.slice(0, 200);
@@ -12388,7 +12437,7 @@
   };
   const MODAL_IDS = ['e_title','e_note','e_cat','e_allday','e_start','e_end','e_repeat','e_date','e_monthday','s_name',
     'te_title','te_note','te_cat','te_prio','te_rep','te_due','te_when','te_mins','te_at','te_monthday','tk_when','tk_mins',
-    'ne_title','ne_body','ne_folder','ne_area','he_cat','ne_tag','ne_newfolder','ne_newitem','rk_edit','s_tz','s_voicename','s_wxplace'];
+    'ne_title','ne_body','ne_area','he_cat','ne_tag','ne_newfolder','ne_newin','ne_newitem','rk_edit','s_tz','s_voicename','s_wxplace'];
   const clearModalDrafts = () => { MODAL_IDS.forEach(clearDraft); tagDraft = ''; newFolder = null; };
 
   function paint(h){
@@ -12709,6 +12758,7 @@
     if (editing) h += editorHTML();
     if (taskEdit) h += taskEditorHTML();
     if (areaMove) h += areaMoveHTML();
+    if (tidy) h += tidyHTML();
     if (habEdit) h += habitEditorHTML();
     if (cdEdit) h += countdownEditorHTML();
     if (visEdit) h += visionEditorHTML();
@@ -14873,7 +14923,7 @@
     h += row('Tasks', tasks.length);
     h += row('Tasks set to repeat', reps.length);
     h += row('Notes', notes.length);
-    h += row('Folders', (S0.folders || []).length);
+    h += row('Old note folders still to sort', (S0.folders || []).length);
     h += row('Notes with a photo on them', withPics.length);
     h += row('Photos recorded in all', pics);
     if (pics) h += row('Most recent photo', withPics[withPics.length - 1].images.slice(-1)[0].path);
@@ -16599,11 +16649,15 @@
       noteSearch = ''; clearDraft('nt_search'); render(); return;
     }
     if (t('[data-foldernew]')){
-      folderEdit = { id: '', name: '' };
-      clearDraft('fd_name'); render();
+      folderEdit = { id: '', name: '', into: (S.categories[0] || {}).id || '+own' };
+      clearDraft('fd_name'); clearDraft('fd_in'); render();
       const f = document.getElementById('fd_name'); if (f) f.focus();
       return;
     }
+    if (t('[data-tidyopen]')){ tidyOpen(); return; }
+    if (t('[data-tidyclose]')){ tidy = null; render(); return; }
+    if (t('[data-tidygo]')){ tidyGo(); return; }
+    if ((m = t('[data-tidypick]'))){ const p = m.dataset.tidypick.split('|'); tidy.pick[p[0]] = p[1]; render(); return; }
     if ((m = t('[data-folderrename]'))){
       const id = m.dataset.folderrename;
       folderEdit = { id: id, name: folderName(id) };
@@ -16617,41 +16671,33 @@
       const el = document.getElementById('fd_name');
       const name = cleanFolder(el ? el.value : folderEdit.name);
       if (!name){ if (el) el.focus(); return; }
+      const into = (document.getElementById('fd_in') || {}).value || folderEdit.into;
       markUndo(folderEdit.id ? 'Folder renamed' : 'Folder made');
-      const f = folderEdit.id ? folderRename(folderEdit.id, name) : folderAdd(name);
-      // Renaming onto another folder merges them, so follow the survivor
-      // rather than sitting inside a folder that no longer exists.
-      if (openFolder && f) openFolder = f.id;
-      folderEdit = null; clearDraft('fd_name'); save(); render(); return;
-    }
-    if ((m = t('[data-folderdelete]'))){
-      // No dialog, the same as everywhere else here. The notes are not going
-      // anywhere, which is the part worth being sure of.
-      const id = m.dataset.folderdelete;
-      if (!findFolder(id)) return;
-      markUndo('Folder deleted');
-      folderRemove(id);
-      openFolder = null; folderEdit = null; save(); render(); return;
+      // Renaming onto another merges them, so this follows the survivor, and a
+      // new one opens, because the next thing is putting something in it.
+      const key = folderEdit.id ? folderRename(folderEdit.id, name) : folderAdd(name, into);
+      if (key) openFolder = key;
+      folderEdit = null; clearDraft('fd_name'); clearDraft('fd_in'); save(); render(); return;
     }
     if ((m = t('[data-folderfromtag]'))){
-      // The tag was already doing a folder's job. Move everything carrying it
-      // in, and drop the tag, because the folder now says it.
-      const tag = m.dataset.folderfromtag;
+      // The tag was already doing a folder's job. A note filed somewhere else
+      // keeps its place and its tag, because it can only be in one.
+      const tag = m.dataset.folderfromtag, into = (document.getElementById('fd_in') || {}).value || folderEdit.into;
       markUndo('Folder made from a tag');
-      const f = folderAdd(tag);
-      if (f) notesAll().forEach(n => { if (noteHasTag(n, tag)) noteFile(n, f.id); });
-      save(); render(); return;
+      const key = folderAdd(tag, into);
+      if (key) notesAll().forEach(n => { if (noteHasTag(n, tag) && (!homeOf(n) || homeOf(n) === into)) noteFile(n, key); });
+      folderEdit = null; clearDraft('fd_name'); clearDraft('fd_in'); save(); render(); return;
     }
     if (t('[data-foldermake]')){
       noteSync();
       const name = cleanFolder(newFolder);
       if (!name){ const el = document.getElementById('ne_newfolder'); if (el) el.focus(); return; }
-      const f = folderAdd(name);
-      if (noteEdit && f) noteFile(noteEdit, f.id);
+      const key = folderAdd(name, (document.getElementById('ne_newin') || {}).value || '+own');
+      if (noteEdit && key) noteFile(noteEdit, key);
       // The select is still sitting on the New folder command it was put on
       // to get here. Left as a draft it gets written straight back over the
       // folder that was just chosen.
-      newFolder = null; clearDraft('ne_newfolder'); clearDraft('ne_folder');
+      newFolder = null; ['ne_newfolder', 'ne_newin', 'ne_area'].forEach(clearDraft);
       save(); render(); return;
     }
     if ((m = t('[data-notetagfilter]'))){
@@ -17002,14 +17048,15 @@
     if (editing && (e.target.id === 'e_repeat' || e.target.id === 'e_allday')){ syncEditor(); render(); return; }
     // The days only exist for a weekly task, so choosing weekly has to redraw
     // or the picker never turns up.
-    if (noteEdit && e.target.id === 'ne_folder'){
+    if (noteEdit && e.target.id === 'ne_area'){
       noteSync();
       if (e.target.value === '__new'){ newFolder = ''; }
-      else { newFolder = null; noteFile(noteEdit, e.target.value || null); }
-      clearDraft('ne_folder'); save(); render();
+      else { newFolder = null; noteFile(noteEdit, e.target.value); }
+      clearDraft('ne_area'); save(); render();
       const f = document.getElementById('ne_newfolder'); if (f) f.focus();
       return;
     }
+    if (tidy && e.target.dataset && e.target.dataset.tidyto){ tidy.to[e.target.dataset.tidyto] = e.target.value; render(); return; }
     if (e.target.id === 'tk_rep'){ addRep = e.target.value; render(); }
     // No render: nothing on the screen changes with it, and redrawing would
     // throw away the name she has already typed beside it.
@@ -17113,6 +17160,7 @@
     if (e.key === 'Enter' && e.target.id === 'ne_newfolder'){ e.preventDefault(); const b = app.querySelector('[data-foldermake]'); if (b) b.click(); return; }
     if (e.key === 'Enter' && e.target.id === 'ar_subname'){ e.preventDefault(); subSave(); return; }
     if (e.key === 'Escape' && napFor){ napFor = null; napErr = ''; render(); return; }
+    if (e.key === 'Escape' && tidy){ tidy = null; render(); return; }
     if (e.key === 'Escape' && areaMove){ areaMove = null; render(); return; }
     if (e.key === 'Escape' && visWords){ visWords = null; render(); return; }
     if (e.key === 'Escape' && subName){ subName = null; clearDraft('ar_subname'); render(); return; }
@@ -17357,7 +17405,7 @@
 
   function userBusy(){
     const ae = document.activeElement;
-    return !!((homeEdit && view === 'home') || editing || settingsOpen || aiOpen || goalAI || ob || taskEdit || napFor || visWords || subName || areaMove || af || noteEdit || habEdit || restoring || searchOpen || tomorrowOpen || !!askChanges || !!sitting || !!morning ||
+    return !!((homeEdit && view === 'home') || editing || settingsOpen || aiOpen || goalAI || ob || taskEdit || napFor || visWords || subName || areaMove || af || tidy || folderEdit || noteEdit || habEdit || restoring || searchOpen || tomorrowOpen || !!askChanges || !!sitting || !!morning ||
       (ae && (ae.tagName === 'INPUT' || ae.tagName === 'SELECT' || ae.tagName === 'TEXTAREA')));
   }
   function applyUpdate(tries){

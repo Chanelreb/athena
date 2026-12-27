@@ -4370,3 +4370,47 @@
   #soft-app:has(.undobar) .modal.sit.brief { padding-bottom: 74px; }
   @media (max-width: 480px){ #soft-app .br-it div { gap: 6px; } #soft-app .br-it button { padding: 0 11px; } #soft-app .brief .modal-actions { gap: 7px; } #soft-app .brief .modal-actions button { padding-left: 13px; padding-right: 13px; font-size: 14px; } #soft-app .brief .modal-actions > span { display: none; } #soft-app .brief .modal-actions .go { flex: 1; } }
   #soft-app .brief .modal-actions button { white-space: nowrap; }
+
+  /* ---- notes in the same folders as everything else ---- */
+  #soft-app .fldset { border: 1px solid var(--line); border-radius: 14px; background: var(--raise); overflow: hidden; }
+  #soft-app .fldset .fldrow { background: none; border: 0; border-radius: 0; }
+  #soft-app .fldset .fldn i { display: inline-block; width: 10px; height: 10px; margin-right: 10px; border-radius: 4px; background: var(--ac); }
+  #soft-app .fldset .fldrow em { padding-left: 20px; }
+  #soft-app .fldsub {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; padding: 8px 15px 8px 35px;
+    border: 0; border-top: 1px solid var(--line); background: none; color: var(--text); font: inherit; font-size: 14.5px; text-align: left; cursor: pointer;
+  }
+  #soft-app .fldsub i { font-style: normal; font-size: 13px; color: var(--dim); }
+  #soft-app .fldset :is(.fldrow, .fldsub):hover { background: color-mix(in srgb, var(--ac, var(--live)) 13%, transparent); }
+  #soft-app .fldset :is(.fldrow, .fldsub):focus-visible { outline: 2px solid var(--live); outline-offset: -2px; }
+  #soft-app .fldset.in { margin: 0 0 18px; }
+  #soft-app .fldset.in .fldsub { padding-left: 15px; }
+  #soft-app .fldset.in .fldsub:first-child { border-top: 0; }
+  #soft-app .fldnone { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 14px 0 0; }
+  #soft-app .fldnone span { flex: 1 0 100%; font-size: 13.5px; color: var(--dim); }
+  #soft-app .fldnone button { min-height: 36px; padding: 0 13px; border: 1px solid var(--line); border-radius: 11px; background: none; color: var(--text); font: inherit; font-size: 13.5px; cursor: pointer; }
+  #soft-app .fldadd { margin-top: 14px; }
+  #soft-app .fldtidy { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin: 0 0 14px; padding: 16px 18px; border-radius: 16px; background: var(--butter); }
+  #soft-app .fldtidy p { flex: 1 1 240px; margin: 0; font-size: 15px; line-height: 1.5; }
+  #soft-app .fldacts { flex-wrap: wrap; }
+  #soft-app .fldacts button { min-height: 30px; color: var(--dim); }
+  #soft-app .fldedit select, #soft-app .ne-newfld select, #soft-app .ty-row select {
+    min-width: 0; padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--raise); color: var(--text); font: inherit; font-size: 15px;
+  }
+  #soft-app .ne-newfld { flex-wrap: wrap; }
+  #soft-app .modal.sit.tidy { width: min(560px, calc(100vw - 24px)); }
+  #soft-app .ty-row { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-top: 1px solid var(--line); }
+  #soft-app .ty-row > span { flex: 1 1 40%; min-width: 0; overflow-wrap: anywhere; }
+  #soft-app .ty-row b, #soft-app .ty-torn b { display: block; font-weight: 600; font-size: 15.5px; }
+  #soft-app .ty-row em { font-style: normal; font-size: 13.5px; color: var(--dim); }
+  #soft-app .ty-row select { flex: 1 1 60%; }
+  #soft-app .ty-torn { padding: 12px 0; border-top: 1px solid var(--line); }
+  #soft-app .ty-torn div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  #soft-app .ty-torn button { min-height: 40px; padding: 0 14px; border: 1px solid var(--line); border-radius: 11px; background: var(--raise); color: var(--text); font: inherit; font-size: 14px; cursor: pointer; }
+  #soft-app .ty-torn button.on { background: var(--live); border-color: var(--live); color: var(--on-live); }
+  #soft-app .ty-row.miss select, #soft-app .ty-torn.miss div { outline: 2px solid var(--live); outline-offset: 3px; border-radius: 10px; }
+  #soft-app .ty-need { margin: 14px 0 0; font-size: 14.5px; color: var(--live); }
+  @media (max-width: 480px){ #soft-app .ty-row { flex-direction: column; align-items: stretch; gap: 8px; } #soft-app .ty-row > span, #soft-app .ty-row select { flex: none; } }
+  #soft-app .fldtidy .go { min-height: 42px; padding: 0 18px; border: 0; border-radius: 11px; background: var(--live); color: var(--on-live); font: inherit; font-size: 14.5px; font-weight: 600; cursor: pointer; }
+  #soft-app .ne-newfld { margin-bottom: 14px; }
+  #soft-app .tidy .setnote { margin-bottom: 12px; }
