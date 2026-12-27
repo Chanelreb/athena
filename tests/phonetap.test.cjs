@@ -54,7 +54,7 @@ ok('and neither does the old name', /\bnoClick\b(?!At)/.test(A), false);
 // Losing one means a swipe or a drop quietly opens whatever was under the finger,
 // which is the bug this flag exists to prevent.
 ok('all seven gestures go through the helper',
-  (A.match(/swallowNextClick\(\)/g) || []).length, 7);
+  (A.match(/swallowNextClick\(\)/g) || []).length, 8);
 ok('and the click handler asks before doing anything else',
   /addEventListener\('click', e => \{\s*\n\s*if \(clickWasOurs\(\)\)\{ e\.preventDefault\(\); return; \}/.test(A), true);
 

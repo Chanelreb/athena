@@ -4316,3 +4316,57 @@
   #soft-app .hw-wall .k-note .vb-t { font-size: 13.5px; line-height: 1.4; }
   #soft-app .hw-wall .k-word .vb-t { font-size: 22px; }
   #soft-app .hw-wall cite { margin-top: 6px; font-size: 12px; }
+
+  /* ---- areas as folders ---- */
+  /* These two hang off the shell, outside the app, so they carry their own tokens. */
+  .af-ghost, #ath-drop { --bg: #2C2932; --text: #EFEAE5; --live: #E5A87E; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  html[data-theme="light"] :is(.af-ghost, #ath-drop) { --bg: #FFFFFF; --text: #1B1A1E; --live: #A05F5C; }
+  .af-ghost {
+    position: fixed; left: 0; top: 0; z-index: 90; pointer-events: none; padding: 9px 16px; border-radius: 13px;
+    background: var(--live); color: var(--on-live); font-size: 14.5px; font-weight: 600; box-shadow: 0 10px 28px rgba(20,18,24,.28);
+  }
+  #ath-drop {
+    position: fixed; left: 50%; bottom: calc(28px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 89; width: min(360px, calc(100vw - 40px));
+    padding: 18px; border: 2px dashed var(--live); border-radius: 18px; background: var(--bg); color: var(--text); font-size: 15px; text-align: center;
+  }
+  .af-on, .af-on button { cursor: grabbing !important; }
+  :is(#ath-house, #soft-app) .af-over, #ath-drop.af-over { outline: 2.5px solid var(--live) !important; outline-offset: -1px; background: var(--blush) !important; color: var(--text) !important; }
+  #soft-app .fm-subs.af-over { border-radius: 18px; outline-offset: 8px; background: none !important; }
+  #soft-app .af-say { margin: 0 0 6px; font-size: 15px; line-height: 1.5; }
+  #soft-app .af-modal .modal-actions { margin-top: 18px; }
+  #soft-app .af-list { display: grid; gap: 8px; margin-bottom: 12px; }
+  #soft-app .af-list button {
+    display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 14px; border: 1px solid var(--line); border-radius: 13px;
+    background: var(--raise); color: var(--text); font: inherit; font-size: 15px; text-align: left; cursor: pointer;
+  }
+
+  /* ---- the briefing ---- */
+  #soft-app .modal.sit.brief { width: min(600px, calc(100vw - 24px)); }
+  #soft-app .br-top { display: flex; align-items: flex-start; gap: 12px; }
+  #soft-app .br-top > div { flex: 1; min-width: 0; }
+  #soft-app .br-top h2 { margin: 0 0 8px; font-family: var(--serif); font-weight: 400; font-size: 32px; line-height: 1.1; letter-spacing: 0; text-transform: none; color: var(--text); }
+  #soft-app .br-top h2 em { color: var(--live); }
+  #soft-app .br-top p { margin: 0 0 8px; font-size: 15.5px; line-height: 1.55; color: var(--text); }
+  #soft-app .br-list { display: grid; gap: 10px; }
+  #soft-app .br-it { padding: 13px 15px; border-radius: 16px; background: var(--raise); }
+  #soft-app .br-it.hot { background: var(--blush); }
+  #soft-app .br-it b { display: block; font-weight: 600; font-size: 15.5px; overflow-wrap: anywhere; }
+  #soft-app .br-it small { display: block; margin: 2px 0 10px; font-size: 13.5px; color: var(--dim); }
+  #soft-app .br-it div { display: flex; flex-wrap: wrap; gap: 8px; }
+  #soft-app .br-it button {
+    min-height: 38px; padding: 0 14px; border: 1px solid var(--line); border-radius: 11px; background: var(--bg); color: var(--text); font: inherit; font-size: 14px; cursor: pointer;
+  }
+  #soft-app .br-it button.yes { border-color: var(--live); color: var(--live); font-weight: 600; }
+  #soft-app .br-more { margin: 10px 2px 0; font-size: 13.5px; color: var(--dim); }
+  #soft-app .br-said { margin: 0 0 6px; font-size: 15px; }
+  #soft-app .br-rocks { list-style: none; counter-reset: br; margin: 0; padding: 4px 16px; border-radius: 16px; background: var(--butter); }
+  #soft-app .br-rocks li { counter-increment: br; position: relative; padding: 11px 0 11px 34px; border-top: 1px solid var(--line); }
+  #soft-app .br-rocks li:first-child { border-top: 0; }
+  #soft-app .br-rocks li::before { content: counter(br); position: absolute; left: 4px; top: 7px; font-family: var(--serif); font-style: italic; font-size: 22px; color: var(--live); }
+  #soft-app .br-rocks b { display: block; font-weight: 600; font-size: 15.5px; overflow-wrap: anywhere; }
+  #soft-app .br-rocks small { font-size: 13.5px; color: var(--dim); }
+  #soft-app .br-rocks .done b { text-decoration: line-through; color: var(--dim); }
+  #soft-app .br-shift { display: inline-block; margin: 16px 0 4px; }
+  #soft-app:has(.undobar) .modal.sit.brief { padding-bottom: 74px; }
+  @media (max-width: 480px){ #soft-app .br-it div { gap: 6px; } #soft-app .br-it button { padding: 0 11px; } #soft-app .brief .modal-actions { gap: 7px; } #soft-app .brief .modal-actions button { padding-left: 13px; padding-right: 13px; font-size: 14px; } #soft-app .brief .modal-actions > span { display: none; } #soft-app .brief .modal-actions .go { flex: 1; } }
+  #soft-app .brief .modal-actions button { white-space: nowrap; }

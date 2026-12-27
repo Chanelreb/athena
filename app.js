@@ -17,7 +17,7 @@
   // KEEP IN STEP WITH version.json. The running copy compares itself against
   // that file on the server, so if the two drift the check either never fires
   // or fires forever. Both change together, every release.
-  const BUILD = '2026-12-27.9';
+  const BUILD = '2026-12-27.10';
 
   // --- Supabase client & auth ---------------------------------------------
   // The publishable key is public by design; row-level security is what keeps
@@ -610,12 +610,13 @@
   function doUndo(){
     if (!undoState) return;
     S = Object.assign(blank(), JSON.parse(undoState.snap));
+    const back = undoState.back;
     undoState = null; clearTimeout(undoTimer);
     // Setup claims `ob` the first time it draws, and holds it. Undoing back
     // to a week that plainly does not need setting up has to let that go, or
     // the data comes back behind a welcome screen that will not leave.
     if (ob && !ob.rerun && S.profile && S.profile.onboarded) ob = null;
-    save(); render();
+    save(); if (back) goRoom(back); else render();
   }
 
   /* ---------- theme ----------
@@ -1228,6 +1229,7 @@
         t: o.title != null ? o.title : evt.title,
         n: o.note  != null ? o.note  : evt.note,
         c: o.cat   != null ? o.cat   : evt.cat,
+        sub: o.cat != null && o.cat !== evt.cat ? o.sub || null : evt.sub || null,
         allDay: evt.allDay,
         s: o.start != null ? o.start : evt.start,
         e: o.end   != null ? o.end   : evt.end
@@ -1713,6 +1715,16 @@
   const subOf = x => (x && x.sub && subsOf(x.cat).find(s => s.id === x.sub)) || null;
   const inSub = (x, sid) => !sid || (subOf(x) || {}).id === sid;
   const catLine = x => catOf(x.cat).label + (subOf(x) ? ' \u203a ' + subOf(x).label : '');
+  /* Which blocks a task goes in. A sub area with blocks of its own keeps its
+     tasks for them, and those blocks offer nothing else. One without shares
+     the blocks of the whole area. So a thing has exactly one kind of block to
+     be in, and this is the only place that decides which. */
+  const subBlocked = (cid, sid) => {
+    const today = dayKey(clock());
+    return (S.events || []).some(e => e.cat === cid && e.sub === sid && (e.rrule ? !(e.rrule.until && e.rrule.until < today) : e.date >= today));
+  };
+  const homeKey = tk => tk.cat + '|' + (subOf(tk) && subBlocked(tk.cat, tk.sub) ? tk.sub : '');
+  const blockKey = b => b.c + '|' + (b.sub && subsOf(b.c).some(s => s.id === b.sub) ? b.sub : '');
   // One picker for both, so filing something in a sub area is one choice and
   // not two. Its value is an area, or an area and a sub with a bar between.
   const catKey = x => subOf(x) ? x.cat + '|' + x.sub : x.cat || '';
@@ -1783,9 +1795,10 @@
     for (let i = 0; i < HOME_SCAN_DAYS; i++){
       const dk = dayKey(d), seen = {};
       blocksForDate(d).forEach(b => {
-        if (b.step || b.task || seen[b.c]) return;
-        seen[b.c] = 1;
-        (out[b.c] = out[b.c] || []).push(dk);
+        const k = blockKey(b);
+        if (b.step || b.task || seen[k]) return;
+        seen[k] = 1;
+        (out[k] = out[k] || []).push(dk);
       });
       d.setDate(d.getDate() + 1);
     }
@@ -1801,7 +1814,7 @@
     if (!tk.due) return true;
     const today = dayKey(d);
     if (tk.due <= today) return true;                              // overdue or due today
-    const chances = (homes[tk.cat] || []).filter(k => k <= tk.due).length;
+    const chances = (homes[homeKey(tk)] || []).filter(k => k <= tk.due).length;
     if (chances <= 2) return true;                                 // running out of blocks
     return daysBetween(today, tk.due) <= 7;                        // or simply close
   }
@@ -1834,7 +1847,7 @@
     if (!autofillOn()) return mine.sort(taskSorter(d));
     // Autofill leaves alone anything that already has a place, and anything
     // held back in the list on purpose.
-    const auto = open.filter(tk => tk.cat === b.c && !pinLive(tk, d) && !tk.hold);
+    const auto = open.filter(tk => tk.cat === b.c && homeKey(tk) === blockKey(b) && !pinLive(tk, d) && !tk.hold);
     return mine.concat(auto).sort(taskSorter(d));
   }
 
@@ -1885,7 +1898,8 @@
         if (b.allDay || b.step || b.task || b.routine) return;
         const s = mins(b.s), e = mins(b.e);
         if (dk === todayK && e <= nowM) return;            // already over
-        (occ[b.c] = occ[b.c] || []).push({ id: b.id, dk: dk, s: s, e: e });
+        const k = blockKey(b);
+        (occ[k] = occ[k] || []).push({ id: b.id, dk: dk, s: s, e: e });
       });
     }
     let placed = 0; const blocksUsed = {}; const left = [];
@@ -1896,7 +1910,7 @@
         if (tk.dateType === 'on') lo = hi = tk.due;
         else hi = tk.due;
       }
-      const spot = (occ[tk.cat] || []).find(o =>
+      const spot = (occ[homeKey(tk)] || []).find(o =>
         o.dk >= lo && (!hi || o.dk <= hi) && (o.e - o.s) - (used[o.id + '|' + o.dk] || 0) >= len);
       if (!spot){ left.push(tk); return; }
       const k = spot.id + '|' + spot.dk;
@@ -2394,6 +2408,8 @@
   }
 
   function offerHTML(now){
+    // One voice at a time: while the briefing is waiting to be read, it says this.
+    if (morningDue(now)) return '';
     const o = offerNow(now);
     if (!o) return '';
     return '<div class="offer">' +
@@ -3784,7 +3800,7 @@
         // to a day it does not repeat on, so tomorrow gets a copy of its own
         // and the repeat carries on untouched.
         if (!ev.rrule) ev.date = onto;
-        else S.events.push({ id:'ev_'+uid8(), title:ev.title, note:ev.note || '', cat:ev.cat,
+        else S.events.push({ id:'ev_'+uid8(), title:ev.title, note:ev.note || '', cat:ev.cat, sub:ev.sub || null,
           allDay:!!ev.allDay, start:ev.start, end:ev.end, rrule:null, date:onto, ex:{}, skip:[] });
         moved.push(ev.title);
       }
@@ -7748,7 +7764,7 @@
       }
       const meets = b.meets.filter(m => !isBanner(m) && m.em > (hr * 60 + now.getMinutes()));
       if (meets.length) out.push(meets.length === 1
-        ? 'One thing in your calendar: ' + meets[0].t + ' at ' + clockOf(fmtM(meets[0].sm)) + '.'
+        ? 'One thing in your calendar: ' + (meets[0].ev.title || 'a meeting') + ' at ' + clockOf(fmtM(meets[0].sm)) + '.'
         : spokenN(meets.length) + ' things in your calendar, the next at ' +
           clockOf(fmtM(meets[0].sm)) + '.');
     }
@@ -7784,34 +7800,116 @@
     return out.map(s => s.charAt(0).toUpperCase() + s.slice(1)).join(' ');
   }
 
+  /* ---------- the briefing ----------
+     What somebody good at the job would say on the way in: how the day looks,
+     what needs a decision, and what they would make it about. Everything is
+     worked out here from what Athena already holds, so it is instant, it is
+     there with no signal, and nothing is sent anywhere to write it.
+
+     It gives an opinion and then a button. An item that can only be read is a
+     worry, so everything under "needs a decision" can be decided on the spot. */
+  const briefMins = now => now.getHours() * 60 + now.getMinutes();
+  function briefShape(now){
+    const t = briefMins(now), left = solidSpans(now).reduce((n, s) => n + Math.max(0, s[1] - Math.max(s[0], t)), 0);
+    return left >= 420 ? ['A full', 'day'] : left >= 180 ? ['A steady', 'day'] : left ? ['A light', 'day'] : ['A clear', 'day'];
+  }
+  function briefWords(now){
+    const b = dayBrief(now), t = briefMins(now), out = [];
+    const meets = b.meets.filter(m => !isBanner(m) && m.em > t).sort((p, q) => p.sm - q.sm), blocks = b.ahead.filter(x => !x.step && !x.task);
+    if (meets.length) out.push(meets.length === 1 ? 'One meeting, at ' + clockOf(fmtM(meets[0].sm)) + '.'
+      : meets.length + ' meetings, ' + dur(meets.reduce((n, m) => n + m.em - m.sm, 0)) + ' in all, the first at ' + clockOf(fmtM(meets[0].sm)) + '.');
+    if (blocks.length){
+      const f = blocks[0], on = mins(f.s) <= t;
+      out.push((on ? 'You are in ' + f.t + ' until ' + clockOf(f.e) : (blocks.length === 1 ? 'One block, ' : blocks.length + ' blocks, starting with ') + f.t + ' at ' + clockOf(f.s)) + '.');
+    }
+    if (!meets.length && !blocks.length) out.push(b.appts.some(x => mins(x.e) > t) ? 'Nothing booked beyond the things you gave a time.' : 'Nothing booked. The day is yours to shape.');
+    const free = openWindows(now, t).filter(w => w.e - w.s >= 60).sort((p, q) => (q.e - q.s) - (p.e - p.s))[0];
+    if (free && (meets.length || blocks.length)) out.push('Your longest clear stretch is ' + clockOf(fmtM(free.s)) + ' to ' + clockOf(fmtM(free.e)) + '.');
+    const plans = famPlansOn(now);
+    if (plans.length) out.push(famName() + ': ' + plans.slice(0, 3).map(pl => pl.title + ' (' + famWho(pl) + (pl.start ? ', ' + clockOf(pl.start) : '') + ')').join('; ') + (plans.length > 3 ? ', and ' + (plans.length - 3) + ' more' : '') + '.');
+    cdAhead(now).filter(c => cdDays(c, now) <= 7).slice(0, 2).forEach(c => {
+      const n = cdDays(c, now); out.push(c.title + (n === 0 ? ' is today.' : n === 1 ? ' is tomorrow.' : ' is in ' + n + ' days.'));
+    });
+    return out;
+  }
+  // Two things that cannot both be gone to. A meeting on top of a block you
+  // set aside is ordinary; two appointments at once is not.
+  function briefClash(now){
+    const t = briefMins(now), l = meetingsOn(now).filter(m => !isBanner(m)).map(m => ({ s: m.sm, e: m.em, t: m.ev.title || m.ev.subject || 'A meeting' }))
+      .concat(blocksForDate(now).filter(b => b.task).map(b => ({ s: mins(b.s), e: mins(b.e), t: b.t }))).filter(x => x.e > t).sort((p, q) => p.s - q.s);
+    for (let i = 1; i < l.length; i++) if (l[i].s < l[i - 1].e) return [l[i - 1], l[i]];
+    return null;
+  }
+  const BRIEF_MAX = 5;
+  function briefItems(now){
+    const dk = dayKey(now), t = briefMins(now), out = [], seen = {}, b = dayBrief(now);
+    // Handed out as they are offered, so two things are never offered the same hour.
+    const wins = openWindows(now, Math.ceil((t + 5) / 15) * 15).map(w => ({ s: w.s, e: w.e }));
+    const slot = tk => {
+      const need = Math.max(15, tk.mins || 30), w = wins.find(x => x.e - x.s >= need);
+      if (!w) return '';
+      const s = fmtM(w.s); w.s += need; return s;
+    };
+    const add = (tk, why, o) => {
+      if (seen[tk.id]) return; seen[tk.id] = 1;
+      out.push(Object.assign({ tk: tk, why: why }, o));
+    };
+    const placed = tk => !!tk.at || pinLive(tk, now);
+    b.closing.filter(tk => mins(hardClose(tk)) > t).forEach(tk => add(tk, 'Must not miss. It closes at ' + clockOf(hardClose(tk)) + '.', { hot: 1, place: !placed(tk), nap: 0 }));
+    b.closing.filter(tk => mins(hardClose(tk)) <= t).forEach(tk => add(tk, 'This closed at ' + clockOf(hardClose(tk)) + '. Did it happen?', { hot: 1, place: 0, nap: 0, drop: 1 }));
+    b.late.slice().sort(taskSorter(now)).forEach(tk => {
+      const n = daysBetween(tk.due, dk);
+      add(tk, n >= 14 ? n + ' days over. Do it, move it, or let it go.' : dueLabel(tk.due, now, tk.dateType).text + '.', { hot: 1, place: 1, nap: 1, drop: n >= 14 });
+    });
+    openTasks(now).filter(tk => !tk.repeat && tk.snooze === dk && !tk.doneAt).forEach(tk => add(tk, 'You snoozed this until today.', { place: !placed(tk), nap: 1 }));
+    openTasks(now).filter(tk => !tk.repeat && !tk.doneAt && tk.due && tk.due >= dk && daysBetween(dk, tk.due) <= 1 && !placed(tk)).sort(taskSorter(now)).forEach(tk =>
+      add(tk, (tk.due === dk ? 'Due today' : tk.hard ? 'Must not miss, and it closes tomorrow' : 'Due tomorrow') + ', and it has no time yet.', { place: !(tk.hard && tk.due !== dk), nap: tk.due !== dk || !tk.hard }));
+    const show = out.slice(0, BRIEF_MAX);
+    show.forEach(x => { if (x.place) x.at = slot(x.tk); });
+    return { show: show, more: out.length - show.length };
+  }
+  function briefRocks(now){
+    const out = [];
+    rocksCarried(now).concat(rockCandidates(now)).forEach(r => {
+      if (out.length < 3 && !out.some(p => p.key === r.key || (r.ref && p.ref === r.ref) || p.text === r.text)) out.push(r);
+    });
+    return out;
+  }
+  function briefPut(id, at){
+    const tk = findTask(id), now = clock(); if (!tk) return;
+    markUndo(at ? tk.title + ', today at ' + clockOf(at) : tk.title + ' moved to today');
+    napWake(tk); tk.due = dayKey(now); tk.pin = null; tk.hold = false;
+    if (at) tk.at = normaliseAt(at, tk); else tk.dateType = 'on';
+    save(); render();
+  }
+
   function morningDayHTML(now){
     const b = dayBrief(now);
-    let h = '<div class="mbrief"><p class="ai-intro">What today has on it, before you decide ' +
-      'what it is for.</p>' + briefBtnHTML('spk-in') + '</div>';
+    const shape = briefShape(now), items = briefItems(now), clash = briefClash(now), set = rocksOn(dayKey(now)) || [];
+    let h = '<div class="br-top"><div><h2>' + shape[0] + ' <em>' + shape[1] + '</em></h2><p>' + briefWords(now).map(esc).join(' ') + '</p>' + wxLineHTML(now) + '</div>' + briefBtnHTML('spk-in') + '</div>';
 
-    const rows = [];
-    if (b.timed.length) rows.push([b.timed.length, 'block' + (b.timed.length !== 1 ? 's' : '') +
-      (b.booked ? ', ' + dur(b.booked) + ' of them' : '')]);
-    if (b.appts.length) rows.push([b.appts.length, 'at a fixed time']);
-    const timedMeets = b.meets.filter(m => !isBanner(m)), dayMeets = b.meets.length - timedMeets.length;
-    if (timedMeets.length) rows.push([timedMeets.length, 'in your calendar' +
-      (b.meetMins ? ', ' + dur(b.meetMins) : '')]);
-    if (dayMeets) rows.push([dayMeets, 'on all day']);
-    if (b.owed.length) rows.push([b.owed.length, 'commitment' + (b.owed.length !== 1 ? 's' : '') + ' due']);
-    if (b.late.length) rows.push([b.late.length, 'overdue']);
-    if (rows.length)
-      h += '<div class="rvgrid">' + rows.map(x =>
-        '<div class="rvrow"><span class="rvn">' + x[0] + '</span><span class="rvl">' + esc(x[1]) + '</span></div>').join('') + '</div>';
+    if (clash) h += '<div class="savewarn">Two things at once: ' + esc(clash[0].t) + ' runs to ' + clockOf(fmtM(clash[0].e)) + ' and ' + esc(clash[1].t) + ' starts at ' + clockOf(fmtM(clash[1].s)) + '.</div>';
+    h += '<div class="rvbar-h">Needs a decision</div>';
+    h += items.show.length ? '<div class="br-list">' + items.show.map(x => {
+      const id = x.tk.id;
+      return '<div class="br-it' + (x.hot ? ' hot' : '') + '" style="--ac:' + catColor(x.tk.cat) + '"><b>' + esc(x.tk.title) + '</b><small>' + esc(x.why) + '</small><div>' +
+        (x.at ? '<button class="yes" data-brat="' + id + '|' + x.at + '">Do it at ' + clockOf(x.at) + '</button>' : x.place && x.tk.due !== dayKey(now) ? '<button class="yes" data-brat="' + id + '|">Do it today</button>' : '') +
+        (x.nap ? '<button data-nap="' + id + '">Snooze</button>' : '') + '<button data-tasktoggle="' + id + '|' + dayKey(now) + '">Done</button>' +
+        (x.drop ? '<button data-deltask="' + id + '">Let it go</button>' : '') + '</div></div>';
+    }).join('') + '</div>' + (items.more ? '<p class="br-more">And ' + items.more + ' more like these in Tasks. These come first.</p>' : '')
+      : '<p class="park-empty">Nothing is waiting on you. That is rarer than it sounds.</p>';
+    if (b.owed.length) h += '<div class="rvbar-h">You said you would</div>' + b.owed.slice(0, 3).map(c => '<p class="br-said">' + esc(c.text) + '</p>').join('');
 
-    if (b.closing.length)
-      h += '<div class="savewarn">' + b.closing.map(tk =>
-        esc(tk.title) + ' closes at ' + clockOf(hardClose(tk))).join('. ') + '.</div>';
+    const rocks = set.length ? set : briefRocks(now);
+    if (rocks.length) h += '<div class="rvbar-h">' + (set.length ? 'Today is about' : 'If it were me, today would be about') + '</div><ol class="br-rocks">' + rocks.map(r =>
+      '<li class="' + (set.length && rockDone(r, now) ? 'done' : '') + '"><b>' + esc(r.text) + '</b>' + (!set.length && r.why ? '<small>' + esc(r.why) + '</small>' : '') + '</li>').join('') + '</ol>';
+    if (!b.ahead.length) return h;
+    h += '<button class="linkish br-shift" data-brshift aria-expanded="' + !!morning.shift + '">' + (morning.shift ? 'Leave the blocks alone' : 'Move or clear a block today') + '</button>';
+    return morning.shift ? h + morningBlocksHTML(now, b) : h;
+  }
 
-    if (!b.ahead.length){
-      h += '<p class="park-empty">Nothing else booked today. An open day is a fine thing to have, and three rocks will fill it better than a list will.</p>';
-      return h;
-    }
-
+  function morningBlocksHTML(now, b){
+    let h = '';
     h += '<div class="rvbar-h">Still to come</div>';
     h += '<p class="tmnote">Shifting one here moves it today only, and clearing one takes it off ' +
       'today only. Whatever either repeats on is left alone.</p>';
@@ -7950,7 +8048,7 @@
     if (r && r.kind === 'task'){
       const tk = findTask(r.ref);
       if (tk && tk.cat){
-        const hit = list.filter(b => b.c === tk.cat)
+        const hit = list.filter(b => blockKey(b) === homeKey(tk))
           .sort((x, y) => mins(x.s) - mins(y.s))[0];
         if (hit) return hit.id;
       }
@@ -8163,14 +8261,17 @@
 
   function morningHTML(now){
     let h = '<div class="modal-back" data-mclose></div>';
-    h += '<div class="modal sit"><div class="modal-h">' + DAYS[now.getDay()] + ' morning</div>';
+    h += '<div class="modal sit' + (morning.step === 'day' ? ' brief' : '') + '"><div class="modal-h">' + DAYS[now.getDay()] + (morning.step === 'day' ? ' briefing' : '') + '</div>';
     h += morning.step === 'day' ? morningDayHTML(now)
        : morning.step === 'when' ? whenHTML(now, morning.picks, 'm')
        : morningRocksHTML(now);
     h += '<div class="modal-actions">';
     if (morning.step === 'day'){
-      h += '<button class="ghost" data-mnone>No rocks today</button><span style="flex:1"></span>' +
-        '<button class="go" data-mnext>Pick my rocks</button>';
+      const set = (rocksOn(dayKey(now)) || []).length, mine = !set && briefRocks(now).length;
+      h += set ? '<span style="flex:1"></span><button class="go" data-mclose>Done</button>'
+        : '<button class="ghost" data-mnone>No rocks</button><span style="flex:1"></span>' + (mine
+          ? '<button class="ghost" data-mnext>Pick my own</button><button class="go" data-bruse>Use ' + (mine === 1 ? 'that' : 'those') + '</button>'
+          : '<button class="go" data-mnext>Pick my rocks</button>');
     } else if (morning.step === 'when'){
       h += '<button class="ghost" data-mback>Back</button><span style="flex:1"></span>' +
         '<button class="go" data-mdone>That is the day set</button>';
@@ -8319,8 +8420,8 @@
           '<button class="ghost" data-mopen>Set the day anyway</button>'
         : saidNone
         ? '<span>No rocks today.</span><button class="ghost" data-mopen>Set some after all</button>'
-        : '<span>Three rocks for today. Five minutes, and the day stops deciding for you.</span>' +
-          '<button class="go" data-mopen>Set the day</button>');
+        : '<span>Your briefing is ready. Five minutes, and the day stops deciding for you.</span>' +
+          '<button class="go" data-mopen>Read it</button>');
     if (left.length){
       // Said plainly, because the first question when today looks empty is
       // whether yesterday is still there.
@@ -8673,13 +8774,15 @@
   function subsBarHTML(cid, sid, now){
     if (subName && subName.cid === cid) return subForm();
     const subs = subsOf(cid);
-    return '<div class="ar-subs">' + (subs.length ? '<button class="' + (sid ? '' : 'on') + '" data-arsub="" aria-pressed="' + !sid + '">All</button>' : '') +
+    return '<div class="ar-subs" data-cid="' + esc(cid) + '">' + (subs.length ? '<button class="' + (sid ? '' : 'on') + '" data-arsub="" aria-pressed="' + !sid + '">All</button>' : '') +
       subs.map(s => {
         const n = areaTasks(cid, now, s.id).length + areaNotes(cid, s.id).length;
         return '<button class="' + (sid === s.id ? 'on' : '') + '" data-arsub="' + s.id + '" aria-pressed="' + (sid === s.id) + '">' + esc(s.label) + (n ? ' <i>' + n + '</i>' : '') + '</button>';
       }).join('') +
       '<button class="new" data-subname="' + esc(cid) + '|">+ Add a sub area</button></div>' +
-      (sid ? '<p class="ar-subedit"><button class="linkish" data-subname="' + esc(cid) + '|' + sid + '">Rename</button> <button class="linkish" data-subdel="' + esc(cid) + '|' + sid + '">Remove</button></p>' : '');
+      (sid ? '<p class="ar-subedit"><button class="linkish" data-subname="' + esc(cid) + '|' + sid + '">Rename</button> <button class="linkish" data-subdel="' + esc(cid) + '|' + sid + '">Remove</button> ' +
+        '<button class="linkish" data-afown="' + esc(cid) + '|' + sid + '">Make it its own area</button></p>'
+        : S.categories.length > 1 ? '<p class="ar-subedit"><button class="linkish" data-afmove="' + esc(cid) + '">Put this inside another area</button></p>' : '');
   }
   function subSave(){
     const el = document.getElementById('ar_subname'), name = ((el || {}).value || '').trim().replace(/\s+/g, ' ').slice(0, SUB_MAX);
@@ -8687,9 +8790,7 @@
     if (!name){ if (el) el.focus(); return; }
     let c = (S.categories || []).find(x => x.id === subName.cid);
     if (!c && subName.cid === '+family'){
-      const used = S.categories.map(x => String(x.color || '').toLowerCase());
-      c = { id: 'c_' + uid8(), label: famName(), color: OB_PALETTE.find(x => used.indexOf(x.toLowerCase()) < 0) || OB_PALETTE[0] };
-      S.categories.push(c);
+      c = famMake();
     }
     if (c){
       const had = (c.subs || (c.subs = [])).find(s => s.id === subName.id), same = c.subs.find(s => s !== had && s.label.toLowerCase() === name.toLowerCase());
@@ -8710,6 +8811,186 @@
     [S.tasks, S.habits, S.goals, S.notes].forEach(l => (l || []).forEach(x => { if (x && x.sub === sid) x.sub = null; }));
     if (areaSub === sid) areaSub = null;
     save(); render();
+  }
+  /* ---- areas as folders ----
+     An area can be put inside another, and a sub area taken out again to stand
+     on its own. Everything filed under it goes with it, blocks included, and
+     carries the sub area's id, which is what makes the way back possible. */
+  function refile(cid, to){
+    [[S.tasks, 'cat'], [S.habits, 'cat', 'health'], [S.goals, 'cat', 'work'], [S.routines, 'cat'], [S.events, 'cat'], [S.countdowns, 'cat'], [S.notes, 'area']].forEach(l =>
+      (l[0] || []).forEach(x => {
+        if (!x) return;
+        Object.keys(x.ex || {}).forEach(k => {
+          const o = x.ex[k], go = o && o.cat === cid && to(o.sub || null);
+          if (go){ o.cat = go[0]; o.sub = go[1]; }
+        });
+        if ((x[l[1]] || l[2]) !== cid) return;
+        const go = to(x.sub || null);
+        if (go){ x[l[1]] = go[0]; x.sub = go[1]; }
+      }));
+  }
+  // A part by that name already there is the same part, not a second one.
+  function subInto(c, label, id){
+    const l = c.subs || (c.subs = []), had = l.find(s => s.label.trim().toLowerCase() === label.trim().toLowerCase());
+    if (had) return had.id;
+    const s = { id: id || 'sb_' + uid8(), label: label.trim().slice(0, SUB_MAX) };
+    l.push(s); return s.id;
+  }
+  const areaById = id => (S.categories || []).find(c => c.id === id) || null;
+  function areaInto(cid, to){
+    const c = areaById(cid), d = areaById(to) || (to === '+family' ? famMake() : null);
+    if (!c || !d || c === d) return null;
+    const main = subInto(d, c.label), map = {};
+    (c.subs || []).forEach(s => { map[s.id] = subInto(d, s.label, s.id); });
+    refile(cid, sid => [d.id, map[sid] || main]);
+    S.categories = S.categories.filter(x => x !== c);
+    delete coach().tracks[cid];
+    const was = 'area:' + cid, now = 'area:' + d.id, m = S.profile && S.profile.menu, h = S.profile && S.profile.home;
+    if (m) ['order', 'off'].forEach(k => { if (m[k]) m[k] = m[k].filter(x => x !== was); });
+    // A block of it on Home becomes a block of where it went, unless that is there.
+    if (h) ['big', 'small'].forEach(k => {
+      if (!Array.isArray(h[k])) return;
+      const there = h[k].some(x => x && x[0] === now);
+      h[k] = h[k].filter(x => !(there && x && x[0] === was)).map(x => x && x[0] === was ? [now].concat(x.slice(1)) : x);
+    });
+    return [d.id, main];
+  }
+  function subTo(cid, sid, to){
+    const c = areaById(cid), s = subsOf(cid).find(x => x.id === sid);
+    if (!c || !s || cid === to) return null;
+    let d = areaById(to), nid = null;
+    if (to === '+family' && !d) d = famMake();
+    if (to === '+own'){ d = { id: 'c_' + uid8(), label: s.label, color: freshColor() }; S.categories.push(d); }
+    else if (d) nid = subInto(d, s.label, s.id);
+    if (!d) return null;
+    refile(cid, x => x === sid ? [d.id, nid] : null);
+    c.subs = c.subs.filter(x => x !== s);
+    return [d.id, nid];
+  }
+  function famMake(){
+    const c = { id: 'c_' + uid8(), label: famName(), color: freshColor() };
+    S.categories.push(c); return c;
+  }
+
+  /* The question first, because undo is only there for a few seconds and this
+     moves a whole part of somebody's life at once. to is '' while they are
+     still choosing where. */
+  let areaMove = null;       // { cid, to }
+  const areaName = id => id === '+family' ? famName() : (areaById(id) || {}).label || '';
+  function areaMoveHTML(){
+    const c = areaById(areaMove.cid);
+    if (!c) return '';
+    const head = t => '<div class="modal-back" data-afclose></div><div class="modal af-modal"><div class="modal-h">' + t + '</div>';
+    if (!areaMove.to)
+      return head('Put ' + esc(c.label) + ' inside') + '<div class="af-list">' + S.categories.filter(x => x !== c).map(x =>
+        '<button data-afto="' + esc(x.id) + '"><i class="hs-mark" style="--ac:' + catColor(x.id) + '">' + esc((x.label || '?').trim().charAt(0).toUpperCase()) + '</i>' + esc(x.label) + '</button>').join('') +
+        '</div><div class="modal-actions"><span style="flex:1"></span><button class="ghost" data-afclose>Cancel</button></div></div>';
+    const n = (l, k) => (l || []).filter(x => x && x[k] === c.id && !x.doneAt && !x.archived).length, d = areaName(areaMove.to);
+    const has = [[n(S.tasks, 'cat'), 'task'], [n(S.habits, 'cat'), 'habit'], [n(S.goals, 'cat'), 'goal'], [n(S.notes, 'area'), 'note'], [n(S.events, 'cat'), 'calendar block'], [n(S.routines, 'cat'), 'routine'], [n(S.countdowns, 'cat'), 'countdown']]
+      .filter(x => x[0]).map(x => x[0] + ' ' + x[1] + (x[0] === 1 ? '' : 's'));
+    return head('Put ' + esc(c.label) + ' inside ' + esc(d) + '?') +
+      '<p class="af-say">' + (has.length ? 'Everything in it comes too: ' + has.join(', ') + '.' : 'There is nothing in it yet.') +
+        ((c.subs || []).length ? ' Its own sub areas (' + c.subs.map(s => esc(s.label)).join(', ') + ') will sit beside it in ' + esc(d) + '.' : '') + '</p>' +
+      '<p class="setnote">It leaves the menu as a heading of its own and takes on the colour of ' + esc(d) + '. ' +
+        (n(S.events, 'cat') ? 'Its calendar blocks keep offering only its own tasks. ' : '') + 'You can take it back out whenever you like.</p>' +
+      '<div class="modal-actions"><span style="flex:1"></span><button class="ghost" data-afclose>Cancel</button><button class="go" data-afgo>Move it in</button></div></div>';
+  }
+  function areaMoveGo(){
+    const m = areaMove, c = m && areaById(m.cid), said = c && c.label + ' is now inside ' + areaName(m.to);
+    areaMove = null;
+    if (!c){ render(); return; }
+    markUndo(said); undoState.back = 'areas:' + m.cid;
+    const at = areaInto(m.cid, m.to);
+    save(); if (at) goRoom('areas:' + at.join('|')); else render();
+  }
+  function subMoveGo(cid, sid, to){
+    const s = subsOf(cid).find(x => x.id === sid); if (!s) return;
+    markUndo(to === '+own' ? s.label + ' is an area of its own' : s.label + ' is now inside ' + areaName(to));
+    undoState.back = 'areas:' + cid + '|' + sid;
+    const at = subTo(cid, sid, to);
+    save(); if (at) goRoom('areas:' + at[0] + (at[1] ? '|' + at[1] : '')); else render();
+  }
+
+  /* Picking one up. A mouse just drags. A finger holds first, because a finger
+     that moves straight away is scrolling, or sliding the menu shut. */
+  let af = null;             // { cid, sid, label, x, y, pid, on, over, t, ghost }
+  function afSource(t){
+    const e = t && t.closest && t.closest('#ath-house [data-room^="area"], .ar-card[data-area], .ar-subs [data-arsub], .fm-tile[data-room]');
+    if (!e) return null;
+    const p = e.dataset.area ? [e.dataset.area] : e.dataset.arsub !== undefined ? [e.parentNode.dataset.cid, e.dataset.arsub]
+      : e.dataset.room.indexOf(':') > 0 ? e.dataset.room.slice(e.dataset.room.indexOf(':') + 1).split('|') : [];
+    const c = areaById(p[0]); if (!c || (e.dataset.arsub !== undefined && !p[1])) return null;
+    const s = p[1] ? subsOf(c.id).find(x => x.id === p[1]) : null;
+    return p[1] && !s ? null : { cid: c.id, sid: s ? s.id : '', label: s ? s.label : c.label };
+  }
+  function afTarget(x, y){
+    const t = document.elementFromPoint(x, y); if (!t || !t.closest) return null;
+    if (t.closest('#ath-drop')) return af.sid ? { to: '+own', el: t.closest('#ath-drop') } : null;
+    const e = t.closest('#ath-house [data-room^="area:"], #ath-house [data-room="family"], .ar-card[data-area], .fm-subs'); if (!e) return null;
+    const fa = famArea(), to = e.dataset.area || ((e.dataset.room || '').indexOf('area:') === 0 ? e.dataset.room.slice(5) : fa ? fa.id : '+family');
+    return to === af.cid ? null : { to: to, el: e };
+  }
+  function afStart(){
+    af.on = true; tugging = null;
+    const g = document.createElement('div'); g.className = 'af-ghost'; g.textContent = af.label; shell.appendChild(g); af.ghost = g;
+    if (af.sid){
+      const d = document.createElement('div'); d.id = 'ath-drop'; d.textContent = 'Drop here to make it an area of its own'; shell.appendChild(d);
+    }
+    shell.classList.add('af-on');
+    if (af.touch) buzz(12);
+    afMove(af.x, af.y);
+  }
+  function afMove(x, y){
+    af.x = x; af.y = y;
+    af.ghost.style.transform = 'translate(' + (x + 12) + 'px,' + (y - (af.touch ? 62 : 14)) + 'px)';
+    const hit = afTarget(x, y), old = shell.querySelector('.af-over');
+    if (old && (!hit || old !== hit.el)) old.classList.remove('af-over');
+    if (hit) hit.el.classList.add('af-over');
+    af.over = hit ? hit.to : '';
+    // A menu longer than the screen comes along.
+    const h = houseEl();
+    if (h && !h.hidden && h.scrollHeight > h.clientHeight + 4){
+      const r = h.getBoundingClientRect();
+      if (x < r.right) h.scrollTop += y < r.top + 50 ? -9 : y > r.bottom - 50 ? 9 : 0;
+    }
+  }
+  function afEnd(drop){
+    const d = af; af = null; if (!d) return;
+    clearTimeout(d.t);
+    if (!d.on) return;
+    swallowNextClick();
+    if (d.ghost) d.ghost.remove();
+    const z = document.getElementById('ath-drop'); if (z) z.remove();
+    shell.classList.remove('af-on');
+    const o = shell.querySelector('.af-over'); if (o) o.classList.remove('af-over');
+    if (!drop || !d.over) return;
+    if (moreOpen){ moreOpen = false; houseSlide(0); }
+    if (d.sid) subMoveGo(d.cid, d.sid, d.over);
+    else { areaMove = { cid: d.cid, to: d.over }; render(); }
+  }
+  function afListen(){
+    shell.addEventListener('pointerdown', e => {
+      if (e.button || af || homeEdit) return;
+      const s = afSource(e.target); if (!s) return;
+      af = Object.assign(s, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, pid: e.pointerId, touch: e.pointerType === 'touch', on: false });
+      if (af.touch) af.t = setTimeout(() => { if (af && !af.on) afStart(); }, 420);
+    });
+    shell.addEventListener('pointermove', e => {
+      if (!af || e.pointerId !== af.pid) return;
+      if (!af.on){
+        const far = Math.hypot(e.clientX - af.x0, e.clientY - af.y0);
+        if (af.touch){ if (far > 9) afEnd(false); return; }
+        if (far < 7) return;
+        afStart();
+      }
+      e.preventDefault(); afMove(e.clientX, e.clientY);
+    });
+    shell.addEventListener('pointerup', e => { if (af && e.pointerId === af.pid) afEnd(true); });
+    shell.addEventListener('pointercancel', e => { if (af && e.pointerId === af.pid) afEnd(false); });
+    // Once it is picked up the page must not scroll out from under it.
+    shell.addEventListener('touchmove', e => { if (af && af.on && e.cancelable) e.preventDefault(); }, { passive: false });
+    shell.addEventListener('contextmenu', e => { if (af && af.touch) e.preventDefault(); });
+    shell.addEventListener('keydown', e => { if (e.key === 'Escape' && af && af.on){ e.stopPropagation(); afEnd(false); } }, true);
   }
   // The area that is the family, if there is one, so its parts can be reached
   // from the family room as well.
@@ -8916,7 +9197,7 @@
 
   const RI = d => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" ' +
     'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
-  const NAP_ICON = RI('<path d="M19.500 14.300A8 8 0 1 1 9.700 4.500a6.400 6.400 0 0 0 9.800 9.800z"/>');
+  const NAP_ICON = RI('<circle cx="12" cy="13" r="6.800"/><path d="M12 9.200V13l2.600 1.700M3.800 7.200 7 4.500M20.200 7.200 17 4.500M7.300 18 5.600 20M16.700 18l1.700 2"/>');
   const ROOM_ICON = {
     home: RI('<path d="M4 11.2 12 4.5l8 6.7"/><path d="M6 9.8V19h12V9.8"/><path d="M10 19v-5h4v5"/>'),
     you: RI('<circle cx="12" cy="8" r="3.600"/><path d="M5 20c0-4 3-6.500 7-6.500s7 2.500 7 6.500"/>'),
@@ -10120,7 +10401,7 @@
       (h >= 3 && l.length ? hwList('.ar-row', l.map(tk => hwTask(tk, now)).join(''), 'areas:' + c.id) : '');
   }
   function hwQuick(now){
-    return '<div class="dayadd hm-do">' + snapBtn('ai-btn') + '<button data-newon="' + dayKey(now) + '">+ New event</button>' +
+    return '<div class="dayadd hm-do"><button data-mopen>Today\u2019s briefing</button>' + snapBtn('ai-btn') + '<button data-newon="' + dayKey(now) + '">+ New event</button>' +
       '<button class="ai-btn" data-aiopen>\u2726 Dump a list</button>' +
       '<button' + ((now.getHours() >= eveHour() && !tomorrowSorted()) ? ' class="go"' : '') + ' data-tomorrow>Set up tomorrow</button></div>';
   }
@@ -10375,7 +10656,7 @@
       return { cls: 'placed', text: 'In ' + (ev ? ev.title : 'a block') + when };
     }
     if (!autofillOn()) return { cls: 'loose', text: 'Needs a block' };
-    return { cls: 'loose', text: 'Any ' + catOf(tk.cat).label + ' block' };
+    return { cls: 'loose', text: 'Any ' + (homeKey(tk).slice(-1) === '|' ? catOf(tk.cat).label : subOf(tk).label) + ' block' };
   }
 
   const napBtn = (id, title) => '<button class="nap" data-nap="' + id + '" aria-label="Snooze ' + esc(title) + '" title="Snooze">' + NAP_ICON + '</button>';
@@ -11253,12 +11534,12 @@
      place a task can land. */
   function homelessTasks(vd){
     const soon = upcomingHomes(vd), blocked = {};
-    blocksForDate(vd).forEach(b => { if (!b.step && !b.task) blocked[b.c] = 1; });
+    blocksForDate(vd).forEach(b => { if (!b.step && !b.task) blocked[blockKey(b)] = 1; });
     return openTasks(vd).filter(tk => {
       // taskAtOn rather than tk.at: an appointment whose day has been and gone
       // has no slot today, so it is back to needing somewhere to go.
-      if (taskAtOn(tk, vd) || blocked[tk.cat] || !taskAvailableOn(tk, vd)) return false;
-      const next = (soon[tk.cat] || [])[0];
+      if (taskAtOn(tk, vd) || blocked[homeKey(tk)] || !taskAvailableOn(tk, vd)) return false;
+      const next = (soon[homeKey(tk)] || [])[0];
       // Overdue falls out of this on its own: a block tomorrow is not "in
       // time" for something that was due yesterday.
       return !(next && (!tk.due || next <= tk.due));
@@ -11483,7 +11764,7 @@
       const r = e.rrule;
       editing = {
         id: e.id, date: dk,
-        title: e.title, note: e.note || '', cat: e.cat, allDay: !!e.allDay,
+        title: e.title, note: e.note || '', cat: catKey(e), allDay: !!e.allDay,
         start: e.start || '09:00', end: e.end || '10:00',
         repeat: !r ? 'once' : (r.freq === 'daily' ? 'daily' : r.freq === 'monthly' ? 'monthly' : (r.interval === 2 ? 'fortnightly' : (r.weekdays && r.weekdays.length === 5 && r.weekdays.indexOf(0)===-1 && r.weekdays.indexOf(6)===-1 ? 'weekdays' : 'weekly'))),
         weekdays: (r && r.weekdays) ? r.weekdays.slice() : [parseDay(dk).getDay()],
@@ -11505,7 +11786,7 @@
   }
   function editorHTML(){
     const ed = editing;
-    const CATOPTS = S.categories.map(c => "<option value='"+c.id+"'"+(c.id===ed.cat?' selected':'')+">"+esc(c.label)+"</option>").join('');
+    const CATOPTS = catOpts(ed.cat);
     const REPEATS = [['once','Once'],['daily','Every day'],['weekdays','Weekdays'],['weekly','Weekly'],['fortnightly','Fortnightly'],['monthly','Monthly']];
     const WD = [[1,'M'],[2,'T'],[3,'W'],[4,'T'],[5,'F'],[6,'S'],[0,'S']];
     let h = '<div class="modal-back" data-closeeditor></div>';
@@ -11566,10 +11847,11 @@
     }
     else if (ed.repeat === 'monthly'){ rrule = { freq:'monthly', interval:1, monthday: ed.monthday, from: ed.date }; }
 
+    const into = catPick(ed.cat);
     const base = {
       title: ed.title.trim().slice(0,120),
       note: ed.note.trim().slice(0,200),
-      cat: ed.cat,
+      cat: into.cat, sub: into.sub,
       allDay: ed.allDay,
       start: ed.allDay ? null : (ed.start || '09:00'),
       end: ed.allDay ? null : (ed.end || '10:00'),
@@ -12426,7 +12708,7 @@
     if (undoState) h += '<div class="undobar"><span>'+esc(undoState.label)+'</span><button data-undo>Undo</button></div>';
     if (editing) h += editorHTML();
     if (taskEdit) h += taskEditorHTML();
-    if (napFor) h += napHTML();
+    if (areaMove) h += areaMoveHTML();
     if (habEdit) h += habitEditorHTML();
     if (cdEdit) h += countdownEditorHTML();
     if (visEdit) h += visionEditorHTML();
@@ -12436,6 +12718,7 @@
     if (noteEdit) h += noteEditorHTML();
     if (morning) h += morningHTML(now);
     else if (placing) h += placingHTML(now);
+    if (napFor) h += napHTML();
     if (sitting) h += sessionHTML(now);
     if (askChanges) h += askChangesHTML();
     if (tomorrowOpen) h += tomorrowHTML();
@@ -12981,7 +13264,7 @@
           // A repeating block cannot be moved to a day it does not repeat on,
           // so that day gets a copy and the repeat carries on as it was.
           if (!ev.rrule) ev.date = c.date;
-          else S.events.push({ id:'ev_'+uid8(), title:ev.title, note:ev.note || '', cat:ev.cat,
+          else S.events.push({ id:'ev_'+uid8(), title:ev.title, note:ev.note || '', cat:ev.cat, sub:ev.sub || null,
             allDay:!!ev.allDay, start:ev.start, end:ev.end, rrule:null, date:c.date, ex:{}, skip:[] });
         }
         else if (c.act === 'retime'){ ev.start = c.start; ev.end = c.end; ev.allDay = false; }
@@ -13332,7 +13615,7 @@
         if (first) bits.push('first is ' + first.t + ' at ' + clockOf(first.s));
         if (late) bits.push(late + ' overdue');
         out.push({ at: at(d, n.morningAt), kind: 'morning', tag: 'm:' + dk,
-          title: 'Today', body: bits.join(', ') + '.', url: './?n=morning' });
+          title: 'Your briefing is ready', body: bits.join(', ') + '.', url: './?n=morning' });
       }
 
       if (n.blocks) blocks.forEach(b => {
@@ -15324,6 +15607,7 @@
 
   hwListen();
   tugListen();
+  afListen();
 
   // Swipe left/right on the Day view to step through days (phones).
   let swX = null, swY = null;
@@ -15561,6 +15845,9 @@
     if (t('[data-mopen]')){ openMorning(now); return; }
     if (t('[data-mclose]')){ morning = null; clearDraft('rk_own'); render(); return; }
     if (t('[data-mnext]')){ morning.step = 'rocks'; render(); return; }
+    if (t('[data-bruse]')){ morning.picks = briefRocks(now).map(r => Object.assign({ block: '' }, r)); morning.step = 'when'; rockOwn = null; render(); return; }
+    if (t('[data-brshift]')){ morning.shift = !morning.shift; render(); return; }
+    if ((m = t('[data-brat]'))){ const p = m.dataset.brat.split('|'); briefPut(p[0], p[1]); return; }
     if (t('[data-mwhen]')){ morning.step = 'when'; rockOwn = null; render(); return; }
     if (t('[data-mback]')){
       morning.step = morning.step === 'when' ? 'rocks' : 'day';
@@ -16064,6 +16351,11 @@
     if (t('[data-subsave]')){ subSave(); return; }
     if (t('[data-subcancel]')){ subName = null; clearDraft('ar_subname'); render(); return; }
     if ((m = t('[data-subdel]'))){ if (settingsOpen) commitSettings(); subDrop.apply(null, m.dataset.subdel.split('|')); return; }
+    if ((m = t('[data-afown]'))){ const p = m.dataset.afown.split('|'); subMoveGo(p[0], p[1], '+own'); return; }
+    if ((m = t('[data-afmove]'))){ areaMove = { cid: m.dataset.afmove, to: '' }; render(); return; }
+    if ((m = t('[data-afto]'))){ areaMove.to = m.dataset.afto; render(); return; }
+    if (t('[data-afgo]')){ areaMoveGo(); return; }
+    if (t('[data-afclose]')){ areaMove = null; render(); return; }
     if ((m = t('[data-arnote]'))){
       const p = m.dataset.arnote.split('|'), n = newNote('text');
       n.area = p[0]; n.sub = p[1] || null; noteEdit = n; imgError = ''; save(); render(); return;
@@ -16821,6 +17113,7 @@
     if (e.key === 'Enter' && e.target.id === 'ne_newfolder'){ e.preventDefault(); const b = app.querySelector('[data-foldermake]'); if (b) b.click(); return; }
     if (e.key === 'Enter' && e.target.id === 'ar_subname'){ e.preventDefault(); subSave(); return; }
     if (e.key === 'Escape' && napFor){ napFor = null; napErr = ''; render(); return; }
+    if (e.key === 'Escape' && areaMove){ areaMove = null; render(); return; }
     if (e.key === 'Escape' && visWords){ visWords = null; render(); return; }
     if (e.key === 'Escape' && subName){ subName = null; clearDraft('ar_subname'); render(); return; }
     if (e.key === 'Escape' && readFound){ readDrop(); return; }
@@ -17004,6 +17297,7 @@
       if (typeof console !== 'undefined') console.error('Athena load threw:', e);
     }).then(() => {
       applyTheme();
+      calLoad();           // last known calendar, so the day draws complete at once
       render();
       consumeShare();      // anything Android handed us on the way in
       snapToday();         // a copy of this morning, before the day touches it
@@ -17016,7 +17310,6 @@
       // Thoughts parked before any of this was counted get a date now, so
       // they start ageing rather than sitting outside time forever.
       if (parkStamp()) save();
-      calLoad();           // last known calendar, so the day draws complete at once
       // Coming back from Microsoft takes priority: it finishes a connection
       // the user is standing there waiting for. Otherwise just top it up.
       calReturn().then(done => { if (!done) calAccounts().then(() => calFetch(false)); });
@@ -17064,7 +17357,7 @@
 
   function userBusy(){
     const ae = document.activeElement;
-    return !!((homeEdit && view === 'home') || editing || settingsOpen || aiOpen || goalAI || ob || taskEdit || napFor || visWords || subName || noteEdit || habEdit || restoring || searchOpen || tomorrowOpen || !!askChanges || !!sitting || !!morning ||
+    return !!((homeEdit && view === 'home') || editing || settingsOpen || aiOpen || goalAI || ob || taskEdit || napFor || visWords || subName || areaMove || af || noteEdit || habEdit || restoring || searchOpen || tomorrowOpen || !!askChanges || !!sitting || !!morning ||
       (ae && (ae.tagName === 'INPUT' || ae.tagName === 'SELECT' || ae.tagName === 'TEXTAREA')));
   }
   function applyUpdate(tries){
