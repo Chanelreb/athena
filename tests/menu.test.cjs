@@ -33,7 +33,10 @@ ok('and nothing is lost or doubled', [later.length, new Set(later.map(x => x.id)
 
 ok('blocks and the week are one heading', /view === 'blocks' \? 'calendar'/.test(app), true);
 ok('goals, habits, routines and commitments are one', /\[\['goals','Goals'\],\['habits','Habits'\],\['routines','Routines'\],\['commitments','Commitments'\]\]/.test(app), true);
-ok('with no schedule standing beside them', /const hasSched = \(\) => view !== 'grow';/.test(app) && /L\.hidden = !sched;/.test(app), true);
+ok('the schedule stands beside Today and nothing else', /const hasSched = \(\) => view === 'day';/.test(app) && /L\.hidden = !sched;/.test(app), true);
+ok('the foot of every page says which version it is', /<footer>'\+savedLine\+'<span class="ver">Version '\+BUILD\+/.test(app), true);
+ok('the version shown is the one released', app.match(/const BUILD = '([^']+)'/)[1],
+  JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'version.json'), 'utf8')).build);
 ok('old links to them still arrive', /GROW_ROOMS\.indexOf\(id\) >= 0\)\{ view = 'grow'; growMode = id;/.test(lift('goRoom')), true);
 
 const fresh = new Function('S', app.slice(app.indexOf('  const FAM_COLORS'), app.indexOf(';', app.indexOf('  const FAM_COLORS')) + 1) + lift('freshColor') + 'return freshColor();');

@@ -49,10 +49,12 @@ ok('no latch assignment survives', /noClick = true/.test(A), false);
 ok('and neither does the old name', /\bnoClick\b(?!At)/.test(A), false);
 
 // ---- every gesture that changes something still swallows its trailing click ----
-// Four of them. Losing one means a swipe or a drop quietly opens whatever was
-// under the finger, which is the bug this flag exists to prevent.
-ok('all four gestures go through the helper',
-  (A.match(/swallowNextClick\(\)/g) || []).length, 4);
+// Seven of them: the day, the week twice, the swipe, the menu being pulled in
+// or out, and on Home the drop of a block and the long press that starts it.
+// Losing one means a swipe or a drop quietly opens whatever was under the finger,
+// which is the bug this flag exists to prevent.
+ok('all seven gestures go through the helper',
+  (A.match(/swallowNextClick\(\)/g) || []).length, 7);
 ok('and the click handler asks before doing anything else',
   /addEventListener\('click', e => \{\s*\n\s*if \(clickWasOurs\(\)\)\{ e\.preventDefault\(\); return; \}/.test(A), true);
 

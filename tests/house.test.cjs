@@ -41,7 +41,7 @@ const rooms = [...app.slice(app.indexOf('const ROOMS = ['), app.indexOf('const G
 ok('ten headings everybody has', rooms.length, 10);
 const icons = app.slice(app.indexOf('const ROOM_ICON = {'), app.indexOf('// Whose house it is'));
 ok('every room has an icon', rooms.filter(r => !new RegExp('\\b' + r + ': RI').test(icons)), []);
-ok('the rail and the phone sheet are both drawn from it', (app.match(/items = menuItems\(\)/g) || []).length, 2);
+ok('the rail and the phone menu are one drawing of it', (app.match(/items = menuItems\(\)/g) || []).length, 1);
 ok('the app opens at home', /let view = 'home';/.test(app), true);
 ok('the rail is built in script, so an old cached page still gets it', /el\.id = 'ath-house'/.test(app), true);
 ok('Today means today, not the last day looked at', /view = 'day'; dayShift = 0;/.test(lift('goRoom')), true);

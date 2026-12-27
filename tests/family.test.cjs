@@ -40,7 +40,7 @@ ok('their own plans go, shared ones stay without them, everyone\'s stay', after.
 const start = app.indexOf('/* ---------- the family room'), room = app.slice(start, app.indexOf('/* ---------- Home ----------', start));
 ok('it starts empty', /f\.people = f\.people \|\| \[\]/.test(room), true);
 ok('new accounts are given nobody', /family:/.test(app.slice(app.indexOf('const blank = () => ('), app.indexOf('const blank = () => (') + 4000)), false);
-ok('Home is silent until somebody is added', /if \(!f\.people\.length\) return '';/.test(lift('famHomeHTML')), true);
+ok('Home is silent until somebody is added', /if \(!f\.people\.length\) return '';/.test(lift('hwFamily')), true);
 ok('a year of birth is optional', /year is up to you/.test(room), true);
 
 // The tour every new person sees used to name one person's business.

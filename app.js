@@ -17,7 +17,7 @@
   // KEEP IN STEP WITH version.json. The running copy compares itself against
   // that file on the server, so if the two drift the check either never fires
   // or fires forever. Both change together, every release.
-  const BUILD = '2026-12-27.5';
+  const BUILD = '2026-12-27.7';
 
   // --- Supabase client & auth ---------------------------------------------
   // The publishable key is public by design; row-level security is what keeps
@@ -444,7 +444,7 @@
 
   /* ---------- the phone's own navigation ---------- */
   let pane = 'today';                  // today | grid | ask | capture
-  let moreOpen = false;                // the rest of the app, on a phone
+  let moreOpen = false;                // the menu, pulled out from the left of a phone
   const paned = () => !panelsOn();     // is the bottom bar in charge
   /* True for everything on a laptop, and on a phone only for the part that is
      showing. Every use of it reads as "draw this where it belongs", and on a
@@ -8734,7 +8734,7 @@
     const cut = String(where).indexOf(':');
     const id = cut < 0 ? where : where.slice(0, cut);
     const arg = cut < 0 ? '' : where.slice(cut + 1);
-    moreOpen = false; openDay = null; lastAdded = null; areaSolo = false;
+    moreOpen = false; openDay = null; lastAdded = null; areaSolo = false; homeEdit = false;
     if (id === 'day'){
       // Walking into Today means today, not whichever Thursday was being
       // looked at the last time this room was open.
@@ -8794,7 +8794,11 @@
       el.setAttribute('aria-label', 'Rooms');
       shell.insertBefore(el, shell.firstChild);
     }
+    const out = paned();
+    if (!show && out && el.classList.contains('drawer')){ houseSlide(0); return; }
+    el.classList.toggle('drawer', out);
     el.hidden = !show;
+    if (!show || !out){ houseVeil(false); el.style.transform = ''; app.inert = false; }
     if (!show){ el.innerHTML = ''; return; }
     const here = roomNow(), items = menuItems();
     const shown = items.filter(x => !x.off), rest = items.filter(x => x.off);
@@ -8805,16 +8809,132 @@
     /* Today carries three columns already. On a laptop a fourth full width one
        would squeeze all of them, so there the rail folds down to its icons and
        every other room gets the names. */
-    el.classList.toggle('slim', !soloRoom() && hasSched() && window.innerWidth < 1500);
+    el.classList.toggle('slim', !out && !soloRoom() && hasSched() && window.innerWidth < 1500);
     el.innerHTML = '<div class="hs-brand">' + HELM + '<b>' + hqName() + ' <em>HQ</em></b></div>' +
-      '<button class="hs-ask" data-houseask title="Ask Athena">' + HELM + '<span>Ask Athena</span></button>' +
+      // A phone has Ask under the thumb already.
+      (out ? '' : '<button class="hs-ask" data-houseask title="Ask Athena">' + HELM + '<span>Ask Athena</span></button>') +
       '<div class="hs-g">' + shown.map(row).join('') + '</div>' +
-      (rest.length ? '<div class="hs-g hs-rest"><button class="hs-r" data-mnrest aria-expanded="' + open + '" title="More">' + BB.more +
+      (rest.length && out ? '<div class="hs-g hs-rest"><h6>Not in your menu</h6>' + rest.map(row).join('') + '</div>' :
+       rest.length ? '<div class="hs-g hs-rest"><button class="hs-r" data-mnrest aria-expanded="' + open + '" title="More">' + BB.more +
         '<span>' + (open ? 'Less' : 'More') + '</span></button>' + (open ? rest.map(row).join('') : '') + '</div>' : '') +
       '<div class="hs-g hs-foot">' +
         '<button class="hs-r" data-search title="Find anything">' + MAG + '<span>Find anything</span></button>' +
         '<button class="hs-r" data-mnopen title="Change this menu">' + MENU_ICON + '<span>Change this menu</span></button>' +
         '<button class="hs-r" data-settings title="Settings">' + COG + '<span>Settings</span></button></div>';
+    if (out && !tugging) houseSlide(1);
+  }
+
+  /* ---- the menu on a phone ----
+     The same rail, off the left of the screen until it is pulled in. It
+     follows the finger rather than waiting for the end of a swipe, so it can
+     be half opened, thought better of, and pushed back. Opening and closing
+     never redraw the page behind it. */
+  let tugging = null;        // { x, y, from, on, base, at, w, px, pt, v }
+  let houseTimer = null, houseFrom = null;
+  const houseEl = () => document.getElementById('ath-house');
+  function houseVeil(on){
+    let v = document.getElementById('ath-veil');
+    if (!v){
+      if (!on) return null;
+      v = document.createElement('div');
+      v.id = 'ath-veil'; v.setAttribute('data-moreclose', '');
+      shell.appendChild(v);
+    }
+    v.hidden = !on;
+    return v;
+  }
+  // How far out it is, from 0 to 1. `live` is a finger holding it there.
+  function houseSlide(p, live){
+    const el = houseEl(); if (!el || !el.classList.contains('drawer')) return;
+    // Already away, or already on its way there.
+    if (!p && !live && (el.hidden || houseTimer)) return;
+    clearTimeout(houseTimer); houseTimer = null;
+    const fresh = el.hidden || !el.style.transform;
+    el.hidden = false;
+    const v = houseVeil(true);
+    const put = x => { el.style.transform = 'translateX(' + ((x - 1) * 104) + '%)'; v.style.opacity = x; };
+    el.classList.toggle('held', !!live); v.classList.toggle('held', !!live);
+    if (fresh && !live){ put(0); void el.offsetWidth; }
+    put(p);
+    if (live) return;
+    // What is behind it is out of reach while it is out, for a screen reader
+    // and a keyboard as much as for a finger.
+    app.inert = !!p;
+    if (p) return;
+    houseTimer = setTimeout(() => {
+      houseTimer = null;
+      if (moreOpen || tugging) return;
+      el.hidden = true; el.innerHTML = ''; el.style.transform = ''; houseVeil(false);
+    }, 280);
+  }
+  function menuOut(){
+    if (!paned()) return;
+    moreOpen = true; paintHouse(true);
+    const el = houseEl(), to = el && el.querySelector('.hs-r.on, .hs-r');
+    if (to) to.focus({ preventScroll: true });
+  }
+  function menuIn(){
+    if (!moreOpen) return;
+    const el = houseEl(), had = el && el.contains(document.activeElement);
+    moreOpen = false; houseSlide(0);
+    const tab = had && app.querySelector('.tug');
+    if (tab) tab.focus({ preventScroll: true });
+  }
+  // Is a rightward swipe starting here ours to take?
+  function canTug(t, x){
+    if (!app.querySelector('.tug') || app.querySelector('.modal, .modal-back, .pt-wrap') || homeEdit) return false;
+    if (!t.closest || t.closest('input, textarea, select, [contenteditable], .dblk.picked')) return false;
+    // On the calendar a swipe already turns the page, so there it is the edge.
+    if (view === 'day' && inPane('grid') && x > 60) return false;
+    // Something that scrolls sideways goes back to its own beginning first.
+    for (let n = t; n && n !== shell; n = n.parentElement)
+      if (n.scrollLeft > 0 && n.scrollWidth > n.clientWidth) return false;
+    return true;
+  }
+  function tugListen(){
+    shell.addEventListener('touchstart', e => {
+      if (tugging && tugging.on) tugEnd(true);
+      tugging = null;
+      if (!paned() || e.touches.length !== 1) return;
+      const f = e.touches[0];
+      if (!moreOpen && !canTug(e.target, f.clientX)) return;
+      tugging = { x: f.clientX, y: f.clientY, from: moreOpen ? 1 : 0, on: false };
+    }, { passive: true });
+    // Not passive: once the swipe is ours the page must not scroll under it.
+    shell.addEventListener('touchmove', e => {
+      const g = tugging; if (!g) return;
+      if (e.touches.length !== 1){ tugEnd(true); return; }
+      const f = e.touches[0], dx = f.clientX - g.x, dy = f.clientY - g.y;
+      if (!g.on){
+        if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+        // Up or down is a scroll, the wrong way is nothing, and a finger that
+        // has already picked something up is carrying it.
+        if (Math.abs(dx) < Math.abs(dy) * 1.4 || (g.from ? dx > 0 : dx < 0) || !e.cancelable ||
+            drag || ddrag || hwDrag || hwHeld){ tugging = null; return; }
+        g.on = true; g.base = dx; g.at = g.from;
+        if (!g.from) paintHouse(true);
+        const el = houseEl(); if (!el){ tugging = null; return; }
+        el.classList.add('drawer');
+        g.w = el.offsetWidth || 280; g.px = f.clientX; g.pt = e.timeStamp; g.v = 0;
+      }
+      e.preventDefault();
+      const dt = e.timeStamp - g.pt;
+      if (dt > 0){ g.v = (f.clientX - g.px) / dt; g.px = f.clientX; g.pt = e.timeStamp; }
+      g.at = Math.max(0, Math.min(1, g.from + (dx - g.base) / g.w));
+      houseSlide(g.at, true);
+    }, { passive: false });
+    shell.addEventListener('touchend', e => { tugEnd(false, e.timeStamp); }, { passive: true });
+    shell.addEventListener('touchcancel', () => { tugEnd(true); }, { passive: true });
+  }
+  function tugEnd(dropped, at){
+    const g = tugging; tugging = null;
+    if (!g || !g.on) return;
+    // A flick counts however short it was. A finger that stopped first did not
+    // flick, and then it is a matter of which side of half way it got to.
+    const v = dropped || at - g.pt > 90 ? 0 : g.v;
+    moreOpen = dropped ? !!g.from : v > 0.3 ? true : v < -0.3 ? false : g.at > 0.5;
+    swallowNextClick();
+    houseSlide(moreOpen ? 1 : 0);
   }
   const MENU_ICON = RI('<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>');
   let menuRest = false, menuEdit = false;
@@ -8873,12 +8993,13 @@
           (x.off ? 'Show ' : 'Hide ') + esc(x.label) + '">' + (x.off ? 'Show' : 'Hide') + '</button>') +
         '<button id="mnu_' + esc(x.id) + '" class="mn-mv" data-mnup="' + esc(x.id) + '" aria-label="Move ' + esc(x.label) + ' up"' + (i ? '' : ' disabled') + '>\u2191</button>' +
         '<button id="mnd_' + esc(x.id) + '" class="mn-mv" data-mndown="' + esc(x.id) + '" aria-label="Move ' + esc(x.label) + ' down"' + (i < l.length - 1 ? '' : ' disabled') + '>\u2193</button></li>').join('') + '</ul>' +
-      '<p class="ai-howto">Anything hidden is still there, under More.</p>' +
+      '<p class="ai-howto">Anything hidden is still there, ' + (paned() ? 'at the bottom of the menu' : 'under More') + '.</p>' +
       '<div class="modal-actions"><button class="ghost" data-mnreset>Put it back how it was</button><span style="flex:1"></span><button class="go" data-mnclose>Done</button></div></div>';
   }
-  /* Goals, habits, routines and commitments are about who you are becoming, not
-     about Sunday at four. The day beside them was only something else to look at. */
-  const hasSched = () => view !== 'grow';
+  /* The schedule stands beside Today and nowhere else. It used to stand beside
+     everything, and on every other page it was only something else to look at.
+     Placing a task by dragging it is done from Today, where the day is. */
+  const hasSched = () => view === 'day';
   const soloRoom = () => weekShown() || view === 'areas' || view === 'blocks' || isAiry();
 
   /* The name over the door. One word of it leans, always the word that matters,
@@ -9312,17 +9433,6 @@
   }
 
   // Home stays quiet until there is somebody in the room.
-  function famHomeHTML(now){
-    const f = fam();
-    if (!f.people.length) return '';
-    const on = famPlansOn(now), left = f.list.filter(x => !x.doneAt).length;
-    return '<section class="hm-card mint">' + hmHead(esc(famName()), 'today', 'family') + (on.length
-      ? '<ul class="fm-today">' + on.slice(0, 5).map(pl => '<li><span class="fm-faces">' + famFaces(pl) +
-          '</span><span><b>' + esc(pl.title) + '</b><small>' + esc(famWho(pl)) + (pl.start ? ' \u00b7 ' + famWhen(pl) : '') + '</small></span></li>').join('') + '</ul>' +
-          (on.length > 5 ? '<p class="hm-calm">and ' + (on.length - 5) + ' more</p>' : '')
-      : '<p class="hm-calm">Nobody has anything on.</p>') +
-      (left ? '<button class="linkish hm-more" data-room="family">' + left + (left === 1 ? ' thing' : ' things') + ' on the list</button>' : '') + '</section>';
-  }
 
   /* ---- editing ---- */
   const famClear = () => Object.keys(drafts).filter(k => k.indexOf('fm_') === 0).forEach(clearDraft);
@@ -9523,85 +9633,398 @@
     (lean ? ' <em>' + lean + '</em>' : '') + '</h3>' + (side ? '<small>' + side + '</small>' : '') +
     (room ? '<button class="linkish" data-room="' + room + '">Open</button>' : '') + '</div>';
 
-  function homeHTML(now){
-    const hr = now.getHours(), today = dayKey(now);
-    const part = hr < 12 ? 'morning' : hr < 17 ? 'afternoon' : 'evening';
-    const name = ((S.profile && S.profile.name) || '').trim();
+  /* ---------- Home, in blocks ----------
+     S.profile.home = { big: [[id, w, h], ...], small: [...] }, and nothing at
+     all until somebody moves something. Two layouts, because a block that is
+     half of a laptop is not half of a phone. What is not in the list has been
+     put away and waits in the tray.
+
+     A height is a number of short rows rather than a number of squares, so a
+     block can be made to fit what is in it instead of the nearest size up. */
+  const HW_ROW = 40, HW_GAP = 14, HW_TALL = 16;
+  const HW_DOTS = '<svg viewBox="0 0 24 24" fill="currentColor">' + [[8, 6], [16, 6], [8, 12], [16, 12], [8, 18], [16, 18]].map(p =>
+    '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="1.9"/>').join('') + '</svg>';
+  const hwKey = () => paned() ? 'small' : 'big';
+  const hwCols = () => paned() ? 2 : 4;
+  let homeEdit = false, hwDrag = null, hwHold = null, hwHeld = false;
+
+  /* id: [name, least wide on a laptop, least tall, tint, what it says].
+     grow is for the ones that are a sentence or a row of buttons rather than a
+     list: those are never shown shorter than what is in them. */
+  function homeBlocks(){
+    const all = {
+      photos: { label: 'Photo strip', w: 2, h: 2, bare: 1, html: hwPhotos },
+      hello: { label: 'Greeting', w: 2, h: 2, bare: 1, grow: 1, html: hwHello },
+      week: { label: 'Your week', w: 2, h: 2, bare: 1, grow: 1, html: now => homeWeekHTML(now) },
+      ask: { label: 'Ask Athena', w: 2, h: 2, bare: 1, grow: 1, html: (now, w, h) => '<div class="askbig' + (h < 3 ? ' slimask' : '') + '">' + askBarHTML() + '</div>' },
+      rocks: { label: 'Rocks', w: 1, h: 3, grow: !!rockEdit, html: hwRocks },
+      needs: { label: 'Needs you', w: 1, h: 2, html: hwNeeds },
+      next: { label: 'What is next', w: 1, h: 2, tint: 'lilac', html: hwNext },
+      habits: { label: 'Habits', w: 1, h: 2, tint: 'blush', html: hwHabits },
+      family: { label: famName(), w: 1, h: 2, tint: 'mint', html: hwFamily },
+      count: { label: 'Countdown', w: 1, h: 2, bare: 1, html: hwCount },
+      climb: { label: 'The climb', w: 1, h: 2, html: hwClimb },
+      scratch: { label: 'Scratchpad', w: 1, h: 3, grow: parkOpen !== null || parkEdit !== null, html: hwScratch },
+      areas: { label: 'All your areas', w: 1, h: 2, bare: 1, html: hwAreas },
+      quick: { label: 'Quick buttons', w: 1, h: 1, bare: 1, grow: 1, html: hwQuick },
+      vision: { label: 'Vision board', w: 1, h: 2, bare: 1, html: hwVision },
+      note: { label: 'Pinned note', w: 1, h: 2, tint: 'butter', html: hwNote },
+      timer: { label: 'Focus timer', w: 1, h: 2, html: hwTimer }
+    };
+    // Both have a button of their own under the thumb on a phone.
+    if (paned()){ delete all.ask; delete all.scratch; }
+    const names = Object.keys(all).map(k => all[k].label.trim().toLowerCase());
+    (S.categories || []).forEach(c => { all['area:' + c.id] = {
+      label: names.indexOf(String(c.label || '').trim().toLowerCase()) >= 0 ? c.label + ' area' : c.label || 'Unnamed', w: 1, h: 2, ac: catColor(c.id),
+      html: (now, w, h) => hwArea(c, now, h) }; });
+    return all;
+  }
+
+  function homeStart(){
+    // Nothing is given room for something that is not there yet.
+    const pics = visFront(1).length ? 3 : 2, people = fam().people.length;
+    return paned()
+      ? [['photos', 2, pics], ['hello', 2, 2], ['week', 2, 2], ['rocks', 2, 5], ['needs', 2, 6], ['next', 2, 3], ['habits', 2, 6],
+         ['count', 2, 4], ['climb', 2, 5], ['areas', 2, 7], ['quick', 2, 2]].concat(people ? [['family', 2, 4]] : [])
+      : [['photos', 4, pics], ['hello', 4, 2], ['week', 4, 2], ['ask', 4, 3], ['rocks', 2, 5], ['next', 1, 5], ['count', 1, 5],
+         ['needs', 2, 5], ['habits', 2, 5], ['climb', 2, 5]].concat(people ? [['scratch', 1, 5], ['family', 1, 5]] : [['scratch', 2, 5]], [ ['areas', 4, 3], ['quick', 4, 1]]);
+  }
+
+  /* What is on Home and how big. Read defensively: an area can be deleted, and
+     a phone can be handed a layout saved by a newer version than its own. */
+  function homeLayout(){
+    if (hwDrag && hwDrag.list) return hwDrag.list;
+    const kept = S.profile && S.profile.home && S.profile.home[hwKey()];
+    const all = homeBlocks(), cols = hwCols(), seen = {};
+    return (Array.isArray(kept) ? kept : homeStart()).filter(x => Array.isArray(x) && all[x[0]] && !seen[x[0]] && (seen[x[0]] = 1))
+      .map(x => hwSized({ id: x[0], w: x[1], h: x[2] }, all, cols));
+  }
+  function hwSized(x, all, cols){
+    const d = all[x.id], fit = (n, lo, hi) => Math.max(lo, Math.min(hi, Math.round(Number(n)) || lo));
+    return { id: x.id, w: fit(x.w, Math.min(d.w, cols), cols), h: fit(x.h, d.h, HW_TALL) };
+  }
+  function homeSave(list){
+    if (!S.profile) S.profile = blank().profile;
+    S.profile.home = Object.assign({}, S.profile.home, { [hwKey()]: list.map(x => [x.id, x.w, x.h]) });
+    save(); render();
+  }
+  function hwOff(id){ homeSave(homeLayout().filter(x => x.id !== id)); }
+  function hwOn(id){
+    const all = homeBlocks(); if (!all[id]) return;
+    const was = homeStart().find(x => x[0] === id) || [id, paned() || all[id].w > 1 ? 2 : 1, 4];
+    homeSave(homeLayout().filter(x => x.id !== id).concat(hwSized({ id: id, w: was[1], h: was[2] }, all, hwCols())));
+    hwFocus(id);
+  }
+  // From the keyboard, or anything else that is not a drag.
+  function hwNudge(id, by, dw, dh){
+    const l = homeLayout(), i = l.findIndex(x => x.id === id); if (i < 0) return;
+    if (by){ const j = i + by; if (j < 0 || j >= l.length) return; l.splice(j, 0, l.splice(i, 1)[0]); }
+    else l[i] = hwSized({ id: id, w: l[i].w + dw, h: l[i].h + dh }, homeBlocks(), hwCols());
+    homeSave(l); hwFocus(id);
+  }
+  const hwEl = id => document.getElementById('hw_' + id);
+  function hwFocus(id){ const el = hwEl(id); if (el){ el.focus({ preventScroll: true }); el.scrollIntoView({ block: 'nearest' }); } }
+
+  /* ---- what each one says ----
+     w and h are what it has been given. A list is always written out whole and
+     cut to fit once it is on the page, because only the page knows how many
+     lines "Finish the January content plan" takes. */
+  const hwList = (items, rows, room, word) => '<div class="hw-fit" data-fit="' + items + '" data-word="' + (word || 'more') + '">' + rows + '</div>' +
+    '<button class="linkish hw-more" data-room="' + esc(room) + '" hidden></button>';
+  const hwCalm = t => '<p class="hm-calm">' + t + '</p>';
+
+  function hwPhotos(){
     const pics = visFront(7);
+    return pics.length
+      ? '<div class="hm-strip">' + pics.map(p => '<button data-room="vision" aria-label="' + esc(p.caption || 'Your vision board') + '">' + picHTML(p) + '</button>').join('') + '</div>'
+      : '<button class="hm-strip empty" data-visadd><span></span><span></span><span></span><span></span><b>Put your own photos here</b></button>';
+  }
+  function hwVision(now, w, h){
+    const all = visFront(VISION_MAX);
+    if (!all.length) return '<button class="hm-card hm-blank blush" data-visadd><b>Your vision board</b>' + (h < 4 ? '' : '<p>Choose a photo and it lives here.</p>') + '</button>';
+    const n = Math.min(all.length, w * Math.max(1, Math.floor(h / 3)));
+    // With room for only some of them, a different few come forward each day.
+    const day = Math.floor((now - new Date(now.getFullYear(), 0, 0)) / 86400000);
+    return '<div class="hw-wall" style="--n:' + Math.min(n, w) + '">' + Array.from({ length: n }, (_, i) => all[(day + i) % all.length]).map(p =>
+      '<button data-room="vision" aria-label="' + esc(p.caption || 'Your vision board') + '">' + picHTML(p) + '</button>').join('') + '</div>';
+  }
+  function homeTools(){
+    return briefBtnHTML('cog spk') + (paned() ? '<button class="cog mag" data-search aria-label="Find anything">' + MAG + '</button>' +
+      '<button class="cog" data-settings aria-label="Settings">' + COG + '</button>' : '');
+  }
+  function hwHello(now){
+    const hr = now.getHours(), part = hr < 12 ? 'morning' : hr < 17 ? 'afternoon' : 'evening';
+    const name = ((S.profile && S.profile.name) || '').trim();
     const doy = Math.floor((now - new Date(now.getFullYear(), 0, 0)) / 86400000);
     const known = knownLine(now), line = LINES[doy % LINES.length];
-
-    let h = pics.length
-      ? '<div class="hm-strip">' + pics.map(p => '<button data-room="vision" aria-label="' +
-          esc(p.caption || 'Your vision board') + '">' + picHTML(p) + '</button>').join('') + '</div>'
-      : '<button class="hm-strip empty" data-visadd><span></span><span></span><span></span><span></span>' +
-          '<b>Put your own photos along the top</b></button>';
-    h += visNote();
-
-    h += '<div class="hm-top"><div class="hm-hi"><h1>Good <em>' + part + (name ? ',' : '') + '</em>' +
+    return '<div class="hm-top"><div class="hm-hi"><h1>Good <em>' + part + (name ? ',' : '') + '</em>' +
       (name ? ' ' + esc(name) : '') + '</h1><p>' + DAYS[now.getDay()] + ' ' + now.getDate() + ' ' + MON[now.getMonth()] +
       ' \u00b7 ' + clockOf(pad(hr) + ':' + pad(now.getMinutes())) + '</p>' +
       '<p class="hm-line">' + esc(known || line.t) + (!known && line.by ? ' <cite>' + esc(line.by) + '</cite>' : '') + '</p></div>' +
-      '<div class="hm-ring">' + dayProgressHTML() + '<div class="greetbtns">' + briefBtnHTML('cog spk') +
-      (paned() ? '<button class="cog mag" data-search aria-label="Find anything">' + MAG + '</button>' +
-        '<button class="cog" data-settings aria-label="Settings">' + COG + '</button>' : '') + '</div></div></div>';
-
-    h += homeWeekHTML(now) + hardBannerHTML(now) + slipHTML(now) + offerHTML(now);
-    if (!paned()) h += '<div class="askbig">' + askBarHTML() + '</div>';
-
-    // The first column is the doing, the second the day, the third what it is
-    // all for. On a phone they stack in that order, which is the order of use.
-    let a = '', b = '', c = '';
-    a += (rocksHTML(now) || morningPromptHTML(now)) + sessionPromptHTML(now);
-    const needs = homeNeeds(now), shown = needs.slice(0, 6);
-    a += '<section class="hm-card">' + hmHead('Needs', 'you', 'tasks', needs.length ? String(needs.length) : '') +
-      (shown.length ? shown.map(tk => {
-        const lab = tk.due && !tk.repeat ? dueLabel(tk.due, now, tk.dateType) : null, on = taskDone(tk, now);
-        return '<div class="ar-row' + (lab && lab.late ? ' late' : '') + (on ? ' on' : '') + '" style="--ac:' + catColor(tk.cat) + '">' +
-          '<button class="ar-tick" data-tasktoggle="' + tk.id + '|' + today + '" aria-label="Tick off ' + esc(tk.title) + '"></button>' +
-          '<button class="ar-t" data-taskedit="' + tk.id + '"><span class="ar-n">' + esc(tk.title) + '</span><em>' +
-          esc(lab ? lab.text : repeatLabel(tk.repeat)) + '</em></button></div>';
-      }).join('') + (needs.length > shown.length
-        ? '<button class="linkish hm-more" data-room="tasks">and ' + (needs.length - shown.length) + ' more</button>' : '')
-      : '<p class="hm-calm">Nothing due and nothing overdue.</p>') + '</section>';
-
-    const ahead = homeAhead(now), nowM = hr * 60 + now.getMinutes();
-    b += '<section class="hm-card lilac">' + hmHead('What is', 'next', 'day') + (ahead.length
-      ? '<ul class="hm-next">' + ahead.slice(0, 4).map(x => '<li' + (x.s <= nowM ? ' class="now"' : '') + '>' +
-          '<i style="background:' + x.col + '"></i><b>' + esc(x.t) + '</b><span>' +
-          (x.s <= nowM ? 'until ' + clockOf(fmtM(x.e)) : clockOf(fmtM(x.s))) + '</span></li>').join('') + '</ul>'
-      : '<p class="hm-calm">Nothing else booked today.</p>') + '</section>';
+      '<div class="hm-ring">' + dayProgressHTML() + '<div class="greetbtns">' + homeTools() + '</div></div></div>';
+  }
+  function hwRocks(now, w, h){
+    const dk = dayKey(now), list = rocksOn(dk) || [];
+    if (!list.length) return hmHead('Today\u2019s', 'rocks') + (morningPromptHTML(now) ||
+      hwCalm('Nothing set yet.') + '<button class="linkish hw-do" data-mopen>Set the day</button>');
+    if (rockEdit || (h >= 5 && w > 1)) return rocksHTML(now);
+    // Too small for the whole card, so how it is going and what is left first.
+    const kept = list.filter(r => rockDone(r, now)).length;
+    const rows = list.map((r, i) => ({ r: r, i: i, on: rockDone(r, now) })).sort((p, q) => p.on - q.on || p.i - q.i);
+    return hmHead('Today\u2019s', 'rocks', '', kept + ' of ' + list.length) + hwList('.rkrow', rows.map(x =>
+      '<div class="rkrow' + (x.on ? ' done' : '') + (justDone === x.r.id ? ' just' : '') + '"><button class="rk-tick" data-rocktick="' + dk + '|' + x.i + '" aria-label="Tick off ' + esc(x.r.text) + '">' +
+      (x.on ? TICK : x.i + 1) + '</button><button class="rk-t" data-rockedit="' + x.i + '"><b>' + esc(x.r.text) + '</b></button></div>').join(''), 'day');
+  }
+  const hwTask = (tk, now) => {
+    const lab = tk.due && !tk.repeat ? dueLabel(tk.due, now, tk.dateType) : null, on = taskDone(tk, now);
+    const sub = lab ? lab.text : tk.repeat ? repeatLabel(tk.repeat) : '';
+    return '<div class="ar-row' + (lab && lab.late ? ' late' : '') + (on ? ' on' : '') + '" style="--ac:' + catColor(tk.cat) + '">' +
+      '<button class="ar-tick" data-tasktoggle="' + tk.id + '|' + dayKey(now) + '" aria-label="Tick off ' + esc(tk.title) + '"></button>' +
+      '<button class="ar-t" data-taskedit="' + tk.id + '"><span class="ar-n">' + esc(tk.title) + '</span>' + (sub ? '<em>' + esc(sub) + '</em>' : '') + '</button></div>';
+  };
+  function hwNeeds(now){
+    const needs = homeNeeds(now);
+    return hmHead('Needs', 'you', 'tasks', needs.length ? String(needs.length) : '') +
+      (needs.length ? hwList('.ar-row', needs.map(tk => hwTask(tk, now)).join(''), 'tasks') : hwCalm('Nothing due and nothing overdue.'));
+  }
+  function hwNext(now){
+    const ahead = homeAhead(now), t = now.getHours() * 60 + now.getMinutes();
+    return hmHead('What is', 'next', 'day') + (ahead.length
+      ? hwList('li', '<ul class="hm-next">' + ahead.map(x => '<li' + (x.s <= t ? ' class="now"' : '') + '><i style="background:' + x.col + '"></i><b>' + esc(x.t) + '</b><span>' +
+          (x.s <= t ? 'until ' + clockOf(fmtM(x.e)) : clockOf(fmtM(x.s))) + '</span></li>').join('') + '</ul>', 'day')
+      : hwCalm('Nothing else booked today.'));
+  }
+  function hwHabits(now){
     const loose = looseHabits(), daily = loose.filter(x => !x.w), weekly = loose.filter(x => x.w);
-    if (loose.length){
-      const kept = daily.filter(x => isDone(x.id, today, x.target)).length;
-      b += '<section class="hm-card blush">' + hmHead('Every', 'day', 'habits', daily.length ? kept + ' of ' + daily.length : '') +
-        (daily.length ? chipsHTML(now, false) : '') +
-        (weekly.length ? '<h4>This week</h4>' + chipsHTML(now, true) : '') + '</section>';
-    }
-    b += famHomeHTML(now);
-    if (timerRunning()) b += '<section class="hm-card">' + timerHTML() + '</section>';
-    // The phone has a whole tab for this. Twice would be once too many.
-    if (!paned()) b += '<section class="hm-card">' + hmHead('Empty your', 'head') + parkHTML(today, true) + '</section>';
-
-    const cds = cdAhead(now);
-    c += cds.length
-      ? cdCardHTML(cds[0], now, true) + (cds.length > 1 ? '<button class="linkish hm-more" data-room="countdowns">and ' +
-          (cds.length - 1) + ' more to look forward to</button>' : '')
-      : '<button class="hm-card hm-blank butter" data-cdnew><b>What are you looking forward to?</b>' +
-          '<p>Name it and Athena counts the sleeps.</p></button>';
+    if (!loose.length) return hmHead('Every', 'day', 'habits') + hwCalm('No habits yet.');
+    const kept = daily.filter(x => isDone(x.id, dayKey(now), x.target)).length;
+    return hmHead('Every', 'day', 'habits', daily.length ? kept + ' of ' + daily.length : '') +
+      hwList('.chip, h4', (daily.length ? chipsHTML(now, false) : '') + (weekly.length ? '<h4>This week</h4>' + chipsHTML(now, true) : ''), 'habits');
+  }
+  function hwFamily(now){
+    const f = fam(); if (!f.people.length) return '';
+    const on = famPlansOn(now), left = f.list.filter(x => !x.doneAt).length;
+    return hmHead(esc(famName()), 'today', 'family') + (on.length
+      ? hwList('li', '<ul class="fm-today">' + on.map(pl => '<li><span class="fm-faces">' + famFaces(pl) + '</span><span><b>' + esc(pl.title) + '</b><small>' +
+          esc(famWho(pl)) + (pl.start ? ' \u00b7 ' + famWhen(pl) : '') + '</small></span></li>').join('') + '</ul>', 'family')
+      : hwCalm('Nobody has anything on.')) +
+      (left ? '<button class="linkish hw-do" data-room="family">' + left + (left === 1 ? ' thing' : ' things') + ' on the list</button>' : '');
+  }
+  function hwCount(now, w, h){
+    const c = cdAhead(now)[0];
+    if (!c) return '<button class="hm-card hm-blank butter" data-cdnew><b>What are you looking forward to?</b>' + (h < 4 ? '' : '<p>Name it and Athena counts the sleeps.</p>') + '</button>';
+    return h >= 4 ? cdCardHTML(c, now, w > 1 && h >= 5) : cdCardHTML(c, now, false).replace('class="cdn', 'class="cdn low');
+  }
+  function hwClimb(now, w, h){
     const g = homeGoal();
-    if (g) c += '<section class="hm-card">' + hmHead('The', 'climb', 'goals') +
-      '<button class="hm-goal" data-gotogoal="' + g.id + '"><b>' + esc(g.title) + '</b>' + climbHTML(g, now, false) + '</button></section>';
-
-    h += '<div class="hm-grid"><div>' + a + '</div><div>' + b + '</div><div>' + c + '</div></div>';
-
-    h += '<div class="hm-areas">' + S.categories.map(x => '<button data-room="areas:' + esc(x.id) + '" style="--ac:' +
-      catColor(x.id) + '"><b>' + esc(x.label) + '</b><small>' + esc(areaPulse(x.id, now)) + '</small></button>').join('') + '</div>';
-
-    h += '<div class="dayadd hm-do">' + snapBtn('ai-btn') + '<button data-newon="' + today + '">+ New event</button>' +
+    if (!g) return hmHead('The', 'climb', 'goals') + hwCalm('No goal on the go.');
+    const pct = Math.round(goalPct(g, now) * 100);
+    return hmHead('The', 'climb', 'goals', pct + '%') + '<button class="hm-goal" data-gotogoal="' + g.id + '"><b' + (h < 4 ? ' class="one"' : '') + '>' + esc(g.title) + '</b>' +
+      (h >= 4 ? climbHTML(g, now, w < 2) : '<span class="hw-bar"><i style="width:' + pct + '%;background:' + catColor(g.cat) + '"></i></span>') + '</button>';
+  }
+  function hwScratch(now, w, h){
+    const said = parkHTML(dayKey(now), true);
+    // Half way through sorting one, so the block grows rather than hiding it.
+    return hmHead('Empty your', 'head') + (parkOpen !== null || parkEdit !== null ? said
+      : '<div class="hw-park' + (h < 5 ? ' tight' : '') + '">' + hwList('.parked li', said, 'day') + '</div>');
+  }
+  const hwAreas = now => hwList('.hm-areas > button', '<div class="hm-areas">' + S.categories.map(x => '<button data-room="areas:' + esc(x.id) + '" style="--ac:' +
+    catColor(x.id) + '"><b>' + esc(x.label) + '</b><small>' + esc(areaPulse(x.id, now)) + '</small></button>').join('') + '</div>', 'areas');
+  function hwArea(c, now, h){
+    // What today wants of it first, repeating ones included, then the rest.
+    const today = homeNeeds(now).filter(tk => tk.cat === c.id);
+    const l = today.concat(areaTasks(c.id, now).map(x => x.tk).filter(tk => today.indexOf(tk) < 0));
+    return '<div class="hm-h"><h3>' + esc(c.label) + '</h3><button class="linkish" data-room="areas:' + esc(c.id) + '">Open</button></div>' +
+      '<p class="hw-pulse">' + esc(areaPulse(c.id, now)) + '</p>' +
+      (h >= 3 && l.length ? hwList('.ar-row', l.map(tk => hwTask(tk, now)).join(''), 'areas:' + c.id) : '');
+  }
+  function hwQuick(now){
+    return '<div class="dayadd hm-do">' + snapBtn('ai-btn') + '<button data-newon="' + dayKey(now) + '">+ New event</button>' +
       '<button class="ai-btn" data-aiopen>\u2726 Dump a list</button>' +
-      '<button' + ((hr >= eveHour() && !tomorrowSorted()) ? ' class="go"' : '') + ' data-tomorrow>Set up tomorrow</button></div>';
+      '<button' + ((now.getHours() >= eveHour() && !tomorrowSorted()) ? ' class="go"' : '') + ' data-tomorrow>Set up tomorrow</button></div>';
+  }
+  function hwNote(){
+    const n = notesAll().find(x => x.pinned && !x.archived);
+    if (!n) return hmHead('A pinned', 'note', 'notes') + hwCalm('Pin a note and it lives here.');
+    const items = (n.items || []);
+    return '<div class="hm-h"><h3>' + esc(n.title || 'Pinned note') + '</h3><button class="linkish" data-noteopen="' + esc(n.id) + '">Open</button></div>' +
+      (n.kind === 'list'
+        ? hwList('li', '<ul class="hw-tick">' + items.map(i => '<li class="' + (i.done ? 'done' : '') + '"><button data-noteitem="' + n.id + ':' + i.id + '" aria-label="' +
+            (i.done ? 'Untick ' : 'Tick ') + esc(i.text) + '"><span class="mark">' + TICK + '</span></button><span>' + esc(i.text) + '</span></li>').join('') + '</ul>', 'notes')
+        : '<div class="hw-words">' + esc(n.body || '') + '</div>');
+  }
+  function hwTimer(now, w, h){
+    if (h >= 8) return timerHTML();
+    const going = timerRunning(), left = timerLeft(), idle = !going && left === timer.mins * 60000;
+    return '<div class="hw-clock"><b id="ath-face">' + timerFace(left) + '</b><button class="go" ' + (going ? 'data-timerpause>Pause' : 'data-timerstart>' + (idle ? 'Start' : 'Resume')) + '</button>' +
+      (h > 2 && !going && !idle ? '<button class="linkish" data-timerreset>Reset</button>' : '') + '</div>';
+  }
+
+  function homeHTML(now){
+    const all = homeBlocks(), list = homeLayout().slice();
+    // Said above the blocks and not in one, so nobody can put a deadline away.
+    let h = hardBannerHTML(now) + slipHTML(now) + sessionPromptHTML(now) + offerHTML(now) + visNote();
+    // A clock that has been started is never somewhere you cannot see it, and
+    // one that is paused still needs its Resume.
+    if (!homeEdit && (timerRunning() || timerLeft() !== timer.mins * 60000) && !list.some(x => x.id === 'timer')) list.unshift({ id: 'timer', w: paned() ? 2 : 1, h: 3 });
+    if (homeEdit) h += '<div class="hw-tools"><p><b>Your Home.</b> ' + (paned() ? 'Hold the dots to move a block, pull its corner to resize it. Your laptop has its own layout.'
+        : 'Drag a block to move it, pull its corner to resize it. Your phone has its own layout.') + '</p>' +
+      '<button class="ghost" data-hwtray>+ Add</button><button class="ghost" data-hwreset>Put it back</button><button class="go" data-hwdone>Done</button></div>';
+    h += '<div class="hw-grid' + (homeEdit ? ' editing' : '') + '" style="--cols:' + hwCols() + '">' + list.map(x => {
+      const d = all[x.id], said = d.html(now, x.w, x.h);
+      if (!said && !homeEdit) return '';
+      const tint = d.tint ? ' ' + d.tint : '';
+      return '<section class="hw' + tint + (d.bare ? ' bare' : '') + (d.ac ? ' ac' : '') + (hwDrag && hwDrag.id === x.id ? ' up' : '') + '" id="hw_' + esc(x.id) + '" data-hw="' + esc(x.id) + '"' +
+        (d.grow ? ' data-grow' : '') + ' style="grid-column:span ' + x.w + ';grid-row:span ' + x.h + (d.ac ? ';--ac:' + d.ac : '') + '"' +
+        (homeEdit ? ' tabindex="0" role="group" aria-label="' + esc(d.label) + ', ' + x.w + ' wide and ' + x.h + ' tall. Arrow keys move it, Shift and an arrow resizes it, Delete puts it away."' : '') + '>' +
+        '<div class="hw-b"' + (homeEdit ? ' inert' : '') + '>' + (said || hwCalm(esc(d.label) + ' shows up here once there is something in it.')) + '</div>' +
+        (homeEdit ? '<i class="hw-grip" aria-hidden="true">' + HW_DOTS + '</i><button class="hw-x" data-hwoff="' + esc(x.id) + '" aria-label="Put away ' + esc(d.label) + '">\u00d7</button><i class="hw-rz" aria-hidden="true"></i>' : '') +
+        '</section>';
+    }).join('') + '</div>';
+    if (homeEdit){
+      const away = Object.keys(all).filter(id => !list.some(x => x.id === id));
+      h += '<div class="hw-tray" id="hw-tray"><h3>Put away</h3>' + (away.length
+        ? '<div>' + away.map(id => '<button data-hwon="' + esc(id) + '">+ ' + esc(all[id].label) + '</button>').join('') + '</div>'
+        : hwCalm('Everything is on Home.')) + '</div>';
+    } else {
+      h += '<div class="hw-foot"><button class="ghost" data-hwedit>Edit Home</button>' +
+        (list.some(x => x.id === 'hello') ? '' : '<span class="greetbtns">' + homeTools() + '</span>') + '</div>';
+    }
     return h;
+  }
+
+  /* Once it is on the page. Anything that is a sentence is given the rows it
+     needs; anything that is a list shows what fits and says how many did not.
+     Everything is measured first and changed after, so it costs one layout. */
+  function fitHome(){
+    const grid = app.querySelector('.hw-grid'); if (!grid) return;
+    grid.querySelectorAll('.hw[data-grow]').forEach(el => {
+      const b = el.firstElementChild, spare = el.offsetHeight - b.clientHeight;
+      const rows = Math.ceil((b.scrollHeight + spare + HW_GAP) / (HW_ROW + HW_GAP) - .02);
+      const has = Number(el.style.gridRow.replace(/\D/g, '')) || 1;
+      if (rows > has) el.style.gridRow = 'span ' + rows;
+    });
+    const jobs = [];
+    grid.querySelectorAll('.hw-fit').forEach(f => {
+      const more = f.nextElementSibling, box = f.getBoundingClientRect(), edge = f.closest('.hw-b').getBoundingClientRect().bottom;
+      // Whatever sits under the list keeps its place.
+      let under = 0; for (let n = more.nextElementSibling; n; n = n.nextElementSibling) under += n.offsetHeight + 8;
+      const rows = Array.prototype.map.call(f.querySelectorAll(f.dataset.fit), el => ({ el: el, end: el.getBoundingClientRect().bottom, head: el.tagName === 'H4' }));
+      jobs.push({ f: f, more: more, rows: rows, room: edge - under, top: box.top });
+    });
+    jobs.forEach(j => {
+      const n = hwFits(j.rows, j.room); if (n === j.rows.length) return;
+      j.rows.forEach((r, i) => { if (i >= n) r.el.hidden = true; });
+      const left = j.rows.slice(n).filter(r => !r.head).length;
+      j.more.textContent = n ? 'and ' + left + ' more' : 'See ' + (left === 1 ? 'it' : 'all ' + left); j.more.hidden = false;
+    });
+  }
+  // How many rows to show in the room there is, leaving a line to say so.
+  function hwFits(rows, room){
+    if (!rows.length || rows[rows.length - 1].end <= room + 1) return rows.length;
+    let n = 0; while (n < rows.length && rows[n].end <= room - 24) n++;
+    while (n && rows[n - 1].head) n--;
+    return n;
+  }
+
+  /* ---- moving and pulling ----
+     The order in the list is the only position there is. Blocks flow, the way
+     they do on a phone, so nothing can be dropped on top of anything. */
+  const hwMoved = (list, from, to) => { const l = list.slice(); l.splice(to, 0, l.splice(from, 1)[0]); return l; };
+  const hwStill = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+  function hwStart(){ if (view !== 'home') return; homeEdit = true; render(); }
+  function hwStop(){ homeEdit = false; hwDrag = null; render(); }
+
+  // The block under the finger follows it; the space it will land in stays put.
+  function hwCarry(){
+    const d = hwDrag, el = d && hwEl(d.id); if (!el || d.pull) return;
+    const g = el.parentNode.getBoundingClientRect();
+    el.style.transform = 'translate(' + Math.round(d.x - d.gx - g.left - el.offsetLeft) + 'px,' + Math.round(d.y - d.gy - g.top - el.offsetTop) + 'px)';
+  }
+  function hwOver(){
+    const d = hwDrag, el = hwEl(d.id); if (!el) return;
+    if (d.at && Math.hypot(d.x - d.at.x, d.y - d.at.y) < 18) return;
+    const grid = el.parentNode, g = grid.getBoundingClientRect(), x = d.x - g.left, y = d.y - g.top;
+    const kids = Array.prototype.slice.call(grid.children);
+    const hit = kids.find(k => k !== el && x > k.offsetLeft + k.offsetWidth * .15 && x < k.offsetLeft + k.offsetWidth * .85 && y > k.offsetTop + 8 && y < k.offsetTop + k.offsetHeight - 8);
+    if (!hit) return;
+    const from = d.list.findIndex(o => o.id === d.id), to = d.list.findIndex(o => o.id === hit.dataset.hw);
+    if (from < 0 || to < 0) return;
+    const was = kids.map(k => [k, k.offsetLeft, k.offsetTop]);
+    d.list = hwMoved(d.list, from, to); d.at = { x: d.x, y: d.y };
+    grid.insertBefore(el, from < to ? hit.nextSibling : hit);
+    if (!hwStill()) was.forEach(o => {
+      const dx = o[1] - o[0].offsetLeft, dy = o[2] - o[0].offsetTop;
+      if (o[0] !== el && (dx || dy) && o[0].animate) o[0].animate([{ transform: 'translate(' + dx + 'px,' + dy + 'px)' }, { transform: 'none' }], { duration: 190, easing: 'cubic-bezier(.2,.7,.3,1)' });
+    });
+  }
+  function hwPull(){
+    const d = hwDrag, el = hwEl(d.id); if (!el) return;
+    const i = d.list.findIndex(o => o.id === d.id), cw = (el.parentNode.clientWidth + HW_GAP) / hwCols();
+    const top = window.scrollY || 0;
+    const next = hwSized({ id: d.id, w: d.w + Math.round((d.x - d.x0) / cw), h: d.h + Math.round((d.y + top - d.y0) / (HW_ROW + HW_GAP)) }, homeBlocks(), hwCols());
+    if (next.w === d.list[i].w && next.h === d.list[i].h) return;
+    d.list = d.list.slice(); d.list[i] = next; render();
+  }
+  // Held near the top or the bottom, the page comes along.
+  function hwDrift(){
+    const d = hwDrag; if (!d || !d.moved) return;
+    const by = d.y < 110 ? -9 : d.y > window.innerHeight - 110 ? 9 : 0;
+    if (by){ window.scrollBy(0, by); if (d.pull) hwPull(); else { hwOver(); hwCarry(); } }
+    requestAnimationFrame(hwDrift);
+  }
+  function hwListen(){
+    const letGo = () => { if (hwHold){ clearTimeout(hwHold.t); hwHold = null; } };
+    shell.addEventListener('pointerdown', e => {
+      if (view !== 'home' || !e.target.closest) return;
+      const el = e.target.closest('.hw'); if (!el) return;
+      if (!homeEdit){
+        if (e.pointerType !== 'touch' || e.target.closest('input, textarea, select')) return;
+        letGo();
+        hwHold = { x: e.clientX, y: e.clientY, t: setTimeout(() => { hwHold = null; hwHeld = true; hwStart(); }, 600) };
+        return;
+      }
+      if (e.button || hwDrag || e.target.closest('[data-hwoff]')) return;
+      const pull = !!e.target.closest('.hw-rz');
+      // A finger on the middle of a block is scrolling, so it has the dots.
+      if (e.pointerType === 'touch' && !pull && !e.target.closest('.hw-grip')) return;
+      e.preventDefault();
+      const r = el.getBoundingClientRect(), cw = (el.parentNode.clientWidth + HW_GAP) / hwCols();
+      hwDrag = { id: el.dataset.hw, pull: pull, pid: e.pointerId, list: homeLayout(), x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY + (window.scrollY || 0),
+        gx: e.clientX - r.left, gy: e.clientY - r.top, w: Math.round((el.offsetWidth + HW_GAP) / cw), h: Math.round((el.offsetHeight + HW_GAP) / (HW_ROW + HW_GAP)) };
+      el.focus({ preventScroll: true });
+      try { shell.setPointerCapture(e.pointerId); } catch(_){}
+    });
+    shell.addEventListener('pointermove', e => {
+      if (hwHold && Math.hypot(e.clientX - hwHold.x, e.clientY - hwHold.y) > 9) letGo();
+      const d = hwDrag; if (!d || e.pointerId !== d.pid) return;
+      d.x = e.clientX; d.y = e.clientY;
+      if (!d.moved){
+        if (Math.hypot(d.x - d.x0, d.y + (window.scrollY || 0) - d.y0) < 5) return;
+        d.moved = true; const el = hwEl(d.id); if (el) el.classList.add('up');
+        requestAnimationFrame(hwDrift);
+      }
+      if (d.pull) hwPull(); else { hwOver(); hwCarry(); }
+    });
+    shell.addEventListener('pointerup', e => {
+      letGo();
+      // The finger that opened this is still coming up off the glass.
+      if (hwHeld){ hwHeld = false; swallowNextClick(); }
+      const d = hwDrag; if (!d || e.pointerId !== d.pid) return;
+      hwDrag = null; if (!d.moved) return;
+      swallowNextClick(); homeSave(d.list); hwFocus(d.id);
+    });
+    shell.addEventListener('pointercancel', e => { letGo(); hwHeld = false; if (hwDrag && e.pointerId === hwDrag.pid){ hwDrag = null; render(); } });
+    shell.addEventListener('contextmenu', e => { if ((hwHold || hwHeld) && e.target.closest && e.target.closest('.hw')) e.preventDefault(); });
+    shell.addEventListener('keydown', e => {
+      if (!homeEdit || view !== 'home') return;
+      if (e.key === 'Escape'){ if (app.querySelector('.modal')) return; if (hwDrag){ hwDrag = null; render(); } else hwStop(); return; }
+      const el = e.target; if (!el.classList || !el.classList.contains('hw')) return;
+      const id = el.dataset.hw, on = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+      if (on){ e.preventDefault(); if (e.shiftKey) hwNudge(id, 0, on[0], on[1]); else hwNudge(id, on[0] || on[1], 0, 0); }
+      else if (e.key === 'Delete' || e.key === 'Backspace'){ e.preventDefault(); hwOff(id); }
+    });
   }
 
   /* ---------- tasks view ---------- */
@@ -10138,9 +10561,9 @@
     return m;
   }
   // Wherever the clock is actually drawn. In the rail on a wide screen, in
-  // the day on a phone, and repainting the wrong one leaves the buttons
-  // showing the state before you pressed them.
-  const timerPaint = () => { if (twoPanels()) paintPanels(); else render(); };
+  // the day on a phone, in a block on Home, and repainting the wrong one leaves
+  // the buttons showing the state before you pressed them.
+  const timerPaint = () => { if (twoPanels() && view !== 'home') paintPanels(); else render(); };
 
   function timerStart(){
     timer.endsAt = Date.now() + (timer.leftMs > 0 ? timer.leftMs : timer.mins * 60000);
@@ -10367,7 +10790,7 @@
              '<circle cx="12" cy="12" r="1.7"/><circle cx="18.5" cy="12" r="1.7"/></svg>'
   };
   // Home took Today's place at the front. Everything Today asks to be ticked
-  // is on Home, and Today itself is the second room under More.
+  // is on Home, and Today itself is the second room in the menu.
   const PANES = [['home','Home'], ['grid','Calendar'], ['ask','Ask'], ['capture','Capture']];
 
   /* Where a thumb already is. The row along the top said where you could go
@@ -10383,40 +10806,17 @@
 
   function bottomBarHTML(){
     if (!paned()) return '';
-    // While the sheet is open you are in More, whatever is behind it.
-    const onDay = view === 'day' && !moreOpen;
-    let any = false;
+    const onDay = view === 'day';
     let h = '<nav class="bbar" aria-label="Athena">';
     PANES.forEach(p => {
-      const lit = !moreOpen && (p[0] === 'home' ? view === 'home' : (onDay && pane === p[0]) || (p[0] === 'grid' && view === 'blocks'));
-      any = any || lit;
+      const lit = p[0] === 'home' ? view === 'home' : (onDay && pane === p[0]) || (p[0] === 'grid' && view === 'blocks');
       h += '<button class="bb' + (lit ? ' on' : '') + '" data-pane="' + p[0] + '"' +
         (lit ? ' aria-current="page"' : '') + '>' +
         (p[0] === 'ask' ? HELM : p[0] === 'home' ? ROOM_ICON.home : BB[p[0]]) + '<span>' + p[1] + '</span></button>';
     });
-    h += '<button class="bb' + (any ? '' : ' on') + '" data-moreopen>' +
-      BB.more + '<span>More</span></button>';
-    return h + '</nav>';
-  }
-
-  /* The rest of the house. They are not things you are in and out of all day,
-     which is exactly why they were costing a fifth of the
-     screen to sit there being available. */
-  function moreSheetHTML(){
-    const here = roomNow(), items = menuItems();
-    const tile = x => '<button class="' + (here === x.id ? 'on' : '') + '" data-room="' + esc(x.id) + '">' + x.icon +
-      '<span>' + esc(x.label) + '</span></button>';
-    // Two of them are already under a thumb, so the sheet starts with the rest.
-    const thumb = ['home', 'calendar'], rest = items.filter(x => x.off && thumb.indexOf(x.id) < 0);
-    let h = '<div class="modal-back" data-moreclose></div>';
-    h += '<div class="modal more-sheet"><div class="modal-h">' + hqName() + ' HQ</div>';
-    h += '<div class="more-rooms">' + items.filter(x => !x.off && thumb.indexOf(x.id) < 0).map(tile).join('') + '</div>' +
-      (rest.length ? '<h4>Not in your menu</h4><div class="more-rooms">' + rest.map(tile).join('') + '</div>' : '');
-    h += '<div class="modal-actions">' +
-      '<button class="ghost" data-mnopen>Edit menu</button>' +
-      '<button class="ghost" data-settings>Settings</button><span style="flex:1"></span>' +
-      '<button class="go" data-moreclose>Close</button></div>';
-    return h + '</div>';
+    // A swipe nobody can see is a swipe nobody finds, so the menu leaves an
+    // edge showing. It is also the way in for anyone who cannot swipe.
+    return h + '</nav><button class="tug" data-moreopen aria-label="Open the menu"><i></i></button>';
   }
 
   function timerHTML(){
@@ -10540,7 +10940,8 @@
     const L = document.getElementById('ath-left'), R = document.getElementById('ath-right');
     if (!L || !R) return;
     const busy = loadFailed || bootBroken || ob || needsOnboarding() || (cloud && !session);
-    paintHouse(panelsOn() && !busy);
+    if (panelsOn() || busy) moreOpen = false;
+    paintHouse(!busy && (panelsOn() || moreOpen || !!(tugging && tugging.on)));
     // Seven days side by side is a different job from one day, and it needs
     // the whole screen to be readable or draggable at all. A section is the
     // other one: two columns of it squeezed into the middle third of the
@@ -11372,6 +11773,7 @@
     const th = document.querySelector('.askthread');
     if (th) th.scrollTop = thEnd ? th.scrollHeight : thAt;
     if (typeof window !== 'undefined' && window.scrollTo && sy) window.scrollTo(0, sy);
+    fitHome();
     if (app.querySelector('img[data-imgpath]')) hydrateImages();
     sweepRing();
     watchPickbar();
@@ -11645,7 +12047,8 @@
       : !ok ? 'Not saving right now.'
       : (cloud && session) ? 'Synced to your account. Saves as you go, on every device.'
       : 'Everything saves as you go, on this device.';
-    h += '<footer>'+savedLine+'</footer>';
+    // On every page, so "which one have you got?" can be answered from any phone.
+    h += '<footer>'+savedLine+'<span class="ver">Version '+BUILD+'</span></footer>';
 
     if (celebrate) h += '<div class="celebrate"><span>'+esc(celebrate)+'</span></div>';
     if (undoState) h += '<div class="undobar"><span>'+esc(undoState.label)+'</span><button data-undo>Undo</button></div>';
@@ -11689,7 +12092,6 @@
       '<button data-readclear>Close</button></div>';
     if (readFound) h += readCardHTML();
     h += snapInputHTML();
-    if (moreOpen) h += moreSheetHTML();
     h += bottomBarHTML();
 
     paint(h);
@@ -13077,6 +13479,9 @@
     { sel: '#ath-house, .bbar',  t: 'The rooms',
       p: 'Home is where you arrive. Every other part of your life has a room of its own, ' +
          'and this is how you walk between them.' },
+    { sel: '.tug',          t: 'The rest of them',
+      p: 'Swipe to the right and the whole menu slides out from this side. Swipe it back ' +
+         'when you are done, or tap this little tab if that is easier.' },
     { sel: '.hprog',        t: 'How today is going',
       p: 'Blocks and habits kept, out of what today asked for. Tasks are left out on ' +
          'purpose: an open list never empties, and a ring that cannot fill is a telling off.' },
@@ -13104,12 +13509,12 @@
 
   const pointAt = sel => {
     if (typeof document === 'undefined') return null;
-    const el = document.querySelector(sel);
-    if (!el) return null;
-    const r = el.getBoundingClientRect();
     // Present in the markup but collapsed or scrolled off a hidden panel is
     // the same as absent, for this purpose.
-    return (r.width > 8 && r.height > 8) ? el : null;
+    return Array.from(document.querySelectorAll(sel)).find(el => {
+      const r = el.getBoundingClientRect();
+      return r.width > 8 && r.height > 8;
+    }) || null;
   };
 
   function pointOpen(){
@@ -14530,6 +14935,9 @@
     drag = null;
   });
 
+  hwListen();
+  tugListen();
+
   // Swipe left/right on the Day view to step through days (phones).
   let swX = null, swY = null;
   app.addEventListener('touchstart', e => {
@@ -14541,6 +14949,7 @@
     swX = e.touches[0].clientX; swY = e.touches[0].clientY;
   }, { passive: true });
   app.addEventListener('touchend', e => {
+    if (tugging && tugging.on) swX = null;      // that one was the menu
     if (swX == null) return;
     const tp = e.changedTouches && e.changedTouches[0];
     const x = swX, y = swY; swX = null;
@@ -14556,6 +14965,8 @@
 
   shell.addEventListener('click', e => {
     if (clickWasOurs()){ e.preventDefault(); return; }
+    // Whatever was chosen in the menu, choosing it puts the menu away.
+    if (moreOpen && e.target.closest('#ath-house button')){ moreOpen = false; houseSlide(0); }
     const now = clock(), today = dayKey(now);
     const t = el => e.target.closest(el);
     let m;
@@ -14951,6 +15362,16 @@
     if ((m = t('[data-mnflip]'))){ menuFlip(m.dataset.mnflip); return; }
     if ((m = t('[data-mnup]'))){ menuMove(m.dataset.mnup, -1); return; }
     if ((m = t('[data-mndown]'))){ menuMove(m.dataset.mndown, 1); return; }
+    if (t('[data-hwedit]')){ hwStart(); window.scrollTo(0, 0); return; }
+    if (t('[data-hwdone]')){ hwStop(); return; }
+    if (t('[data-hwtray]')){ const el = document.getElementById('hw-tray'); if (el) el.scrollIntoView({ block: 'center', behavior: hwStill() ? 'auto' : 'smooth' }); return; }
+    if ((m = t('[data-hwoff]'))){ hwOff(m.dataset.hwoff); return; }
+    if ((m = t('[data-hwon]'))){ hwOn(m.dataset.hwon); return; }
+    if (t('[data-hwreset]')){
+      markUndo('Home is back how it started');
+      if (S.profile && S.profile.home) delete S.profile.home[hwKey()];
+      save(); render(); return;
+    }
     if (t('[data-mnreset]')){ if (S.profile) delete S.profile.menu; save(); render(); return; }
     if ((m = t('[data-homeday]'))){
       const dk = m.dataset.homeday;
@@ -14960,7 +15381,10 @@
     }
     if (t('[data-houseask]')){
       // Whichever room this is, the box may not be in it. Home always has one.
+      if (homeEdit) hwStop();
       if (!document.getElementById('ask_q')) goRoom('home');
+      // Unless its block has been put away. Today keeps one that cannot be.
+      if (!document.getElementById('ask_q')) goRoom('day');
       const q = document.getElementById('ask_q');
       if (q){ q.scrollIntoView({ block: 'center' }); q.focus(); }
       return;
@@ -15044,7 +15468,7 @@
     if ((m = t('[data-pane]'))){
       if (m.dataset.pane === 'home'){ goRoom('home'); return; }
       pane = m.dataset.pane;
-      // Coming back to the Day from somewhere under More.
+      // Coming back to the Day from another room.
       view = 'day'; moreOpen = false;
       if (typeof window !== 'undefined' && window.scrollTo) window.scrollTo(0, 0);
       render(); return;
@@ -15070,8 +15494,8 @@
       const p = m.dataset.unmirror.split('|'); mirrorBlock(p[0], p[1], true); return;
     }
     if (t('[data-calwclear]')){ calWriteErr = ''; calNeedsWrite = false; render(); return; }
-    if (t('[data-moreopen]')){ moreOpen = true; render(); return; }
-    if (t('[data-moreclose]')){ moreOpen = false; render(); return; }
+    if (t('[data-moreopen]')){ menuOut(); return; }
+    if (t('[data-moreclose]')){ menuIn(); return; }
     if (t('[data-askopen]')){ askOpen = true; askErr = ''; render(); return; }
     if (t('[data-askclosesheet]')){ askOpen = false; earStop(); render(); return; }
     if ((m = t('[data-asktip]'))){
@@ -15954,7 +16378,7 @@
     if (e.key === 'Enter' && e.target.id === 'fd_name'){ e.preventDefault(); const b = app.querySelector('[data-foldersave]'); if (b) b.click(); return; }
     if (e.key === 'Enter' && e.target.id === 'ne_newfolder'){ e.preventDefault(); const b = app.querySelector('[data-foldermake]'); if (b) b.click(); return; }
     if (e.key === 'Escape' && readFound){ readDrop(); return; }
-    if (e.key === 'Escape' && moreOpen){ moreOpen = false; render(); return; }
+    if (e.key === 'Escape' && moreOpen){ menuIn(); return; }
     if (e.key === 'Escape' && askOpen && !askChanges){ askOpen = false; earStop(); render(); return; }
     if (e.key === 'Escape' && point){ pointClose(); return; }
     if (e.key === 'Escape' && tour){ tourClose(); return; }
@@ -16194,7 +16618,7 @@
 
   function userBusy(){
     const ae = document.activeElement;
-    return !!(editing || settingsOpen || aiOpen || goalAI || ob || taskEdit || noteEdit || habEdit || restoring || searchOpen || tomorrowOpen || !!askChanges || !!sitting || !!morning ||
+    return !!((homeEdit && view === 'home') || editing || settingsOpen || aiOpen || goalAI || ob || taskEdit || noteEdit || habEdit || restoring || searchOpen || tomorrowOpen || !!askChanges || !!sitting || !!morning ||
       (ae && (ae.tagName === 'INPUT' || ae.tagName === 'SELECT' || ae.tagName === 'TEXTAREA')));
   }
   function applyUpdate(tries){
