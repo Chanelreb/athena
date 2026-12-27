@@ -63,7 +63,7 @@ const seeHalf = A.slice(A.indexOf('let R = areaSlipHTML'), A.indexOf('return h +
 ok('and nothing on the seeing side is pressable', /data-(tasktoggle|done|pip|taskedit)/.test(seeHalf), false);
 
 // ---- habits and repeating tasks are one idea ----
-ok('commitments gather habits', /habitList\(\)\.filter\(d => d\.c === cid\)/.test(A), true);
+ok('commitments gather habits', /habitList\(\)\.filter\(d => d\.c === cid &&/.test(A), true);
 ok('and repeating tasks', /tk\.cat === cid && tk\.repeat/.test(A), true);
 // A weekly task that names its days is three jobs a week, ticked per day.
 ok('named days count in days, not weeks', /per: days \? 'day'/.test(A), true);
@@ -72,7 +72,7 @@ ok('and the bucket follows per', /\(c\.per === 'week' \|\| c\.per === 'fortnight
 
 // ---- counting a run honestly ----
 ok('a day it was never asked for is not a miss',
-  /const commitDue = \(c, d\) => \(!c\.days \|\| c\.days\.indexOf\(d\.getDay\(\)\) >= 0\) &&\s*\n\s*\(!c\.every2 \|\| fortWeekOn\(c\.anchor, d\)\);/.test(A), true);
+  /const commitDue = \(c, d\) => !commitNapped\(c, d\) && \(!c\.days \|\| c\.days\.indexOf\(d\.getDay\(\)\) >= 0\) &&\s*\n\s*\(!c\.every2 \|\| fortWeekOn\(c\.anchor, d\)\);/.test(A), true);
 ok('and those days are left out of the total', /const live = cells\.filter\(x => x\.due\);/.test(A), true);
 // Not having posted yet at nine in the morning is not a broken streak, and a
 // screen that says it is will be wrong every single morning.
@@ -118,7 +118,7 @@ ok('with a cadence beside it', /id="ar_rep"/.test(A), true);
 ok('and a button that carries its section', /data-aradd="' \+ esc\(cid\)/.test(A), true);
 // Read back from the attribute, not from areaCat, so what she was looking at
 // is what it lands in whatever else has happened since.
-ok('the section comes from the button', /const cid = m\.dataset\.aradd;/.test(A), true);
+ok('the section comes from the button', /const into = catPick\(m\.dataset\.aradd\), cid = into\.cat;/.test(A), true);
 ok('and is what the task is filed under', /id: 'tk_' \+ uid8\(\)[\s\S]{0,120}cat: cid,/.test(A), true);
 // A weekly task that names days is three jobs a week. That is a decision for
 // the editor, not something to acquire by not noticing a row of checkboxes.

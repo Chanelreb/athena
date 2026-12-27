@@ -17,7 +17,7 @@
   // KEEP IN STEP WITH version.json. The running copy compares itself against
   // that file on the server, so if the two drift the check either never fires
   // or fires forever. Both change together, every release.
-  const BUILD = '2026-12-27.8';
+  const BUILD = '2026-12-27.9';
 
   // --- Supabase client & auth ---------------------------------------------
   // The publishable key is public by design; row-level security is what keeps
@@ -1272,9 +1272,44 @@
     return at;
   }
 
+  /* ---- snoozing ----
+     tk.snooze is the day it comes back and tk.napFrom the day it went. In
+     between it is nowhere: not in a block, a list, a count or a nudge. Both
+     are kept afterwards, so a daily task that was put away for a week does not
+     come back having missed seven days it was never asked for. */
+  const asleep = (tk, d) => {
+    const dk = dayKey(d);
+    return !!tk.snooze && dk < tk.snooze && dk >= (tk.napFrom || '');
+  };
+  // The one thing a snooze may never do is sleep through a closing time.
+  const napCap = (tk, today) => tk.hard && hardOK(tk) && tk.due >= today ? tk.due : '';
+  const napDay = k => SD[parseDay(k).getDay()] + ' ' + goalDate(k);
+  function napTo(n, unit){
+    const d = clock(); d.setHours(0, 0, 0, 0);
+    if (unit === 'm'){
+      const day = d.getDate();
+      d.setDate(1); d.setMonth(d.getMonth() + n);
+      d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()));
+    } else d.setDate(d.getDate() + n * (unit === 'w' ? 7 : 1));
+    return dayKey(d);
+  }
+  function napPut(tk, until, move){
+    const now = clock(), today = dayKey(now), hard = tk.hard && hardOK(tk);
+    if (!asleep(tk, now)) tk.napFrom = today;
+    tk.snooze = until;
+    if (tk.pin && tk.pin.d < until) tk.pin = null;
+    // A day it was to be done on moves with it. A day it is due by is somebody
+    // else's deadline, and moves only when asked.
+    if (!tk.repeat && !hard && tk.due && tk.due < until && (tk.dateType === 'on' || move)) tk.due = until;
+  }
+  function napWake(tk){
+    if (tk.repeat) tk.snooze = dayKey(clock());
+    else { delete tk.snooze; delete tk.napFrom; }
+  }
   function taskAtOn(tk, D){
     if (!tk.at) return false;
     const dk = dayKey(D);
+    if (asleep(tk, D)) return false;
     if (!tk.repeat) return tk.due === dk;
     // A date on a repeating task is the earliest it applies from, and nothing
     // more. It used to also decide which days, which is what broke this.
@@ -1667,6 +1702,27 @@
     if (!tk.repeat) tk.doneAt = tk.doneAt ? null : dayKey(d);
     else toggleDone('t:' + tk.id, taskPeriod(tk, d));
   }
+  /* ---- sub areas ----
+     An area can have parts: c.subs = [{ id, label }], named by whoever owns it
+     and empty until they do. A thing filed in one still carries its area, so
+     every block, colour, count and menu that matches on the area goes on
+     working without knowing sub areas exist. A sub that no longer belongs to
+     the area a thing is in simply stops applying. */
+  const SUB_MAX = 30;
+  const subsOf = cid => ((S.categories || []).find(c => c.id === cid) || {}).subs || [];
+  const subOf = x => (x && x.sub && subsOf(x.cat).find(s => s.id === x.sub)) || null;
+  const inSub = (x, sid) => !sid || (subOf(x) || {}).id === sid;
+  const catLine = x => catOf(x.cat).label + (subOf(x) ? ' \u203a ' + subOf(x).label : '');
+  // One picker for both, so filing something in a sub area is one choice and
+  // not two. Its value is an area, or an area and a sub with a bar between.
+  const catKey = x => subOf(x) ? x.cat + '|' + x.sub : x.cat || '';
+  const catOpts = on => (S.categories || []).map(c => [[c.id, c.label]].concat((c.subs || []).map(s => [c.id + '|' + s.id, c.label + ' \u203a ' + s.label])))
+    .reduce((l, x) => l.concat(x), [])
+    .map(o => '<option value="' + esc(o[0]) + '"' + (o[0] === on ? ' selected' : '') + '>' + esc(o[1]) + '</option>').join('');
+  function catPick(v, els){
+    const p = String(v || '').split('|'), cat = p[0] || els || ((S.categories || [])[0] || {}).id;
+    return { cat: cat, sub: subsOf(cat).some(s => s.id === p[1]) ? p[1] : null };
+  }
   const findTask = id => (S.tasks || []).find(x => x.id === id);
 
   // A task's date means one of two things, and they behave differently:
@@ -1712,7 +1768,7 @@
   }
   // A just-ticked task lingers for a beat so you see it strike through before
   // it clears out of the list.
-  const openTasks = d => (S.tasks || []).filter(tk => !taskDone(tk, d) || tk.id === justDone);
+  const openTasks = d => (S.tasks || []).filter(tk => (!taskDone(tk, d) && !asleep(tk, d)) || tk.id === justDone);
   // The tasks a block should offer: same category, outstanding, and actually
   // relevant to that day (a "do on Friday" task stays out of Tuesday's blocks).
   /* Which days after `from` have a block for each category, so we can tell
@@ -3546,7 +3602,7 @@
     const dk = dayKey(today), nowM = now.getHours() * 60 + now.getMinutes();
 
     const tasks = (S.tasks || []).filter(tk => {
-      if (tk.repeat || taskDone(tk, today)) return false;     // repeating things do not roll
+      if (tk.repeat || taskDone(tk, today) || asleep(tk, today)) return false;   // repeating things do not roll
       const due = tk.due && tk.due <= dk;
       const pinned = tk.pin && tk.pin.d === dk;               // put in a block today, never ticked
       return !!(due || pinned);
@@ -3756,10 +3812,10 @@
   const habWeekly = h => !!h && h.freq === 'weekly';
   const habKey = (w, d) => w ? weekKey(d) : dayKey(d);
   function habitList(){
-    const out = (S.habits || []).map(x => ({ id:x.id, l:x.label, c:x.cat||'health',
+    const out = (S.habits || []).map(x => ({ id:x.id, l:x.label, c:x.cat||'health', sub:x.sub,
       target:(x.target&&x.target>1)?x.target:0, w:habWeekly(x), own:true }));
     (S.goals || []).forEach(g => (g.steps||[]).forEach(st => {
-      if (st.freq === 'daily') out.push({ id:st.id, l:st.label, c:g.cat||'work', target:0, goal:true });
+      if (st.freq === 'daily') out.push({ id:st.id, l:st.label, c:g.cat||'work', sub:g.sub, target:0, goal:true });
     }));
     return out;
   }
@@ -3777,14 +3833,14 @@
     const hb = (S.habits || []).find(x => x.id === id);
     if (!hb) return;
     clearModalDrafts();
-    habEdit = { id: hb.id, label: hb.label, cat: hb.cat || (S.categories[0] || {}).id,
+    habEdit = { id: hb.id, label: hb.label, cat: catKey(hb) || (S.categories[0] || {}).id,
       freq: habWeekly(hb) ? 'weekly' : 'daily', target: Math.max(1, +hb.target || 1),
       floor: hb.floor || '', anchor: (routineOf(hb.id) || {}).id || '' };
     render();
   }
   function habitEditorHTML(){
     const e = habEdit;
-    const CATOPTS = S.categories.map(c => "<option value='"+c.id+"'"+(c.id===e.cat?' selected':'')+">"+esc(c.label)+"</option>").join('');
+    const CATOPTS = catOpts(e.cat);
     let h = '<div class="modal-back" data-closehabit></div><div class="modal"><div class="modal-h">Edit habit</div>';
     h += '<label class="fld"><span>Habit</span><input id="he_label" type="text" value="'+esc(e.label)+'" autocomplete="off"></label>';
     h += '<label class="fld"><span>Category</span><select id="he_cat">'+CATOPTS+'</select></label>';
@@ -3826,7 +3882,7 @@
     const lab = ((g('he_label') || {}).value || '').trim();
     if (!lab){ if (g('he_label')) g('he_label').focus(); return; }
     hb.label = lab.slice(0, 80);
-    hb.cat = (g('he_cat') || {}).value || hb.cat;
+    Object.assign(hb, catPick((g('he_cat') || {}).value, hb.cat));
     hb.freq = ((g('he_freq') || {}).value === 'weekly') ? 'weekly' : 'daily';
     hb.target = Math.max(1, Math.min(10, +((g('he_target') || {}).value) || 1));
     const fl = ((g('he_floor') || {}).value || '').trim().slice(0, 80);
@@ -4309,6 +4365,7 @@
   // reason a note no longer needs a category field of its own.
   function catFromTags(n){
     const cats = S.categories || [];
+    if (n.area && cats.some(c => c.id === n.area)) return n.area;
     const hit = noteTags(n).map(t => cats.find(c => tagKey(c.label) === tagKey(t))).filter(Boolean)[0];
     return hit ? hit.id : (cats[0] || {}).id;
   }
@@ -5122,6 +5179,9 @@
         'autocomplete="off" placeholder="What is it called?" value="' + esc(newFolder) + '">' +
         '<button class="ghost" data-foldermake>Make it</button></div>';
 
+    h += '<label class="fld"><span>Show it in an area</span><select id="ne_area"><option value="">None</option>' +
+      catOpts(n.area ? catKey({ cat: n.area, sub: n.sub }) : '') + '</select></label>';
+
     const tg = noteTags(n), room = tg.length < TAGS_PER_NOTE;
     h += '<div class="fld"><span>Tags</span><div class="ne-tags">' +
       tg.map(t => '<span class="ntag">' + esc(t) +
@@ -5147,7 +5207,7 @@
       if (sug.length) h += '<div class="tagsug">' + sug.map(x =>
         '<button data-notetagpick="' + esc(x.tag) + '">' + esc(x.tag) + '</button>').join('') + '</div>';
     }
-    h += (tg.some(t => (S.categories || []).some(c => tagKey(c.label) === tagKey(t)))
+    h += (!n.area && tg.some(t => (S.categories || []).some(c => tagKey(c.label) === tagKey(t)))
       ? '<small class="gform-hint">Tasks made from this note will go under ' +
         esc((S.categories.find(c => noteHasTag(n, c.label)) || {}).label) + '.</small>'
       : '') + '</div>';
@@ -5183,6 +5243,10 @@
     if (g('ne_body'))  noteEdit.body  = g('ne_body').value.slice(0, 8000);
     if (g('ne_tag'))   tagDraft       = g('ne_tag').value;
     if (g('ne_newfolder')) newFolder  = g('ne_newfolder').value;
+    if (g('ne_area')){
+      const p = g('ne_area').value ? catPick(g('ne_area').value) : { cat: null, sub: null };
+      noteEdit.area = p.cat; noteEdit.sub = p.sub;
+    }
     (noteEdit.items || []).forEach(i => {
       const el = document.querySelector('[data-noteitemtext="'+i.id+'"]');
       if (el) i.text = el.value.slice(0, 200);
@@ -5323,7 +5387,7 @@
       });
     }
 
-    const CATOPTS = S.categories.map(c => "<option value='"+c.id+"'>"+esc(c.label)+"</option>").join('');
+    const CATOPTS = catOpts();
     h += '<h2>Add a habit</h2><div class="gform">'+
       '<input id="hl" type="text" placeholder="Something you want to do regularly" autocomplete="off">'+
       '<div class="frow">'+
@@ -5728,7 +5792,7 @@
       if (g) return goalPageHTML(g, now);
       openGoal = null;
     }
-    const CATOPTS = S.categories.map(c => "<option value='"+c.id+"'>"+esc(c.label)+"</option>").join('');
+    const CATOPTS = catOpts();
     let h = '<h2>What you are building</h2>';
     h += '<div class="dayadd" style="margin:0 0 16px"><button class="ai-btn" data-goalai>\u2726 Plan a goal with Athena</button></div>';
     if (!(S.goals || []).length){
@@ -5748,8 +5812,7 @@
     const today = dayKey(now), col = catColor(g.cat), m = measureOf(g);
     const pct = goalPct(g, now), late = goalLate(g, today, now);
     const ms = goalMs(g), steps = g.steps || [], tasks = goalTasks(g);
-    const CATOPTS = S.categories.map(c =>
-      "<option value='"+c.id+"'"+(c.id === g.cat ? ' selected' : '')+">"+esc(c.label)+"</option>").join('');
+    const CATOPTS = catOpts(catKey(g));
     const DAYOPTS = [1,2,3,4,5,6,0].map(d => "<option value='"+d+"'>"+SD[d]+"</option>").join('');
 
     let when = 'No date set';
@@ -6466,7 +6529,7 @@
     }
     const last = dayKey(days[6]);
     const due = (S.tasks || []).filter(tk =>
-      !tk.doneAt && !tk.repeat && mine(tk.cat) && tk.due && tk.due >= today && tk.due <= last);
+      !tk.doneAt && !tk.repeat && mine(tk.cat) && tk.due && tk.due >= today && tk.due <= last && !asleep(tk, days[6]));
     const taskMins = due.reduce((n, tk) => n + (+tk.mins || 0), 0);
     const noEstimate = due.filter(tk => !tk.mins).length;
     // What you set aside that has not already been taken off you.
@@ -7472,7 +7535,7 @@
     const appts = timed.filter(b => b.task);
     const closing = hardTasks().filter(tk => tk.due === dk);
     const owed = dueCommits(now);
-    const late = (S.tasks || []).filter(tk => !tk.repeat && !tk.doneAt && tk.due && tk.due < dk);
+    const late = (S.tasks || []).filter(tk => !tk.repeat && !tk.doneAt && tk.due && tk.due < dk && !asleep(tk, now));
     const meets = meetingsOn(now);
     const meetMins = meets.filter(m => !isBanner(m)).reduce((n, m) => n + (m.em - m.sm), 0);
     return { all, timed, ahead, booked, appts, closing, owed, late, first: ahead[0],
@@ -8389,16 +8452,17 @@
      per is the unit a run is counted in, which is not the same as the stated
      frequency: a weekly task that names its days is three separate jobs a week,
      ticked per day, so its run counts in days. */
-  function areaCommitments(cid){
+  function areaCommitments(cid, sid){
     const out = [];
-    habitList().filter(d => d.c === cid).forEach(d => out.push({
-      key: d.id, label: d.l, target: d.target, kind: d.goal ? 'goal' : 'habit',
+    habitList().filter(d => d.c === cid && inSub({ cat: d.c, sub: d.sub }, sid)).forEach(d => out.push({
+      key: d.id, sub: d.sub, label: d.l, target: d.target, kind: d.goal ? 'goal' : 'habit',
       per: d.w ? 'week' : 'day', days: null,
       note: d.goal ? 'a step of a goal' : (d.w ? 'Weekly' : 'Every day')
     }));
-    (S.tasks || []).filter(tk => tk.cat === cid && tk.repeat).forEach(tk => {
+    (S.tasks || []).filter(tk => tk.cat === cid && tk.repeat && inSub(tk, sid)).forEach(tk => {
       const days = repDays(tk);
       out.push({
+        tk: tk.id, sub: tk.sub, nap: tk.snooze ? [tk.napFrom || '', tk.snooze] : null,
         key: 't:' + tk.id, label: tk.title, target: 0, kind: 'task', days: days,
         per: days ? 'day' : (tk.repeat.freq === 'monthly' ? 'month'
              : isFortnightly(tk.repeat) ? 'fortnight'
@@ -8417,7 +8481,17 @@
   /* Only days it was actually asked for. A gym habit on Monday, Wednesday and
      Friday has not missed anything on a Tuesday, and counting Tuesday against
      it turns a kept promise into a 3 out of 7. */
-  const commitDue = (c, d) => (!c.days || c.days.indexOf(d.getDay()) >= 0) &&
+  // Put away for this one. A week or a month counts as slept through only if
+  // the snooze was still on when it ended, because until then there was time.
+  function commitNapped(c, d){
+    if (!c.nap) return false;
+    let e = new Date(d);
+    if (c.per === 'week' || c.per === 'fortnight'){ e = parseDay(weekKey(d)); e.setDate(e.getDate() + 6); }
+    else if (c.per === 'month') e = new Date(d.getFullYear(), d.getMonth() + 1, 0);
+    const k = dayKey(e);
+    return k >= c.nap[0] && k < c.nap[1];
+  }
+  const commitDue = (c, d) => !commitNapped(c, d) && (!c.days || c.days.indexOf(d.getDay()) >= 0) &&
     (!c.every2 || fortWeekOn(c.anchor, d));
   const commitOn = (c, d) => isDone(c.key, commitKeyOn(c, d), c.target);
 
@@ -8439,7 +8513,7 @@
       else if (c.per === 'week') d.setDate(from.getDate() - i * 7);
       else if (c.per === 'fortnight') d.setDate(from.getDate() - i * 14);
       else d.setMonth(from.getMonth() - i);
-      const due = c.per === 'day' ? commitDue(c, d) : true;
+      const due = c.per === 'day' ? commitDue(c, d) : !commitNapped(c, d) || commitOn(c, d);
       cells.push({ due: due, on: due && commitOn(c, d), now: i === 0 });
     }
     const live = cells.filter(x => x.due);
@@ -8459,9 +8533,9 @@
   }
 
   // Open one-off tasks in a section. Repeating ones are commitments, above.
-  function areaTasks(cid, now){
+  function areaTasks(cid, now, sid){
     return (S.tasks || [])
-      .filter(tk => tk.cat === cid && !tk.repeat && !taskDone(tk, now))
+      .filter(tk => tk.cat === cid && !tk.repeat && !taskDone(tk, now) && !asleep(tk, now) && inSub(tk, sid))
       .sort(taskSorter(now))
       .map(tk => {
         const lab = tk.due ? dueLabel(tk.due, now, tk.dateType) : null;
@@ -8485,13 +8559,13 @@
 
   // One-off tasks closed, by week. Repeating ones are left out on purpose:
   // they would swamp the count and they already have a strip of their own.
-  function areaClosed(cid, now){
+  function areaClosed(cid, now, sid){
     const out = [];
     for (let i = 7; i >= 0; i--){
       const d = new Date(now); d.setDate(now.getDate() - i * 7);
       const wk = weekKey(d);
       out.push({ wk: wk, n: (S.tasks || []).filter(tk =>
-        tk.cat === cid && !tk.repeat && tk.doneAt && weekKey(parseDay(tk.doneAt)) === wk).length });
+        tk.cat === cid && !tk.repeat && tk.doneAt && inSub(tk, sid) && weekKey(parseDay(tk.doneAt)) === wk).length });
     }
     return out;
   }
@@ -8543,9 +8617,10 @@
       x.s.eHit + ' of ' + x.s.eOf + ' before that.</div>';
   }
 
-  function areaChartsHTML(cid, now){
+  function areaChartsHTML(cid, now, sid){
     let h = '';
-    const days = areaHours(cid, now);
+    // Blocks belong to the whole area, so a part of it has no hours of its own.
+    const days = sid ? [] : areaHours(cid, now);
     const total = days.reduce((t, x) => t + x.m, 0);
     if (total){
       const max = Math.max.apply(null, days.map(x => x.m));
@@ -8557,7 +8632,7 @@
         '</div><div class="ar-xl">' + days.map(x => '<span>' + SD[x.d.getDay()].charAt(0) + '</span>').join('') +
         '</div></div>';
     }
-    const wks = areaClosed(cid, now);
+    const wks = areaClosed(cid, now, sid);
     const closed = wks.reduce((t, x) => t + x.n, 0);
     if (closed){
       const max = Math.max.apply(null, wks.map(x => x.n));
@@ -8580,6 +8655,76 @@
     return late * 100 + soon * 50 + waiting * 10 + tasks.length + com.length;
   }
 
+  /* What has been written down for an area. A note says where it lives in its
+     own editor, or is started from here and knows already. */
+  const areaNotes = (cid, sid) => notesAll().filter(n => n.area === cid && !n.archived && !noteIsBlank(n) && inSub({ cat: cid, sub: n.sub }, sid))
+    .sort((p, q) => (q.pinned ? 1 : 0) - (p.pinned ? 1 : 0) || String(q.updatedAt).localeCompare(String(p.updatedAt)));
+  function subLine(cid, sid, now){
+    const n = areaTasks(cid, now, sid).length, r = areaCommitments(cid, sid).length, w = areaNotes(cid, sid).length;
+    return [n ? n + ' to do' : '', r ? r + ' on repeat' : '', w ? w + (w === 1 ? ' note' : ' notes') : ''].filter(Boolean).join(' \u00b7 ') || 'empty';
+  }
+
+  let areaSub = null;        // the part of the area being looked at, or all of it
+  let subName = null;        // { cid, id } while one is being named; id '' is a new one
+  const subForm = () => '<div class="ar-naming"><input id="ar_subname" type="text" maxlength="' + SUB_MAX + '" autocomplete="off" ' +
+      'placeholder="' + (subName.id ? '' : 'Kids, school, recipes') + '" aria-label="Name of the sub area" value="' +
+      esc((subsOf(subName.cid).find(s => s.id === subName.id) || {}).label || '') + '">' +
+    '<button class="go" data-subsave>' + (subName.id ? 'Rename' : 'Add') + '</button><button class="ghost" data-subcancel>Cancel</button></div>';
+  function subsBarHTML(cid, sid, now){
+    if (subName && subName.cid === cid) return subForm();
+    const subs = subsOf(cid);
+    return '<div class="ar-subs">' + (subs.length ? '<button class="' + (sid ? '' : 'on') + '" data-arsub="" aria-pressed="' + !sid + '">All</button>' : '') +
+      subs.map(s => {
+        const n = areaTasks(cid, now, s.id).length + areaNotes(cid, s.id).length;
+        return '<button class="' + (sid === s.id ? 'on' : '') + '" data-arsub="' + s.id + '" aria-pressed="' + (sid === s.id) + '">' + esc(s.label) + (n ? ' <i>' + n + '</i>' : '') + '</button>';
+      }).join('') +
+      '<button class="new" data-subname="' + esc(cid) + '|">+ Add a sub area</button></div>' +
+      (sid ? '<p class="ar-subedit"><button class="linkish" data-subname="' + esc(cid) + '|' + sid + '">Rename</button> <button class="linkish" data-subdel="' + esc(cid) + '|' + sid + '">Remove</button></p>' : '');
+  }
+  function subSave(){
+    const el = document.getElementById('ar_subname'), name = ((el || {}).value || '').trim().replace(/\s+/g, ' ').slice(0, SUB_MAX);
+    if (!subName) return;
+    if (!name){ if (el) el.focus(); return; }
+    let c = (S.categories || []).find(x => x.id === subName.cid);
+    if (!c && subName.cid === '+family'){
+      const used = S.categories.map(x => String(x.color || '').toLowerCase());
+      c = { id: 'c_' + uid8(), label: famName(), color: OB_PALETTE.find(x => used.indexOf(x.toLowerCase()) < 0) || OB_PALETTE[0] };
+      S.categories.push(c);
+    }
+    if (c){
+      const had = (c.subs || (c.subs = [])).find(s => s.id === subName.id), same = c.subs.find(s => s !== had && s.label.toLowerCase() === name.toLowerCase());
+      if (had && !same) had.label = name;
+      else if (!had){
+        const s = same || { id: 'sb_' + uid8(), label: name };
+        if (!same) c.subs.push(s);
+        if (view === 'areas') areaSub = s.id;
+      }
+    }
+    subName = null; clearDraft('ar_subname'); save(); render();
+  }
+  function subDrop(cid, sid){
+    const c = (S.categories || []).find(x => x.id === cid), s = subsOf(cid).find(x => x.id === sid);
+    if (!c || !s) return;
+    markUndo(s.label + ' removed. What was in it stays in ' + c.label);
+    c.subs = c.subs.filter(x => x.id !== sid);
+    [S.tasks, S.habits, S.goals, S.notes].forEach(l => (l || []).forEach(x => { if (x && x.sub === sid) x.sub = null; }));
+    if (areaSub === sid) areaSub = null;
+    save(); render();
+  }
+  // The area that is the family, if there is one, so its parts can be reached
+  // from the family room as well.
+  function famArea(){
+    const p = s => String(s || '').trim().toLowerCase(), all = S.categories || [];
+    return all.find(c => p(c.label) === p(famName())) || all.find(c => p(c.label) === 'family') || null;
+  }
+  function famSubsHTML(now){
+    const c = famArea(), cid = c ? c.id : '+family';
+    return '<section class="fm-subs">' + hmHead('Inside', esc(famName())) +
+      (subName && subName.cid === cid ? subForm() : '<div class="fm-tiles">' + subsOf(cid).map((s, i) =>
+        '<button class="fm-tile t' + (i % 4) + '" data-room="areas:' + esc(cid) + '|' + s.id + '"><b>' + esc(s.label) + '</b><small>' + esc(subLine(cid, s.id, now)) + '</small></button>').join('') +
+        '<button class="fm-tile add" data-subname="' + esc(cid) + '|"><b>+ Add a sub area</b><small>' + (subsOf(cid).length ? 'tasks and notes together' : 'like kids, school or recipes') + '</small></button></div>') + '</section>';
+  }
+
   function areasView(now){
     const cats = S.categories || [];
     if (!cats.length) return '<p class="ai-intro">No areas yet. Add one in settings.</p>';
@@ -8594,13 +8739,18 @@
       '<span class="ar-cn">' + esc(c.label) + '</span>' +
       '<span class="ar-cs">' + esc(areaPulse(c.id, now)) + '</span></button>').join('') + '</div>';
 
-    const tasks = areaTasks(cid, now);
+    const sid = subsOf(cid).some(s => s.id === areaSub) ? areaSub : null;
+    const tasks = areaTasks(cid, now, sid);
     const needs = tasks.filter(x => x.late || x.soon);
     const rest = tasks.filter(x => !x.late && !x.soon);
-    const com = areaCommitments(cid);
+    const com = areaCommitments(cid, sid);
     const daily = com.filter(c => c.per === 'day');
     const other = com.filter(c => c.per !== 'day');
-    const goals = (S.goals || []).filter(g => g.cat === cid);
+    const goals = (S.goals || []).filter(g => g.cat === cid && inSub(g, sid));
+    const where = sid ? subsOf(cid).find(s => s.id === sid).label : catOf(cid).label;
+    // Looking at all of it, each thing says which part it is from.
+    const part = x => sid ? '' : (subOf({ cat: cid, sub: x.sub }) || {}).label || '';
+    const small = l => { const s = l.filter(Boolean).join(' \u00b7 '); return s ? '<em>' + esc(s) + '</em>' : ''; };
 
     const dk = dayKey(now);
     const taskRow = x => '<div class="ar-row' + (x.late ? ' late' : '') + '">' +
@@ -8608,14 +8758,15 @@
         ' aria-label="Tick off ' + esc(x.tk.title) + '"></button>' +
       '<button class="ar-t" data-taskedit="' + x.tk.id + '">' +
         '<span class="ar-n">' + esc(x.tk.title) + '</span>' +
-        (x.lab ? '<em>' + esc(x.lab.text) + '</em>' : '') + '</button></div>';
+        small([x.lab && x.lab.text, part(x.tk)]) + '</button>' + napBtn(x.tk.id, x.tk.title) + '</div>';
 
     /* Pips only for habits. The pip handler splits its attribute on colons and
        a repeating task's key is "t:" and an id, so a counted repeating task
        would tear its own key in half. They cannot be counted anyway. */
     const comRow = c => {
       const k = commitKeyOn(c, now);
-      const due = c.per !== 'day' || commitDue(c, now);
+      const off = !!c.nap && dk >= c.nap[0] && dk < c.nap[1];
+      const due = !off && (c.per !== 'day' || commitDue(c, now));
       const on = commitOn(c, now);
       return '<div class="ar-row' + (on ? ' on' : '') + (due ? '' : ' na') + '">' +
         (c.target > 1 && c.kind === 'habit'
@@ -8624,22 +8775,22 @@
           : '<button class="ar-tick" data-done="' + c.key + '|' + k + '"' +
             ' aria-label="' + esc(c.label) + '"></button>') +
         '<span class="ar-t"><span class="ar-n">' + esc(c.label) + '</span>' +
-          (c.note ? '<em>' + esc(due ? c.note : c.note + ', not today') + '</em>' : '') +
-        '</span></div>';
+          small([off ? 'Snoozed until ' + napDay(c.nap[1]) : c.note && !due ? c.note + ', not today' : c.note, part(c)]) +
+        '</span>' + (c.tk && !on ? napBtn(c.tk, c.label) : '') + '</div>';
     };
 
     /* The section is in the attribute rather than read back from areaCat when
        the button is pressed, so what she was looking at is what it is added
        to, whatever else has happened since. */
-    let L = '<div class="ar-add">' +
+    let L = subsBarHTML(cid, sid, now) + '<div class="ar-add">' +
       '<input id="ar_title" type="text" autocomplete="off" placeholder="Add to ' +
-        esc(catOf(cid).label) + '\u2026">' +
+        esc(where) + '\u2026">' +
       '<select id="ar_rep" aria-label="How often">' +
         [['once','One-off'],['daily','Every day'],['weekly','Every week'],['fortnightly','Every fortnight'],['monthly','Every month']]
           .map(r => '<option value="' + r[0] + '"' + (areaRep === r[0] ? ' selected' : '') + '>' +
             r[1] + '</option>').join('') +
       '</select>' +
-      '<button class="go" data-aradd="' + esc(cid) + '">Add</button></div>';
+      '<button class="go" data-aradd="' + esc(cid) + (sid ? '|' + sid : '') + '">Add</button></div>';
     let body = '';
     if (needs.length) body += '<h3 class="ar-h">Needs you</h3>' + needs.map(taskRow).join('');
     if (daily.length) body += '<h3 class="ar-h">Every day</h3>' + daily.map(comRow).join('');
@@ -8647,16 +8798,23 @@
     if (rest.length) body += '<h3 class="ar-h">The rest</h3>' + rest.map(taskRow).join('');
     if (goals.length) body += '<h3 class="ar-h">Goals</h3>' + goals.map(g =>
       '<div class="ar-row"><button class="ar-t wide" data-gotogoal="' + esc(g.id) + '">' +
-      esc(g.title) + (g.by ? '<em>by ' + esc(goalDate(g.by)) + '</em>' : '') + '</button></div>').join('');
-    if (!body) body = '<p class="ar-empty">Nothing in ' + esc(catOf(cid).label) + ' yet. ' +
+      esc(g.title) + small([g.by && 'by ' + goalDate(g.by), part(g)]) + '</button></div>').join('');
+    const words = areaNotes(cid, sid), upTo = sid ? words.length : 8;
+    if (!body && !words.length) body = '<p class="ar-empty">Nothing in ' + esc(where) + ' yet. ' +
       'Add something above. Give it a cadence and it becomes one of the things ' +
       'this area is measured by.</p>';
+    body += '<h3 class="ar-h">Notes</h3>' + words.slice(0, upTo).map(n => {
+      const first = n.kind === 'list' ? (n.items || []).length + ' on the list' : n.title ? String(n.body || '').split('\n').map(s => s.trim()).find(Boolean) || '' : '';
+      return '<div class="ar-row"><button class="ar-t wide" data-noteopen="' + esc(n.id) + '"><span class="ar-n">' + esc(noteHeadline(n) || 'A photo') + '</span>' +
+        small([first.slice(0, 80), part(n)]) + '</button></div>';
+    }).join('') + (words.length > upTo ? '<p class="ar-empty">And ' + (words.length - upTo) + ' more. Choose a sub area above to see them.</p>' : '') +
+      '<button class="linkish ar-note" data-arnote="' + esc(cid) + (sid ? '|' + sid : '') + '">+ Add a note to ' + esc(where) + '</button>';
 
     L += body;
 
     let R = areaSlipHTML(com, now);
     R += com.map(c => areaStripHTML(c, cid, now)).join('');
-    R += areaChartsHTML(cid, now);
+    R += areaChartsHTML(cid, now, sid);
     if (!R) R = '<p class="ar-empty">Once this area has something that repeats, ' +
       'its run turns up here.</p>';
 
@@ -8734,7 +8892,7 @@
     const cut = String(where).indexOf(':');
     const id = cut < 0 ? where : where.slice(0, cut);
     const arg = cut < 0 ? '' : where.slice(cut + 1);
-    moreOpen = false; openDay = null; lastAdded = null; areaSolo = false; homeEdit = false;
+    moreOpen = false; openDay = null; lastAdded = null; areaSolo = false; homeEdit = false; areaSub = null; subName = null;
     if (id === 'day'){
       // Walking into Today means today, not whichever Thursday was being
       // looked at the last time this room was open.
@@ -8742,7 +8900,7 @@
     } else if (id === 'calendar'){ view = 'day'; dayShift = 0; dayMode = 'week'; pane = 'grid'; }
     else if (id === 'you'){ view = 'grow'; openGoal = null; }
     else if (GROW_ROOMS.indexOf(id) >= 0){ view = 'grow'; growMode = id; openGoal = null; }
-    else if (arg && (id === 'area' || id === 'areas')){ view = 'areas'; areaCat = arg; areaSolo = true; }
+    else if (arg && (id === 'area' || id === 'areas')){ view = 'areas'; const p = arg.split('|'); areaCat = p[0]; areaSub = p[1] || null; areaSolo = true; }
     else view = id;
     if (typeof window !== 'undefined' && window.scrollTo) window.scrollTo(0, 0);
     render();
@@ -8758,6 +8916,7 @@
 
   const RI = d => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" ' +
     'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
+  const NAP_ICON = RI('<path d="M19.500 14.300A8 8 0 1 1 9.700 4.500a6.400 6.400 0 0 0 9.800 9.800z"/>');
   const ROOM_ICON = {
     home: RI('<path d="M4 11.2 12 4.5l8 6.7"/><path d="M6 9.8V19h12V9.8"/><path d="M10 19v-5h4v5"/>'),
     you: RI('<circle cx="12" cy="8" r="3.600"/><path d="M5 20c0-4 3-6.500 7-6.500s7 2.500 7 6.500"/>'),
@@ -8800,12 +8959,22 @@
     el.hidden = !show;
     if (!show || !out){ houseVeil(false); el.style.transform = ''; app.inert = false; }
     if (!show){ el.innerHTML = ''; return; }
-    const here = roomNow(), items = menuItems();
+    const items = menuItems(), fa = famArea();
+    let here = roomNow();
+    // The family area is off the menu while the family room is on it, so being
+    // in one lights up the other rather than nothing.
+    if (fa && here === 'area:' + fa.id && items.some(x => x.id === here && x.off)) here = 'family';
+    // The parts of wherever this is, and only there: a menu, not a filing tree.
+    const parts = x => {
+      const cid = x.id === 'family' ? fa && fa.id : x.id.indexOf('area:') === 0 ? x.id.slice(5) : '';
+      return here !== x.id || !cid ? '' : subsOf(cid).map(s => '<button class="hs-r hs-sub' + (view === 'areas' && areaSub === s.id ? ' on' : '') +
+        '" data-room="areas:' + esc(cid) + '|' + s.id + '"><span>' + esc(s.label) + '</span></button>').join('');
+    };
     const shown = items.filter(x => !x.off), rest = items.filter(x => x.off);
     // Standing in a hidden room, the menu opens far enough to say so.
     const open = menuRest || rest.some(x => x.id === here);
     const row = x => '<button class="hs-r' + (here === x.id ? ' on' : '') + '" data-room="' + esc(x.id) + '" title="' + esc(x.label) + '"' +
-      (here === x.id ? ' aria-current="page"' : '') + '>' + x.icon + '<span>' + esc(x.label) + '</span></button>';
+      (here === x.id ? ' aria-current="page"' : '') + '>' + x.icon + '<span>' + esc(x.label) + '</span></button>' + parts(x);
     /* Today carries three columns already. On a laptop a fourth full width one
        would squeeze all of them, so there the rail folds down to its icons and
        every other room gets the names. */
@@ -9119,7 +9288,7 @@
     save(); cdClose();
   }
   function countdownEditorHTML(){
-    const e = cdEdit, pics = visAll();
+    const e = cdEdit, pics = visPics();
     return '<div class="modal-back" data-cdclose></div><div class="modal"><div class="modal-h">' +
       (e.id ? 'Change the countdown' : 'Counting down to') + '</div>' +
       '<label class="fld"><span>What is it</span><input id="cd_title" type="text" autocomplete="off" maxlength="80" ' +
@@ -9143,20 +9312,24 @@
   }
 
   /* ---------- the vision board ----------
-     { id, path, w, h, caption, fav, createdAt }
+     A photo is { id, path, w, h, caption, fav, createdAt }. Words are
+     { id, kind, text, by, tint, fav, createdAt }, where kind is a quote, a note
+     or a single word. Anything that wants a picture asks visPics.
      The files live in the same private store as the note photos, under the same
      first folder, so the rules that stop anybody else reading those already
      cover these. The record holds the path and never a link. */
   const VISION_MAX = 60;
   const visAll = () => (S.vision || (S.vision = []));
   const visFind = id => visAll().find(p => p.id === id);
+  const visPics = () => visAll().filter(p => !p.kind);
   let visEdit = null, visBusy = '', visErr = '';
   const visSweep = {};
 
   // The ones she has starred, then the newest, so the strip along the top of
   // Home is never empty while there is anything on the board at all.
-  const visFront = n => visAll().slice().sort((a, b) =>
-    (b.fav ? 1 : 0) - (a.fav ? 1 : 0) || String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, n);
+  const visSort = l => l.slice().sort((a, b) =>
+    (b.fav ? 1 : 0) - (a.fav ? 1 : 0) || String(b.createdAt).localeCompare(String(a.createdAt)));
+  const visFront = n => visSort(visPics()).slice(0, n);
 
   /* A photo that has already been shown is written straight in. Everything here
      is redrawn on every tick, and going back through the link lookup each time
@@ -9175,7 +9348,7 @@
     if (!cloud || !session){
       visErr = 'Not signed in on this device, so there is nowhere safe to put a photo.'; render(); return;
     }
-    const room = VISION_MAX - visAll().length;
+    const room = VISION_MAX - visPics().length;
     if (room <= 0){ visErr = 'The board holds ' + VISION_MAX + ' and it is full. Take one down first.'; render(); return; }
     const take = list.slice(0, room);
     for (let i = 0; i < take.length; i++){
@@ -9206,9 +9379,10 @@
   function visDelete(id){
     const p = visFind(id);
     if (!p) return;
-    markUndo('Photo taken down');
+    markUndo(p.kind ? 'Taken down' : 'Photo taken down');
     S.vision = visAll().filter(x => x.id !== id);
-    visEdit = null; clearDraft('vb_cap'); save(); render();
+    visEdit = null; visWords = null; clearDraft('vb_cap'); save(); render();
+    if (!p.path) return;
     // The file waits for the undo bar to go. Undo puts the record back, and a
     // record pointing at a file that has been deleted is a hole in the board.
     // One clock per photo: down, undo, down, undo would otherwise leave the
@@ -9226,22 +9400,77 @@
     visEdit = null; clearDraft('vb_cap'); render();
   }
 
+  /* Words on the board. Three kinds, because a line somebody else said, a line
+     of your own and the one word for the year want to look different. */
+  const VIS_KINDS = {
+    quote: { name: 'Quote', max: 280, ask: 'The words', hint: 'Something you want to read every day' },
+    note:  { name: 'Note',  max: 600, ask: 'The note',  hint: 'What it looks like when you get there' },
+    word:  { name: 'Word',  max: 24,  ask: 'One word',  hint: 'Brave' }
+  };
+  const VIS_TINTS = ['blush', 'lilac', 'butter', 'mint'];
+  let visWords = null;
+  const visWordHTML = p => {
+    const n = String(p.text || '').length;
+    return '<span class="vb-w k-' + (VIS_KINDS[p.kind] ? p.kind : 'note') + ' ' + (VIS_TINTS.indexOf(p.tint) < 0 ? 'blush' : p.tint) + (n > 150 ? ' s' : n > 60 ? ' m' : '') + '">' +
+      '<span class="vb-t">' + esc(p.text || '') + '</span>' + (p.by ? '<cite>' + esc(p.by) + '</cite>' : '') + '</span>';
+  };
+  const visTile = p => p.kind ? visWordHTML(p) : picHTML(p);
+  const visSay = p => p.kind ? p.text : p.caption || '';
+  const vwClear = () => ['vw_text', 'vw_by'].forEach(clearDraft);
+  function visWordsOpen(kind, id){
+    const p = id && visFind(id);
+    vwClear();
+    visWords = p ? { id: p.id, kind: p.kind, text: p.text || '', by: p.by || '', tint: p.tint || 'blush', fav: !!p.fav }
+      : { id: '', kind: kind, text: '', by: '', tint: VIS_TINTS[(visAll().length - visPics().length) % VIS_TINTS.length], fav: false };
+    render();
+    const el = !p && document.getElementById('vw_text'); if (el) el.focus();
+  }
+  function visWordsSync(){
+    const t = document.getElementById('vw_text'), b = document.getElementById('vw_by');
+    if (visWords && t) visWords.text = t.value;
+    if (visWords && b) visWords.by = b.value;
+  }
+  function visWordsSave(){
+    visWordsSync();
+    const e = visWords, k = e && VIS_KINDS[e.kind];
+    if (!k) return;
+    const text = e.text.trim().slice(0, k.max);
+    if (!text){ const el = document.getElementById('vw_text'); if (el) el.focus(); return; }
+    const was = e.id && visFind(e.id), p = was || { id: 'vb_' + uid8(), kind: e.kind, createdAt: new Date().toISOString() };
+    p.text = text; p.by = e.kind === 'quote' ? e.by.trim().slice(0, 80) : ''; p.tint = e.tint; p.fav = e.fav;
+    if (!was) visAll().push(p);
+    visWords = null; vwClear(); save(); render();
+  }
+  function visWordsHTML(){
+    const e = visWords, k = VIS_KINDS[e.kind];
+    return '<div class="modal-back" data-vwclose></div><div class="modal vb-modal"><div class="modal-h">' + k.name + '</div>' +
+      '<label class="fld"><span>' + k.ask + '</span>' + (e.kind === 'word'
+        ? '<input id="vw_text" type="text" maxlength="' + k.max + '" autocomplete="off" placeholder="' + k.hint + '" value="' + esc(e.text) + '">'
+        : '<textarea id="vw_text" rows="' + (e.kind === 'note' ? 6 : 4) + '" maxlength="' + k.max + '" placeholder="' + k.hint + '">' + esc(e.text) + '</textarea>') + '</label>' +
+      (e.kind === 'quote' ? '<label class="fld"><span>Who said it, if you know</span><input id="vw_by" type="text" maxlength="80" autocomplete="off" value="' + esc(e.by) + '"></label>' : '') +
+      '<div class="fld"><span>Colour</span><div class="vb-tints">' + VIS_TINTS.map(t => '<button class="' + t + (t === e.tint ? ' on' : '') + '" data-vwtint="' + t + '" aria-label="' + t + '" aria-pressed="' + (t === e.tint) + '"></button>').join('') + '</div></div>' +
+      '<div class="modal-actions">' + (e.id ? '<button class="ghost danger" data-visdel="' + e.id + '">Take it down</button>' : '') +
+        '<span style="flex:1"></span><button class="ghost" data-vwclose>Cancel</button><button class="go" data-vwsave>' + (e.id ? 'Save' : 'Put it up') + '</button></div></div>';
+  }
+
   const visNote = () => (visBusy ? '<p class="vb-note">' + esc(visBusy) + '</p>' : '') +
     (visErr ? '<p class="ai-error">' + esc(visErr) + '</p>' : '');
 
   function visionView(){
-    const all = visFront(VISION_MAX);
+    const all = visSort(visAll());
     let h = roomHeadHTML('The life you are building, where you can see it.',
-      '<button class="go" data-visadd>Add photos</button>') + visNote();
+      '<div class="vb-adds"><button class="go" data-visadd>Add photos</button>' + Object.keys(VIS_KINDS).map(k =>
+        '<button class="ghost" data-visnew="' + k + '">+ ' + VIS_KINDS[k].name + '</button>').join('') + '</div>') + visNote();
     if (!all.length)
       return h + '<button class="hm-card hm-blank blush" data-visadd><b>An empty wall.</b>' +
-        '<p>The trip, the kitchen, the person you are becoming. Choose a few photos and they go up here, ' +
-        'and your favourites sit along the top of Home every morning.</p></button>';
-    return h + '<div class="vb-wall">' + all.map(p =>
-      '<figure class="vb"><button class="vb-pic" data-visopen="' + p.id + '" style="aspect-ratio:' +
-        (p.w || 4) + '/' + (p.h || 3) + '" aria-label="' + esc(p.caption || 'Open this photo') + '">' + picHTML(p) + '</button>' +
+        '<p>The trip, the kitchen, the person you are becoming. Choose a few photos, or start with a quote, a note or one word. They go up here, ' +
+        'and your favourite photos sit along the top of Home every morning.</p></button>';
+    return h + '<div class="vb-wall">' + all.map(p => (p.kind
+      ? '<figure class="vb"><button class="vb-words" data-visopen="' + p.id + '">' + visWordHTML(p) + '</button>'
+      : '<figure class="vb"><button class="vb-pic" data-visopen="' + p.id + '" style="aspect-ratio:' +
+        (p.w || 4) + '/' + (p.h || 3) + '" aria-label="' + esc(p.caption || 'Open this photo') + '">' + picHTML(p) + '</button>') +
       '<button class="vb-fav' + (p.fav ? ' on' : '') + '" data-visfav="' + p.id + '" aria-pressed="' + !!p.fav + '" ' +
-        'aria-label="Keep on Home" title="Keep on Home">' + ROOM_ICON.commitments + '</button>' +
+        'aria-label="' + (p.kind ? 'Keep at the front' : 'Keep on Home') + '" title="' + (p.kind ? 'Keep at the front' : 'Keep on Home') + '">' + ROOM_ICON.commitments + '</button>' +
       (p.caption ? '<figcaption>' + esc(p.caption) + '</figcaption>' : '') + '</figure>').join('') + '</div>';
   }
   function visionEditorHTML(){
@@ -9421,6 +9650,7 @@
           famFace(p) + '<b>' + esc(p.name) + '</b><small>' + esc(famLine(p, now)) + '</small></button>').join('') +
         '<button class="fm-card add" data-fmperson=""><span class="fm-face">+</span><b>Add someone</b></button></div>' + famWeekHTML(now);
     }
+    h += famSubsHTML(now);
     const bd = famBirthdays().sort((a, b) => cdDays(a, now) - cdDays(b, now)).slice(0, 4);
     h += '<div class="hm-grid fm-two"><section class="hm-card">' + hmHead('The', 'list', '', f.list.filter(x => !x.doneAt).length || '') + famListHTML() + '</section>' +
       (bd.length ? '<section class="hm-card butter">' + hmHead('Next', 'birthdays', 'countdowns') + '<ul class="hm-next">' + bd.map(b => {
@@ -9545,7 +9775,7 @@
       h += 'What do you call this room?</div><label class="fld"><span>Family, Household, My people, a surname</span>' +
         '<input id="fm_name" type="text" maxlength="24" autocomplete="off" placeholder="Family" value="' + esc(e.name) + '"></label>';
     } else if (e.kind === 'person'){
-      const b = e.bday || {}, pics = visAll();
+      const b = e.bday || {}, pics = visPics();
       h += (e.id ? esc(famPerson(e.id).name) : 'Add someone') + '</div>' +
         '<label class="fld"><span>Name</span><input id="fm_name" type="text" maxlength="60" autocomplete="off" placeholder="What you call them" value="' + esc(e.name) + '"></label>' +
         '<div class="fld"><span>Their colour</span><div class="fm-cols">' + FAM_COLORS.map((c, i) => '<button class="' + (c === e.color ? 'on' : '') +
@@ -9790,13 +10020,13 @@
       : '<button class="hm-strip empty" data-visadd><span></span><span></span><span></span><span></span><b>Put your own photos here</b></button>';
   }
   function hwVision(now, w, h){
-    const all = visFront(VISION_MAX);
+    const all = visSort(visAll());
     if (!all.length) return '<button class="hm-card hm-blank blush" data-visadd><b>Your vision board</b>' + (h < 4 ? '' : '<p>Choose a photo and it lives here.</p>') + '</button>';
     const n = Math.min(all.length, w * Math.max(1, Math.floor(h / 3)));
     // With room for only some of them, a different few come forward each day.
     const day = Math.floor((now - new Date(now.getFullYear(), 0, 0)) / 86400000);
     return '<div class="hw-wall" style="--n:' + Math.min(n, w) + '">' + Array.from({ length: n }, (_, i) => all[(day + i) % all.length]).map(p =>
-      '<button data-room="vision" aria-label="' + esc(p.caption || 'Your vision board') + '">' + picHTML(p) + '</button>').join('') + '</div>';
+      '<button data-room="vision" aria-label="' + esc(visSay(p) || 'Your vision board') + '">' + visTile(p) + '</button>').join('') + '</div>';
   }
   function homeTools(){
     return briefBtnHTML('cog spk') + (paned() ? '<button class="cog mag" data-search aria-label="Find anything">' + MAG + '</button>' +
@@ -9830,7 +10060,8 @@
     const sub = lab ? lab.text : tk.repeat ? repeatLabel(tk.repeat) : '';
     return '<div class="ar-row' + (lab && lab.late ? ' late' : '') + (on ? ' on' : '') + '" style="--ac:' + catColor(tk.cat) + '">' +
       '<button class="ar-tick" data-tasktoggle="' + tk.id + '|' + dayKey(now) + '" aria-label="Tick off ' + esc(tk.title) + '"></button>' +
-      '<button class="ar-t" data-taskedit="' + tk.id + '"><span class="ar-n">' + esc(tk.title) + '</span>' + (sub ? '<em>' + esc(sub) + '</em>' : '') + '</button></div>';
+      '<button class="ar-t" data-taskedit="' + tk.id + '"><span class="ar-n">' + esc(tk.title) + '</span>' + (sub ? '<em>' + esc(sub) + '</em>' : '') + '</button>' +
+      (on ? '' : napBtn(tk.id, tk.title)) + '</div>';
   };
   function hwNeeds(now){
     const needs = homeNeeds(now);
@@ -10147,12 +10378,15 @@
     return { cls: 'loose', text: 'Any ' + catOf(tk.cat).label + ' block' };
   }
 
+  const napBtn = (id, title) => '<button class="nap" data-nap="' + id + '" aria-label="Snooze ' + esc(title) + '" title="Snooze">' + NAP_ICON + '</button>';
+
   function taskRow(tk, d, compact){
-    const done = taskDone(tk, d);
+    const done = taskDone(tk, d), napping = !done && asleep(tk, clock());
     const col = catColor(tk.cat);
     const bits = [];
+    if (napping) bits.push('<i class="tnap">Back ' + napDay(tk.snooze) + '</i>');
     if (tk.priority === 'high') bits.push('<i class="prio-high">High</i>');
-    if (!compact) bits.push('<i class="tcat"><b style="background:'+col+'"></b>'+esc(catOf(tk.cat).label)+'</i>');
+    if (!compact) bits.push('<i class="tcat"><b style="background:'+col+'"></b>'+esc(catLine(tk))+'</i>');
     if (tk.due){ const dl = dueLabel(tk.due, d, tk.dateType); bits.push('<i class="'+(dl.late?'due-late':dl.soon?'due-soon':'')+'">'+esc(dl.text)+'</i>'); }
     if (tk.at) bits.push('<i class="tat">'+clockOf(tk.at)+'</i>');
     if (tk.img) bits.push('<i class="tshot">Photo</i>');
@@ -10166,7 +10400,7 @@
     else if (tk.mins) bits.push('<i class="tmins">'+dur(tk.mins)+'</i>');
     if (tk.repeat) bits.push('<i>'+repeatLabel(tk.repeat)+'</i>');
     // Not inside a block, where the row is already sitting in the answer.
-    if (!compact && !done){
+    if (!compact && !done && !napping){
       const w = taskWhere(tk, d);
       if (w) bits.push('<i class="twhere '+w.cls+'">'+esc(w.text)+'</i>');
     }
@@ -10181,6 +10415,7 @@
         '<span class="tt">'+esc(tk.title)+'</span>'+
         (bits.length ? '<span class="tmeta">'+bits.join('')+'</span>' : '')+
       '</button>'+
+      (compact || done ? '' : napping ? '<button class="linkish napwake" data-napwake="'+tk.id+'">Wake it</button>' : napBtn(tk.id, tk.title))+
       (compact ? '' : '<button class="del" data-deltask="'+tk.id+'" aria-label="Remove task">×</button>')+
       '</div>';
   }
@@ -10211,7 +10446,7 @@
     const tk = lastAdded && findTask(lastAdded);
     if (!tk) return '';
     const now = clock();
-    const bits = [catOf(tk.cat).label];
+    const bits = [catLine(tk)];
     if (tk.due) bits.push(dueLabel(tk.due, now, tk.dateType).text);
     if (tk.at) bits.push('at ' + clockOf(tk.at));
     else if (tk.mins) bits.push(dur(tk.mins));
@@ -10230,7 +10465,7 @@
 
   function tasksView(now){
     const today = dayKey(now);
-    const CATOPTS = S.categories.map(c => "<option value='"+c.id+"'>"+esc(c.label)+"</option>").join('');
+    const CATOPTS = catOpts();
     const open = openTasks(now).sort(taskSorter(now));
 
     // The single most useful thing to know about this screen, and the least
@@ -10243,7 +10478,7 @@
     // Tasks held back in the list. On a wide screen the To place panel shows
     // them; on a phone this is the only place they surface, so it carries the
     // same way to place them.
-    const held = (S.tasks || []).filter(tk => tk.hold && placeable(tk));
+    const held = (S.tasks || []).filter(tk => tk.hold && placeable(tk) && !asleep(tk, now));
     if (held.length)
       h += '<div class="heldnote"><span><b>'+held.length+' task'+(held.length !== 1 ? 's' : '')+' waiting to be placed.</b> '+
         'They stay out of your blocks until you place them.</span>'+
@@ -10290,7 +10525,10 @@
       ['Anytime',   open.filter(t => !t.due && !t.repeat)]
     ];
     const any = groups.some(g => g[1].length);
-    if (!any){
+    const naps = (S.tasks || []).filter(tk => !taskDone(tk, now) && asleep(tk, now))
+      .sort((p, q) => p.snooze < q.snooze ? -1 : p.snooze > q.snooze ? 1 : 0);
+    if (!any && naps.length) h += '<p class="park-empty">Nothing waiting. What you snoozed is below.</p>';
+    else if (!any){
       h += '<p class="park-empty">No tasks yet. Dump anything on your mind above. A name is enough, and it\'ll show up in the block that matches its category.</p>';
     }
     groups.forEach(g => {
@@ -10299,6 +10537,10 @@
       h += '<div class="tlist">' + g[1].map(tk => taskRow(tk, now)).join('') + '</div>';
     });
 
+    if (naps.length){
+      h += '<h2><button class="linkish" data-togglenaps>' + (showNaps ? 'Hide' : 'Show') + ' snoozed (' + naps.length + ')</button></h2>';
+      if (showNaps) h += '<div class="tlist">' + naps.map(tk => taskRow(tk, now)).join('') + '</div>';
+    }
     const doneList = (S.tasks || []).filter(tk => taskDone(tk, now));
     if (doneList.length){
       h += '<h2><button class="linkish" data-toggledone>'+(showDone ? 'Hide' : 'Show')+' completed ('+doneList.length+')</button></h2>';
@@ -10342,7 +10584,7 @@
      A deadline five days out belongs in your list, not shouting at the top of
      the screen, or the top of the screen stops meaning anything. */
   function hardBannerHTML(now){
-    const all = hardTasks();
+    const all = hardTasks().filter(tk => !asleep(tk, now));
     if (!all.length) return '';
     const t = now.getTime(), today = dayKey(now);
     const gone = [], live = [], next = [];
@@ -10419,6 +10661,51 @@
     return out;
   }
 
+  /* ---------- the snooze sheet ----------
+     One tap for the usual answers. Anything it is going to do to a date is
+     said here, before it happens, rather than found out next week. */
+  let napFor = null, napErr = '', showNaps = false;
+  function napOpen(id){
+    // From inside the editor, what was typed there is kept first.
+    if (taskEdit){ commitTask(); if (taskEdit) return; }
+    napFor = findTask(id) ? id : null; napErr = '';
+    clearDraft('nap_date'); clearDraft('nap_move'); render();
+  }
+  function napSet(until){
+    const tk = findTask(napFor), today = dayKey(clock());
+    if (!tk){ napFor = null; render(); return; }
+    const cap = napCap(tk, today), move = !!(document.getElementById('nap_move') || {}).checked;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(until || '') || until <= today){ napErr = 'Choose a day after today.'; render(); return; }
+    if (cap && until > cap){ napErr = 'This one closes ' + napDay(cap) + ', so it has to be back by then.'; render(); return; }
+    markUndo('Snoozed until ' + napDay(until));
+    napPut(tk, until, move);
+    napFor = null; clearDraft('nap_date'); clearDraft('nap_move'); save(); render();
+  }
+  function napHTML(){
+    const tk = findTask(napFor);
+    if (!tk) return '';
+    const now = clock(), today = dayKey(now), cap = napCap(tk, today), hard = tk.hard && hardOK(tk);
+    const btn = (label, k, big) => '<button class="' + (big ? 'nap-big' : 'nap-day') + '" data-napto="' + k + '"' + (cap && k > cap ? ' disabled' : '') + '>' +
+      '<b>' + label + '</b><small>' + (big ? napDay(k) : SD[parseDay(k).getDay()] + ' ' + parseDay(k).getDate()) + '</small></button>';
+    let h = '<div class="modal-back" data-napclose></div><div class="modal nap-modal"><div class="modal-h">Snooze</div>' +
+      '<p class="nap-what">' + esc(tk.title) + '</p>';
+    if (cap === today)
+      return h + '<p class="setnote">This one closes today, so there is no snoozing it.</p>' +
+        '<div class="modal-actions"><span style="flex:1"></span><button class="go" data-napclose>Close</button></div></div>';
+    h += '<div class="nap-row">' + btn('A day', napTo(1, 'd'), 1) + btn('A week', napTo(1, 'w'), 1) + btn('A month', napTo(1, 'm'), 1) + '</div>' +
+      '<div class="fld"><span>Or a few days</span><div class="nap-row few">' + [2, 3, 4, 5, 6].map(n => btn(n + ' days', napTo(n, 'd'))).join('') + '</div></div>' +
+      '<div class="fld"><span>Or until a day you choose</span><div class="nap-date"><input id="nap_date" type="date" aria-label="Snooze until" min="' + napTo(1, 'd') + '"' +
+        (cap ? ' max="' + cap + '"' : '') + '><button class="ghost" data-napgo>Snooze</button></div></div>';
+    if (cap) h += '<p class="setnote">Must not miss, and it closes ' + napDay(cap) + '. It can only sleep until then.</p>';
+    else if (!tk.repeat && !hard && tk.due && tk.dateType === 'on') h += '<p class="setnote">Its date moves with it.</p>';
+    else if (!tk.repeat && !hard && tk.due) h += '<label class="fld chk"><input id="nap_move" type="checkbox"><span>Move the due date too</span></label>' +
+      '<p class="setnote">It is due ' + napDay(tk.due) + '. If that is a real deadline, leave this off and it will come back showing how late it is.</p>';
+    else if (tk.repeat) h += '<p class="setnote">It repeats, so it skips until then and carries on as before. The days in between do not count as missed.</p>';
+    if (napErr) h += '<p class="ai-error">' + esc(napErr) + '</p>';
+    return h + '<div class="modal-actions">' + (asleep(tk, now) ? '<button class="ghost" data-napwake="' + tk.id + '">Wake it now</button>' : '') +
+      '<span style="flex:1"></span><button class="ghost" data-napclose>Cancel</button></div></div>';
+  }
+
   /* ---------- task editor ---------- */
   let taskEdit = null;
   function openTaskEditor(id){
@@ -10426,7 +10713,7 @@
     clearModalDrafts();
     // `at` matters here: the editor writes back every field it shows, so a time
     // left out of this copy comes back as blank and is saved over the real one.
-    taskEdit = { id: tk.id, title: tk.title, note: tk.note || '', cat: tk.cat,
+    taskEdit = { id: tk.id, title: tk.title, note: tk.note || '', cat: catKey(tk),
       priority: tk.priority || 'normal', due: tk.due || '',
       dateType: tk.dateType || 'by', mins: tk.mins || 0, at: tk.at || '',
       repeat: repWord(tk.repeat),
@@ -10444,7 +10731,7 @@
 
   function taskEditorHTML(){
     const e = taskEdit;
-    const CATOPTS = S.categories.map(c => "<option value='"+c.id+"'"+(c.id===e.cat?' selected':'')+">"+esc(c.label)+"</option>").join('');
+    const CATOPTS = catOpts(e.cat);
     const REPS = [['once','One-off'],['daily','Daily'],['weekly','Weekly'],['fortnightly','Fortnightly'],['monthly','Monthly']];
     // Athena can estimate five minutes, and the dropdown only offers ten
     // presets. Without this the estimate is silently thrown away the moment
@@ -10493,6 +10780,10 @@
       h += '<label class="fld"><span>Closes at</span><select id="te_by">'+hourOpts(e.by)+'</select></label>';
     h += '<small class="gform-hint">For the ones where missing the moment is the end of it. Athena chases these through the day rather than mentioning them once, '+
       'and they sit at the top of your day until they are done. Needs a date, and cannot repeat.</small>';
+    const lying = findTask(e.id);
+    if (lying && e.fromPark == null) h += '<div class="te-nap">' + (asleep(lying, clock())
+      ? '<span>' + NAP_ICON + 'Snoozed until ' + napDay(lying.snooze) + '</span><button class="ghost" data-napwake="' + e.id + '">Wake it now</button>'
+      : '<button class="ghost" data-nap="' + e.id + '">' + NAP_ICON + 'Snooze it</button>') + '</div>';
     h += '<div class="modal-actions"><button class="del" data-deltask="'+e.id+'">Delete</button>'+
       '<span style="flex:1"></span><button class="ghost" data-closetask>Cancel</button>'+
       '<button class="go" data-savetask>Save</button></div></div>';
@@ -10517,9 +10808,10 @@
     if (!tk){ taskEdit = null; render(); return; }
     const title = (g('te_title') || {}).value || '';
     if (!title.trim()){ if (g('te_title')) g('te_title').focus(); return; }
+    const wasDue = tk.due || null;
     tk.title = title.trim().slice(0,140);
     tk.note = (((g('te_note') || {}).value) || '').trim().slice(0,200);
-    tk.cat = (g('te_cat') || {}).value || tk.cat;
+    Object.assign(tk, catPick((g('te_cat') || {}).value, tk.cat));
     tk.priority = (g('te_prio') || {}).value || 'normal';
     tk.due = (g('te_due') || {}).value || null;
     tk.dateType = (g('te_when') || {}).value || 'by';
@@ -10536,6 +10828,11 @@
     // comes off by itself rather than sitting there quietly doing nothing.
     tk.hard = !!((g('te_hard') || {}).checked) && hardOK(tk);
     if (tk.hard) tk.by = (g('te_by') || {}).value || HARD_BY; else delete tk.by;
+    // A new date is a new decision about when, so it is awake again. And one
+    // that has just become a deadline cannot go on sleeping past it.
+    if ((tk.due || null) !== wasDue && asleep(tk, clock())) napWake(tk);
+    const cap = napCap(tk, dayKey(clock()));
+    if (cap && tk.snooze > cap) tk.snooze = cap;
     // The thought stays parked until the task it became is actually saved.
     const fp = taskEdit.fromPark;
     if (fp != null && S.parked && S.parked[fp]) S.parked.splice(fp, 1);
@@ -11809,7 +12106,7 @@
   };
   const MODAL_IDS = ['e_title','e_note','e_cat','e_allday','e_start','e_end','e_repeat','e_date','e_monthday','s_name',
     'te_title','te_note','te_cat','te_prio','te_rep','te_due','te_when','te_mins','te_at','te_monthday','tk_when','tk_mins',
-    'ne_title','ne_body','ne_folder','ne_tag','ne_newfolder','ne_newitem','rk_edit','s_tz','s_voicename','s_wxplace'];
+    'ne_title','ne_body','ne_folder','ne_area','he_cat','ne_tag','ne_newfolder','ne_newitem','rk_edit','s_tz','s_voicename','s_wxplace'];
   const clearModalDrafts = () => { MODAL_IDS.forEach(clearDraft); tagDraft = ''; newFolder = null; };
 
   function paint(h){
@@ -12129,9 +12426,11 @@
     if (undoState) h += '<div class="undobar"><span>'+esc(undoState.label)+'</span><button data-undo>Undo</button></div>';
     if (editing) h += editorHTML();
     if (taskEdit) h += taskEditorHTML();
+    if (napFor) h += napHTML();
     if (habEdit) h += habitEditorHTML();
     if (cdEdit) h += countdownEditorHTML();
     if (visEdit) h += visionEditorHTML();
+    if (visWords) h += visWordsHTML();
     if (famEdit) h += familyEditorHTML();
     if (menuEdit) h += menuEditorHTML();
     if (noteEdit) h += noteEditorHTML();
@@ -12376,6 +12675,8 @@
       if (tk.priority && tk.priority !== 'normal') bits.push(tk.priority + ' priority');
       if (tk.repeat) bits.push('repeats ' + repWord(tk.repeat));
       if (tk.at) bits.push('at ' + tk.at);
+      if (subOf(tk)) bits.push('filed under ' + subOf(tk).label);
+      if (asleep(tk, now)) bits.push('snoozed until ' + tk.snooze);
       L.push('  ' + tk.id + ' ' + tk.title + ' [' + bits.join(', ') + ']');
     });
 
@@ -12462,6 +12763,12 @@
         if (m < 1 || m > 600) return null;
         return { kind:'task', id, act:'setminutes', minutes:m, name:tk.title,
           line:'Give "' + tk.title + '" ' + dur(m) };
+      }
+      if (act === 'snooze'){
+        const today = dayKey(clock()), cap = napCap(tk, today);
+        if (!okDate(c.date) || c.date <= today || (cap && c.date > cap)) return null;
+        return { kind:'task', id, act:'snooze', date:c.date, name:tk.title,
+          line:'Snooze "' + tk.title + '" until ' + napDay(c.date) };
       }
       if (act === 'setpriority'){
         if (['high','normal','low'].indexOf(c.priority) === -1) return null;
@@ -12648,7 +12955,9 @@
       if (c.kind === 'task'){
         const tk = findTask(c.id);
         if (!tk) return;
-        if (c.act === 'setdue'){ tk.due = c.date; tk.pin = null; tk.hold = false; }
+        if (c.act === 'setdue' || c.act === 'settime') napWake(tk);
+        if (c.act === 'snooze') napPut(tk, c.date, false);
+        else if (c.act === 'setdue'){ tk.due = c.date; tk.pin = null; tk.hold = false; }
         else if (c.act === 'settime'){
           // A task with a time is an appointment: it stops queueing inside a
           // block and takes its own place in the day, which is what being
@@ -13018,7 +13327,7 @@
       if (n.morning){
         const real = blocks.filter(b => !b.step && !b.task);
         const first = real[0];
-        const late = (S.tasks || []).filter(tk => !tk.repeat && !tk.doneAt && tk.due && tk.due < dk).length;
+        const late = (S.tasks || []).filter(tk => !tk.repeat && !tk.doneAt && tk.due && tk.due < dk && !asleep(tk, parseDay(dk))).length;
         const bits = [real.length ? real.length + ' block' + (real.length !== 1 ? 's' : '') : 'Nothing scheduled'];
         if (first) bits.push('first is ' + first.t + ' at ' + clockOf(first.s));
         if (late) bits.push(late + ' overdue');
@@ -13972,9 +14281,10 @@
     (S.tasks || []).forEach(tk => {
       const done = !!tk.doneAt;
       if (done && !searchOld) return;
-      if (!hit(tk.title, tk.note, catName(tk.cat))) return;
+      if (!hit(tk.title, tk.note, catName(tk.cat), (subOf(tk) || {}).label)) return;
       tasks.push({ act: 'task:' + tk.id, c: tk.cat, t: tk.title, sub: tk.note || '',
         meta: done ? 'Done' + (tk.doneAt ? ' ' + goalDate(tk.doneAt) : '')
+          : asleep(tk, clock()) ? 'Snoozed until ' + goalDate(tk.snooze)
           : tk.due ? ((tk.dateType === 'on' ? 'On ' : 'By ') + goalDate(tk.due))
           : tk.repeat ? 'Repeating' : 'Anytime' });
     });
@@ -14438,7 +14748,9 @@
         '<input type="color" data-catcolor="'+c.id+'" value="'+c.color+'">'+
         '<input type="text" data-catlabel="'+c.id+'" value="'+esc(c.label)+'" autocomplete="off">'+
         (S.categories.length > 1 ? '<button class="del" data-delcat="'+c.id+'" aria-label="Remove">×</button>' : '<span style="width:22px"></span>')+
-        '</div>';
+        '</div><div class="subrow">' + (c.subs || []).map(s => '<span><input type="text" data-sublabel="' + c.id + '|' + s.id + '" value="' + esc(s.label) + '" maxlength="' + SUB_MAX + '" autocomplete="off" aria-label="Sub area of ' + esc(c.label) + '">' +
+          '<button class="del" data-subdel="' + c.id + '|' + s.id + '" aria-label="Remove ' + esc(s.label) + '">\u00d7</button></span>').join('') +
+        '<button class="linkish" data-addsub="' + c.id + '">+ Sub area</button></div>';
     });
     h += '</div>';
     h += '<button class="go" data-addcat>+ Add area</button> <button class="linkish" data-mnopen>Choose which are in the menu</button>';
@@ -15129,7 +15441,7 @@
       save(); render(); return;
     }
     if (t('[data-placeheld]')){
-      const pool = (S.tasks || []).filter(tk => tk.hold && placeable(tk));
+      const pool = (S.tasks || []).filter(tk => tk.hold && placeable(tk) && !asleep(tk, now));
       markUndo('Placing');
       announce(placedSummary(placeByCapacity(pool, clock())));
       save(); render(); return;
@@ -15172,6 +15484,17 @@
       taskEdit = null; clearModalDrafts(); render(); return;
     }
     if (t('[data-savetask]')){ commitTask(); return; }
+    if ((m = t('[data-napwake]'))){
+      const tk = findTask(m.dataset.napwake);
+      if (taskEdit){ commitTask(); if (taskEdit) return; }
+      if (tk){ markUndo('Awake again'); napWake(tk); save(); }
+      napFor = null; render(); return;
+    }
+    if ((m = t('[data-nap]'))){ napOpen(m.dataset.nap); return; }
+    if ((m = t('[data-napto]'))){ napSet(m.dataset.napto); return; }
+    if (t('[data-napgo]')){ napSet((document.getElementById('nap_date') || {}).value); return; }
+    if (t('[data-napclose]')){ napFor = null; napErr = ''; clearDraft('nap_date'); clearDraft('nap_move'); render(); return; }
+    if (t('[data-togglenaps]')){ showNaps = !showNaps; render(); return; }
     if ((m = t('[data-taskedit]'))){ openTaskEditor(m.dataset.taskedit); return; }
     if ((m = t('[data-tasktoggle]'))){
       const [id, dk2] = m.dataset.tasktoggle.split('|');
@@ -15204,9 +15527,10 @@
       if (!ti.trim()) return;
       const rep = (document.getElementById('tk_rep') || {}).value || 'once';
       S.tasks = S.tasks || [];
+      const tc = catPick((document.getElementById('tk_cat') || {}).value);
       const nt = {
         id: 'tk_'+uid8(), title: ti.trim().slice(0,140), note: '',
-        cat: (document.getElementById('tk_cat') || {}).value || (S.categories[0]||{}).id,
+        cat: tc.cat, sub: tc.sub,
         priority: (document.getElementById('tk_prio') || {}).value || 'normal',
         due: (document.getElementById('tk_due') || {}).value || null,
         dateType: (document.getElementById('tk_when') || {}).value || 'by',
@@ -15545,7 +15869,14 @@
       if (p){ p.fav = !p.fav; save(); render(); }
       return;
     }
-    if ((m = t('[data-visopen]'))){ visEdit = m.dataset.visopen; clearDraft('vb_cap'); render(); return; }
+    if ((m = t('[data-visnew]'))){ visWordsOpen(m.dataset.visnew); return; }
+    if ((m = t('[data-vwtint]'))){ visWordsSync(); if (visWords) visWords.tint = m.dataset.vwtint; render(); return; }
+    if (t('[data-vwsave]')){ visWordsSave(); return; }
+    if (t('[data-vwclose]')){ visWords = null; vwClear(); render(); return; }
+    if ((m = t('[data-visopen]'))){
+      if ((visFind(m.dataset.visopen) || {}).kind){ visWordsOpen('', m.dataset.visopen); return; }
+      visEdit = m.dataset.visopen; clearDraft('vb_cap'); render(); return;
+    }
     if ((m = t('[data-visdel]'))){ visDelete(m.dataset.visdel); return; }
     if (t('[data-visclose]')){ visSaveCaption(); return; }
     if ((m = t('[data-pane]'))){
@@ -15694,6 +16025,14 @@
     if (t('[data-settings]')){ clearModalDrafts(); settingsOpen = true; render(); return; }
     if (t('[data-closesettings]')){ speakStop(); if (!tour && !point) musStop(); commitSettings(); settingsOpen = false; clearModalDrafts(); render(); return; }
     if (t('[data-addcat]')){ commitSettings(); S.categories.push({ id:'c_'+uid8(), label:'New', color:'#B7B2BE' }); save(); render(); return; }
+    if ((m = t('[data-addsub]'))){
+      commitSettings();
+      const c = S.categories.find(x => x.id === m.dataset.addsub), id = 'sb_' + uid8();
+      if (c) (c.subs || (c.subs = [])).push({ id: id, label: 'New' });
+      save(); render();
+      const i = c && document.querySelector('[data-sublabel="' + c.id + '|' + id + '"]'); if (i){ i.focus(); i.select(); }
+      return;
+    }
     if ((m = t('[data-delcat]'))){ commitSettings(); if (S.categories.length>1){ markUndo('Category removed'); S.categories = S.categories.filter(c=>c.id!==m.dataset.delcat); } save(); render(); return; }
 
     // re-render editor when repeat/all-day changes handled in 'change' listener below
@@ -15714,16 +16053,30 @@
     if (t('[data-today]')){ dayShift = 0; openDay = null; render(); return; }
     if ((m = t('[data-daymode]'))){ dayMode = m.dataset.daymode; openDay = null; render(); return; }
     if ((m = t('[data-growmode]'))){ growMode = m.dataset.growmode; openGoal = null; render(); return; }
-    if ((m = t('[data-area]'))){ areaCat = m.dataset.area; render(); return; }
+    if ((m = t('[data-area]'))){ areaCat = m.dataset.area; areaSub = null; subName = null; render(); return; }
+    if ((m = t('[data-arsub]'))){ areaSub = m.dataset.arsub || null; render(); return; }
+    if ((m = t('[data-subname]'))){
+      const p = m.dataset.subname.split('|');
+      subName = { cid: p[0], id: p[1] || '' }; clearDraft('ar_subname'); render();
+      const i = document.getElementById('ar_subname'); if (i){ i.focus(); i.select(); }
+      return;
+    }
+    if (t('[data-subsave]')){ subSave(); return; }
+    if (t('[data-subcancel]')){ subName = null; clearDraft('ar_subname'); render(); return; }
+    if ((m = t('[data-subdel]'))){ if (settingsOpen) commitSettings(); subDrop.apply(null, m.dataset.subdel.split('|')); return; }
+    if ((m = t('[data-arnote]'))){
+      const p = m.dataset.arnote.split('|'), n = newNote('text');
+      n.area = p[0]; n.sub = p[1] || null; noteEdit = n; imgError = ''; save(); render(); return;
+    }
     if ((m = t('[data-aradd]'))){
       const ti = ((document.getElementById('ar_title') || {}).value || '').trim();
       if (!ti) return;
-      const cid = m.dataset.aradd;
+      const into = catPick(m.dataset.aradd), cid = into.cat;
       const rep = (document.getElementById('ar_rep') || {}).value || 'once';
       markUndo('Added to ' + catOf(cid).label);
       S.tasks = S.tasks || [];
       const nt = {
-        id: 'tk_' + uid8(), title: ti.slice(0, 140), note: '', cat: cid,
+        id: 'tk_' + uid8(), title: ti.slice(0, 140), note: '', cat: cid, sub: into.sub,
         priority: 'normal', due: null, dateType: 'by', mins: null,
         /* No days on a weekly one, which the full form treats as once a week
            on whichever day she gets to it. Naming days turns one job into
@@ -16076,7 +16429,7 @@
       const stamp = new Date().toISOString();
       S.tasks = (S.tasks || []).concat(titles.map(title => ({
         id: 'tk_' + uid8(), title: title, note: '',
-        cat: catFromTags(n), priority: 'normal',
+        cat: catFromTags(n), sub: n.sub || null, priority: 'normal',
         due: null, dateType: 'by', mins: null, repeat: null, at: null,
         createdAt: stamp, doneAt: null
       })));
@@ -16144,7 +16497,7 @@
       if (ti) g.title = ti.slice(0, 120);
       g.why = val('gw').slice(0, 200);
       g.by = val('gb');
-      g.cat = val('gc') || g.cat;
+      Object.assign(g, catPick(val('gc'), g.cat));
       // An empty target means this goal is not the kind with a number in it,
       // and it goes back to counting milestones.
       const target = val('gmt');
@@ -16195,8 +16548,9 @@
       if (!lab.trim()) return;
       clearDraft('hl');
       const hf = ((document.getElementById('hf')||{}).value === 'weekly') ? 'weekly' : 'daily';
+      const hc = catPick((document.getElementById('hc')||{}).value);
       S.habits.push({ id:'hb_'+uid8(), label:lab.trim().slice(0,80),
-        cat:(document.getElementById('hc')||{}).value || (S.categories[0]||{}).id,
+        cat:hc.cat, sub:hc.sub,
         freq: hf,
         target:+((document.getElementById('hn')||{}).value || 1) });
       save(); render(); return;
@@ -16221,8 +16575,9 @@
       if (!ti.trim()) return;
       clearDraft('gt'); clearDraft('gb');
       const id = 'g_'+uid8();
+      const gc = catPick((document.getElementById('gc')||{}).value);
       S.goals.push({ id, title:ti.trim().slice(0,120), by:(document.getElementById('gb')||{}).value||'',
-        cat:(document.getElementById('gc')||{}).value||(S.categories[0]||{}).id,
+        cat:gc.cat, sub:gc.sub,
         why:'', measure:null, log:[], milestones:[], steps:[], since: today });
       openGoal = id; save(); render(); return;
     }
@@ -16415,6 +16770,10 @@
       const col = document.querySelector('[data-catcolor="'+c.id+'"]');
       if (lab) c.label = lab.value.trim().slice(0,30) || c.label;
       if (col) c.color = col.value;
+      (c.subs || []).forEach(s => {
+        const el = document.querySelector('[data-sublabel="'+c.id+'|'+s.id+'"]');
+        if (el) s.label = el.value.trim().slice(0, SUB_MAX) || s.label;
+      });
     });
     save();
   }
@@ -16460,6 +16819,10 @@
     if (e.key === 'Enter' && e.target.id === 'nt_quick'){ e.preventDefault(); const b = app.querySelector('[data-notequick]'); if (b) b.click(); return; }
     if (e.key === 'Enter' && e.target.id === 'fd_name'){ e.preventDefault(); const b = app.querySelector('[data-foldersave]'); if (b) b.click(); return; }
     if (e.key === 'Enter' && e.target.id === 'ne_newfolder'){ e.preventDefault(); const b = app.querySelector('[data-foldermake]'); if (b) b.click(); return; }
+    if (e.key === 'Enter' && e.target.id === 'ar_subname'){ e.preventDefault(); subSave(); return; }
+    if (e.key === 'Escape' && napFor){ napFor = null; napErr = ''; render(); return; }
+    if (e.key === 'Escape' && visWords){ visWords = null; render(); return; }
+    if (e.key === 'Escape' && subName){ subName = null; clearDraft('ar_subname'); render(); return; }
     if (e.key === 'Escape' && readFound){ readDrop(); return; }
     if (e.key === 'Escape' && moreOpen){ menuIn(); return; }
     if (e.key === 'Escape' && askOpen && !askChanges){ askOpen = false; earStop(); render(); return; }
@@ -16701,7 +17064,7 @@
 
   function userBusy(){
     const ae = document.activeElement;
-    return !!((homeEdit && view === 'home') || editing || settingsOpen || aiOpen || goalAI || ob || taskEdit || noteEdit || habEdit || restoring || searchOpen || tomorrowOpen || !!askChanges || !!sitting || !!morning ||
+    return !!((homeEdit && view === 'home') || editing || settingsOpen || aiOpen || goalAI || ob || taskEdit || napFor || visWords || subName || noteEdit || habEdit || restoring || searchOpen || tomorrowOpen || !!askChanges || !!sitting || !!morning ||
       (ae && (ae.tagName === 'INPUT' || ae.tagName === 'SELECT' || ae.tagName === 'TEXTAREA')));
   }
   function applyUpdate(tries){

@@ -4212,3 +4212,107 @@
   #soft-app .hw-tray > div { display: flex; flex-wrap: wrap; gap: 9px; }
   #soft-app .hw-tray button { min-height: 42px; padding: 0 15px; border: 0; border-radius: 12px; background: var(--bg); color: var(--text); font: inherit; font-size: 14.5px; cursor: pointer; }
   #soft-app :is(.hw, .hw-tray, .hw-tools, .hw-foot) button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
+
+  /* ---- snoozing ---- */
+  :is(#soft-app, .ath-side) .nap {
+    flex: 0 0 auto; width: 30px; height: 30px; margin: -4px 0; padding: 6px; position: relative;
+    border: 0; border-radius: 50%; background: none; color: var(--dim); cursor: pointer; opacity: .75;
+  }
+  :is(#soft-app, .ath-side) .nap::before { content: ''; position: absolute; inset: -6px 0 -6px -10px; }
+  :is(#soft-app, .ath-side) .nap svg { width: 18px; height: 18px; display: block; }
+  :is(#soft-app, .ath-side) .nap:hover { color: var(--live); opacity: 1; }
+  :is(#soft-app, .ath-side) .trow .nap { margin-top: 0; }
+  :is(#soft-app, .ath-side) .tmeta .tnap { color: var(--live); }
+  #soft-app .napwake { flex: 0 0 auto; align-self: center; white-space: nowrap; }
+  #soft-app .nap-what { font-family: var(--serif); font-size: 19px; line-height: 1.3; margin: 0 0 16px; overflow-wrap: anywhere; }
+  #soft-app .nap-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 18px; }
+  #soft-app .nap-row.few { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 7px; margin: 0; }
+  #soft-app .nap-row button {
+    display: block; min-width: 0; padding: 14px 6px; border: 1px solid var(--line); border-radius: 14px; background: var(--raise);
+    color: var(--text); font: inherit; text-align: center; cursor: pointer;
+  }
+  #soft-app .nap-row .nap-big { background: var(--lilac); border-color: transparent; }
+  #soft-app .nap-row .nap-big:nth-child(2) { background: var(--butter); }
+  #soft-app .nap-row .nap-big:nth-child(3) { background: var(--mint); }
+  #soft-app .nap-row b { display: block; font-weight: 600; font-size: 16px; }
+  #soft-app .nap-row small { display: block; margin-top: 2px; font-size: 13px; color: var(--dim); }
+  #soft-app .nap-row.few button { padding: 10px 2px; }
+  #soft-app .nap-row.few b { font-size: 14px; }
+  #soft-app .nap-row.few small { font-size: 12px; }
+  #soft-app .nap-row button:disabled { opacity: .4; cursor: default; }
+  #soft-app .nap-date { display: flex; gap: 8px; }
+  #soft-app .nap-date input { flex: 1; min-width: 0; }
+  #soft-app .te-nap { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 14px 0; }
+  #soft-app .te-nap :is(span, button) { display: inline-flex; align-items: center; gap: 8px; }
+  #soft-app .te-nap svg { width: 17px; height: 17px; flex: 0 0 auto; }
+
+  /* ---- sub areas ---- */
+  #soft-app .ar-subs { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
+  #soft-app .ar-subs button {
+    min-height: 38px; padding: 0 14px; border: 1px solid var(--line); border-radius: 19px; background: none; color: var(--text);
+    font: inherit; font-size: 14px; cursor: pointer;
+  }
+  #soft-app .ar-subs button.on { background: color-mix(in srgb, var(--ac) 34%, var(--bg)); border-color: transparent; font-weight: 600; }
+  #soft-app .ar-subs button.new { border-style: dashed; color: var(--dim); }
+  #soft-app .ar-subs i { font-style: normal; font-size: 12.5px; color: var(--dim); margin-left: 3px; }
+  #soft-app .ar-subedit { margin: -4px 0 14px; display: flex; gap: 14px; }
+  #soft-app .ar-naming { display: flex; gap: 8px; margin: 0 0 14px; }
+  #soft-app .ar-naming input {
+    flex: 1; min-width: 0; min-height: 42px; padding: 0 12px; border: 1px solid var(--line); border-radius: 12px;
+    background: var(--raise); color: var(--text); font: inherit; font-size: 16px;
+  }
+  #soft-app .ar-note { display: inline-block; margin: 10px 0 4px; }
+  #soft-app .fm-subs { margin: 22px 0; }
+  #soft-app .fm-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+  #soft-app .fm-tile {
+    min-height: 92px; padding: 14px 16px; border: 0; border-radius: 18px; background: var(--blush); color: var(--text);
+    font: inherit; text-align: left; cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; gap: 8px;
+  }
+  #soft-app .fm-tile b { font-family: var(--serif); font-weight: 500; font-size: 19px; line-height: 1.2; overflow-wrap: anywhere; }
+  #soft-app .fm-tile small { font-size: 13px; color: var(--dim); }
+  #soft-app .fm-tile.t1 { background: var(--lilac); }
+  #soft-app .fm-tile.t2 { background: var(--butter); }
+  #soft-app .fm-tile.t3 { background: var(--mint); }
+  #soft-app .fm-tile.add { background: none; border: 1px dashed var(--line); }
+  #soft-app .fm-tile.add b { font-family: inherit; font-size: 15px; }
+  #ath-house .hs-sub { padding-left: 42px; min-height: 36px; font-size: 14px; }
+  #ath-house.slim .hs-sub { display: none; }
+  #soft-app .subrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: -2px 0 8px 48px; }
+  #soft-app .subrow span { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 9px; background: var(--raise); }
+  #soft-app .subrow input { width: 108px; padding: 7px 0 7px 10px; border: 0; background: none; color: var(--text); font: inherit; font-size: 14px; }
+
+  /* ---- words on the vision board ---- */
+  #soft-app .vb-adds { display: flex; flex-wrap: wrap; gap: 8px; }
+  #soft-app .vb-adds .ghost {
+    min-height: 42px; padding: 0 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--raise);
+    color: var(--text); font: inherit; font-size: 14.5px; cursor: pointer;
+  }
+  @media (max-width: 480px) { #soft-app .vb-adds { gap: 6px; } #soft-app .vb-adds .ghost { padding: 0 10px; } #soft-app .vb-adds .go { padding: 0 14px; } }
+  #soft-app .vb-words { display: block; width: 100%; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+  #soft-app .vb-w { display: block; padding: 26px 24px; background: var(--blush); color: var(--text); }
+  #soft-app .vb-w.lilac, #soft-app .vb-tints .lilac { background: var(--lilac); }
+  #soft-app .vb-w.butter, #soft-app .vb-tints .butter { background: var(--butter); }
+  #soft-app .vb-w.mint, #soft-app .vb-tints .mint { background: var(--mint); }
+  #soft-app .vb-t { display: block; white-space: pre-line; overflow-wrap: anywhere; }
+  #soft-app .k-quote .vb-t { font-family: var(--serif); font-style: italic; font-size: 25px; line-height: 1.28; }
+  #soft-app .k-quote.m .vb-t { font-size: 21px; }
+  #soft-app .k-quote.s .vb-t { font-size: 18px; line-height: 1.4; }
+  #soft-app .k-quote::before { content: '\201C'; display: block; height: 30px; font-family: var(--serif); font-size: 58px; line-height: 1; color: var(--live); }
+  #soft-app .k-note .vb-t { font-size: 15.5px; line-height: 1.55; padding-right: 26px; }
+  #soft-app .k-word { padding: 44px 20px; text-align: center; }
+  #soft-app .k-word .vb-t { font-family: var(--serif); font-style: italic; font-size: 40px; line-height: 1.1; }
+  #soft-app .vb-w cite { display: block; margin-top: 12px; font-style: normal; font-size: 13.5px; color: var(--dim); }
+  #soft-app .vb-words + .vb-fav { background: none; color: var(--dim); }
+  #soft-app .vb-words + .vb-fav.on { color: var(--live); }
+  #soft-app .vb-tints { display: flex; gap: 10px; }
+  #soft-app .vb-tints button { width: 42px; height: 42px; border: 1px solid var(--line); border-radius: 50%; background: var(--blush); cursor: pointer; }
+  #soft-app .vb-tints .on { box-shadow: 0 0 0 2.5px var(--live); }
+  /* In a block on Home there is only so much of it to show. */
+  #soft-app .hw-wall button { font: inherit; }
+  #soft-app .hw-wall .vb-w { height: 100%; padding: 12px 14px; display: flex; flex-direction: column; justify-content: center; }
+  #soft-app .hw-wall .k-quote::before { display: none; }
+  #soft-app .hw-wall .vb-t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; padding: 0; }
+  #soft-app .hw-wall :is(.k-quote, .k-quote.m, .k-quote.s) .vb-t { font-size: 16px; line-height: 1.3; }
+  #soft-app .hw-wall .k-note .vb-t { font-size: 13.5px; line-height: 1.4; }
+  #soft-app .hw-wall .k-word .vb-t { font-size: 22px; }
+  #soft-app .hw-wall cite { margin-top: 6px; font-size: 12px; }
