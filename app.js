@@ -17,7 +17,7 @@
   // KEEP IN STEP WITH version.json. The running copy compares itself against
   // that file on the server, so if the two drift the check either never fires
   // or fires forever. Both change together, every release.
-  const BUILD = '2026-12-27.1';
+  const BUILD = '2026-12-27.2';
 
   // --- Supabase client & auth ---------------------------------------------
   // The publishable key is public by design; row-level security is what keeps
@@ -2201,7 +2201,7 @@
       h += '<div class="vrow"><button class="go" data-wxhere>' +
         (wxFinding === 'device' ? 'Asking\u2026' : 'Use where I am') + '</button></div>';
       h += '<label class="fld"><span>Or name a town</span>' +
-        '<input id="s_wxplace" type="text" placeholder="Fremantle" autocomplete="off"></label>';
+        '<input id="s_wxplace" type="text" placeholder="Your suburb or town" autocomplete="off"></label>';
       h += '<div class="vrow"><button class="ghost" data-wxfind>' +
         (wxFinding === 'search' ? 'Looking\u2026' : 'Find it') + '</button></div>';
       if (wxHits.length){
@@ -8686,6 +8686,7 @@
       ['blocks', 'Blocks', 'The shape of your week'],
       ['notes', 'Notes', 'What you have kept'] ] },
     { h: 'Your life', r: [
+      ['family', 'Family', 'Your people, and who is where'],
       ['areas', 'Areas', 'One part of your life at a time'],
       ['goals', 'Goals', 'What you are climbing'],
       ['habits', 'Habits', 'The small things, kept'],
@@ -8698,7 +8699,9 @@
   const GROW_ROOMS = ['habits', 'goals', 'routines', 'commitments'];
   // These own the whole screen: no schedule beside them, no scratchpad, and
   // cards sitting straight on the page rather than on one big sheet.
-  const AIRY = ['home', 'vision', 'countdowns'];
+  const AIRY = ['home', 'family', 'vision', 'countdowns'];
+  // One room is called whatever its owner calls it.
+  const roomName = r => r[0] === 'family' ? esc(famName()) : r[1];
   const isAiry = () => AIRY.indexOf(view) >= 0;
 
   const roomNow = () => view === 'day' ? (dayMode === 'week' ? 'week' : 'day')
@@ -8729,6 +8732,7 @@
     tasks: RI('<path d="M4 7l1.6 1.6L8.5 5.7M4 16.5l1.6 1.6 2.9-2.9M12 7.5h8M12 17h8"/>'),
     blocks: RI('<rect x="4" y="4" width="16" height="6" rx="2"/><rect x="4" y="13" width="9" height="7" rx="2"/><rect x="16" y="13" width="4" height="7" rx="1.6"/>'),
     notes: RI('<path d="M6 4h9l4 4v12H6z"/><path d="M14.5 4v4.5H19M9 13h6M9 16.5h4"/>'),
+    family: RI('<circle cx="8.5" cy="8.5" r="3"/><circle cx="16.5" cy="10" r="2.3"/><path d="M3 19c0-3.300 2.300-5.500 5.500-5.500S14 15.700 14 19M15.500 14.700c3-.4 5.200 1.300 5.500 4.300"/>'),
     areas: RI('<path d="M12 12V4a8 8 0 1 1-6.9 12z"/><path d="M12 12 5.1 16A8 8 0 0 1 12 4"/>'),
     goals: RI('<path d="M3 19 9.5 8l4 6.5L16 11l5 8z"/><path d="M9.5 8V4l3 1.2-3 1.2"/>'),
     habits: RI('<path d="M12 20c0-6 0-8 0-9M12 13c-4 0-6-2-6-6 4 0 6 2 6 6zM12 11c0-3.4 1.8-5.4 5.6-5.4C17.6 9.200 15.800 11 12 11z"/>'),
@@ -8766,8 +8770,8 @@
     el.innerHTML = '<div class="hs-brand">' + HELM + '<b>' + hqName() + ' <em>HQ</em></b></div>' +
       '<button class="hs-ask" data-houseask title="Ask Athena">' + HELM + '<span>Ask Athena</span></button>' +
       ROOMS.map(g => '<div class="hs-g"><h6>' + g.h + '</h6>' + g.r.map(r =>
-        '<button class="hs-r' + (here === r[0] ? ' on' : '') + '" data-room="' + r[0] + '" title="' + r[1] + '"' +
-          (here === r[0] ? ' aria-current="page"' : '') + '>' + ROOM_ICON[r[0]] + '<span>' + r[1] + '</span></button>'
+        '<button class="hs-r' + (here === r[0] ? ' on' : '') + '" data-room="' + r[0] + '" title="' + roomName(r) + '"' +
+          (here === r[0] ? ' aria-current="page"' : '') + '>' + ROOM_ICON[r[0]] + '<span>' + roomName(r) + '</span></button>'
         ).join('') + '</div>').join('') +
       '<div class="hs-g hs-foot">' +
         '<button class="hs-r" data-search title="Find anything">' + MAG + '<span>Find anything</span></button>' +
@@ -8813,14 +8817,16 @@
     }
   }
   const cdDays = (c, now) => daysBetween(dayKey(now), cdNext(c, now));
-  const cdAhead = now => cdAll().filter(c => cdDays(c, now) >= 0)
+  // Hers, and the birthdays from the family room.
+  const cdEvery = () => cdAll().concat(famBirthdays());
+  const cdAhead = now => cdEvery().filter(c => cdDays(c, now) >= 0)
     .sort((a, b) => cdDays(a, now) - cdDays(b, now) || a.title.localeCompare(b.title));
   const cdGone = now => cdAll().filter(c => cdDays(c, now) < 0)
     .sort((a, b) => cdDays(b, now) - cdDays(a, now));
 
   // How many years it makes, for the ones where that is a thing to know.
   function cdYears(c, now){
-    if (!c.yearly) return 0;
+    if (!c.yearly || c.noYear) return 0;
     return +cdNext(c, now).slice(0, 4) - +c.date.slice(0, 4);
   }
 
@@ -8828,14 +8834,14 @@
     const n = cdDays(c, now), on = cdNext(c, now), d = parseDay(on), yrs = cdYears(c, now);
     const pic = c.pic && visFind(c.pic);
     return '<button class="cdn' + (big ? ' big' : '') + (pic ? ' haspic' : '') + (n === 0 ? ' now' : '') +
-      '" data-cdopen="' + c.id + '" style="--ac:' + catColor(c.cat) + '">' +
+      '" data-cdopen="' + c.id + '" style="--ac:' + (c.col || catColor(c.cat)) + '">' +
       (pic ? picHTML(pic) : '') +
       '<span class="cdn-in">' +
       (n === 0 ? '<b class="cdn-n word">Today</b>' : n === 1 ? '<b class="cdn-n word">Tomorrow</b>'
         : '<b class="cdn-n">' + n + '</b><small>sleeps</small>') +
       '<span class="cdn-t">' + esc(c.title) + '</span>' +
       '<span class="cdn-d">' + DAYS[d.getDay()] + ' ' + d.getDate() + ' ' + SHORT[d.getMonth()] +
-        (yrs > 0 ? ' \u00b7 ' + yrs + (yrs === 1 ? ' year' : ' years') : '') + '</span></span></button>';
+        (yrs > 0 ? ' \u00b7 ' + (c.person ? 'turning ' + yrs : yrs + (yrs === 1 ? ' year' : ' years')) : '') + '</span></span></button>';
   }
 
   function countdownsView(now){
@@ -9025,6 +9031,306 @@
         '<span style="flex:1"></span><button class="go" data-visclose>Done</button></div></div>';
   }
 
+  /* ---------- the family room ----------
+     Whoever this login wants to keep track of: children, a partner, parents,
+     housemates, nobody at all. Athena never assumes which. Nothing is seeded,
+     nothing is asked for, and Home says nothing about it until somebody has
+     been added.
+
+     It is one person's own picture of their people. It lives in their blob
+     like everything else, so nobody added here is told, and nobody else can
+     see it. A space two logins share is a different build: SPEC-people.md.
+
+     S.family = {
+       name,                                    // what the room is called
+       people: [{ id, name, color, pic, bday:{ d, m, y }, facts:[{ k, v }] }],
+       plans:  [{ id, title, who:[personId], start, end,
+                  date, to,                     // one-off, or a run of days
+                  rrule, skip:[] }],            // the shape an event uses
+       list:   [{ id, text, doneAt }] }
+     who empty means everyone. */
+  const FAM_COLORS = ['#E2A9A9', '#C4A8CE', '#8DA9C4', '#9CC0A9', '#E0BE7E', '#D9A08C', '#A9A3D4', '#8FC1C1'];
+  // Offered, never required, and never read by anything.
+  const FAM_FACTS = ['Clothes size', 'Shoe size', 'Allergies', 'School or work', 'Doctor', 'Gift ideas'];
+  function fam(){
+    const f = S.family || (S.family = {});
+    f.people = f.people || []; f.plans = f.plans || []; f.list = f.list || [];
+    return f;
+  }
+  const famName = () => (fam().name || '').trim() || 'Family';
+  const famPerson = id => fam().people.find(p => p.id === id);
+  const famPlan = id => fam().plans.find(p => p.id === id);
+  let famEdit = null;        // { kind:'person'|'plan'|'room', ... } a copy, until saved
+  let famErr = '', famShift = 0;
+
+  function famOn(pl, D){
+    const dk = dayKey(D);
+    if (pl.rrule) return occursOn(pl, D);
+    return dk >= pl.date && dk <= (pl.to || pl.date);
+  }
+  const famPlansOn = (D, pid) => fam().plans
+    .filter(pl => famOn(pl, D) && (pid === undefined || (pid ? pl.who.indexOf(pid) >= 0 : !pl.who.length)))
+    .sort((a, b) => String(a.start || '').localeCompare(String(b.start || '')) || a.title.localeCompare(b.title));
+  const famWhen = pl => pl.start ? clockOf(pl.start) + (pl.end ? ' to ' + clockOf(pl.end) : '') : '';
+  const famWho = pl => pl.who.length ? pl.who.map(famPerson).filter(Boolean).map(p => p.name).join(', ') : 'Everyone';
+
+  /* A birthday is kept as a day and a month, with the year only if she knows
+     it. It is worked out as a countdown each time rather than copied into the
+     list, so correcting it here corrects it everywhere. 2000 stands in for a
+     year nobody gave, because it is a leap year and the 29th has to survive. */
+  const famBirthdays = () => fam().people.filter(p => p.bday).map(p => ({
+    id: 'fb_' + p.id, person: p.id, title: p.name + '\u2019s birthday', yearly: true, noYear: !p.bday.y,
+    date: (p.bday.y || 2000) + '-' + pad(p.bday.m) + '-' + pad(p.bday.d), col: tint(p.color), pic: p.pic || '' }));
+
+  const famFace = p => {
+    const pic = p.pic && visFind(p.pic);
+    return '<span class="fm-face" style="--ac:' + tint(p.color) + '">' +
+      (pic ? picHTML(pic) : esc(p.name.trim().charAt(0).toUpperCase())) + '</span>';
+  };
+
+  const famFaces = pl => pl.who.length ? pl.who.map(famPerson).filter(Boolean).slice(0, 3).map(famFace).join('')
+    : '<span class="fm-face all">' + ROOM_ICON.family + '</span>';
+
+  // One short line under a name: what they have on today, else what is coming.
+  function famLine(p, now){
+    const on = famPlansOn(now, p.id).concat(famPlansOn(now, ''));
+    if (on.length) return on[0].title + (on[0].start ? ', ' + clockOf(on[0].start) : '') + (on.length > 1 ? ' +' + (on.length - 1) : '');
+    const b = famBirthdays().find(x => x.person === p.id);
+    const n = b ? cdDays(b, now) : 999;
+    return n === 0 ? 'Birthday today' : n === 1 ? 'Birthday tomorrow' : n <= 60 ? 'Birthday in ' + n + ' sleeps' : 'Nothing on today';
+  }
+
+  function famListHTML(){
+    const l = fam().list, done = l.filter(x => x.doneAt).length;
+    return '<div class="fm-add"><input id="fml_text" type="text" maxlength="120" autocomplete="off" placeholder="Milk, permission slip, a present\u2026" aria-label="Add to the list">' +
+      '<button class="go" data-fmlistadd>Add</button></div>' +
+      (l.length ? '<ul class="fm-list">' + l.map(x => '<li class="' + (x.doneAt ? 'on' : '') + '">' +
+          '<button class="ar-tick" data-fmlisttick="' + x.id + '" aria-label="' + (x.doneAt ? 'Put back ' : 'Tick off ') + esc(x.text) + '"></button>' +
+          '<span>' + esc(x.text) + '</span><button class="del" data-fmlistdel="' + x.id + '" aria-label="Remove ' + esc(x.text) + '">\u00d7</button></li>').join('') + '</ul>'
+        : '<p class="hm-calm">Nothing on it.</p>') +
+      (done ? '<button class="linkish hm-more" data-fmlistclear>Clear ' + (done === 1 ? 'the one' : 'the ' + done) + ' ticked off</button>' : '');
+  }
+
+  function famWeekHTML(now){
+    const people = fam().people, days = [], today = dayKey(now);
+    for (let i = 0; i < 7; i++){ const d = parseDay(today); d.setDate(d.getDate() + famShift * 7 + i); days.push(d); }
+    const chip = (pl, D) => '<button class="fm-plan" data-fmplan="' + pl.id + '|' + dayKey(D) + '"><b>' + esc(pl.title) + '</b>' +
+      (pl.start ? '<small>' + famWhen(pl) + '</small>' : '') + '</button>';
+    const rows = [{ id: '', name: 'Everyone' }].concat(people);
+    const a = days[0], z = days[6];
+    let h = '<section class="hm-card fm-week"><div class="hm-h"><h3>Who is <em>where</em></h3><small>' +
+      a.getDate() + ' ' + SHORT[a.getMonth()] + ' to ' + z.getDate() + ' ' + SHORT[z.getMonth()] + '</small>' +
+      '<span class="fm-nav"><button class="dnav" data-fmshift="-1" aria-label="Earlier week">\u2039</button>' +
+      (famShift ? '<button class="linkish" data-fmshift="0">This week</button>' : '') +
+      '<button class="dnav" data-fmshift="1" aria-label="Later week">\u203a</button></span></div>';
+    if (panelsOn()){
+      h += '<div class="fm-grid" role="table"><div class="fm-row head" role="row"><span role="columnheader"></span>' + days.map(d =>
+        '<span role="columnheader" class="' + (dayKey(d) === today ? 'on' : '') + '">' + SD[d.getDay()] + ' <b>' + d.getDate() + '</b></span>').join('') + '</div>' +
+        rows.map(p => '<div class="fm-row" role="row" style="--ac:' + (p.id ? tint(p.color) : 'var(--ghost)') + '"><span class="fm-who" role="rowheader">' +
+          (p.id ? famFace(p) : '') + esc(p.name) + '</span>' + days.map(d => '<span class="fm-cell" role="cell">' +
+            famPlansOn(d, p.id).map(pl => chip(pl, d)).join('') +
+            '<button class="fm-plus" data-fmnew="' + p.id + '|' + dayKey(d) + '" aria-label="Add something for ' + esc(p.name) + ' on ' + DAYS[d.getDay()] + '">+</button></span>').join('') + '</div>').join('') + '</div>';
+    } else {
+      // Eight columns do not fit across a hand. The same week, a day at a time.
+      h += '<div class="fm-days">' + days.map(d => {
+        const on = famPlansOn(d);
+        return '<div class="fm-day' + (dayKey(d) === today ? ' on' : '') + '"><div class="fm-dh"><b>' + (dayKey(d) === today ? 'Today' : DAYS[d.getDay()]) +
+          '</b><span>' + d.getDate() + ' ' + SHORT[d.getMonth()] + '</span><button class="fm-plus" data-fmnew="|' + dayKey(d) + '" aria-label="Add something on ' + DAYS[d.getDay()] + '">+</button></div>' +
+          on.map(pl => '<button class="fm-line" data-fmplan="' + pl.id + '|' + dayKey(d) + '"><span class="fm-faces">' +
+            famFaces(pl) + '</span><span><b>' + esc(pl.title) + '</b><small>' +
+            esc(famWho(pl)) + (pl.start ? ' \u00b7 ' + famWhen(pl) : '') + '</small></span></button>').join('') + '</div>';
+      }).join('') + '</div>';
+    }
+    return h + '</section>';
+  }
+
+  function familyView(now){
+    const f = fam(), people = f.people, nm = famName();
+    let h = '<div class="rm-head"><div><h1>' + (f.name ? '<em>' + esc(nm) + '</em>' : 'Your <em>family</em>') + '</h1>' +
+      '<p>Kept by you. Nobody you add is told, and no other login can see it. <button class="linkish" data-fmroom>Rename this room</button></p></div>' +
+      (people.length ? '<button class="go" data-fmnew="|' + dayKey(now) + '">Add a plan</button>' : '') + '</div>';
+    if (!people.length)
+      h += '<button class="hm-card hm-blank blush fm-first" data-fmperson=""><b>Who do you keep track of?</b>' +
+        '<p>Children, a partner, a parent, the people you live with. Add one and you get a week showing who is where, ' +
+        'birthdays that count themselves down, and somewhere to keep the things you always have to look up.</p>' +
+        '<span class="fm-cta">Add someone</span></button>';
+    else {
+      h += '<div class="fm-people">' + people.map(p => '<button class="fm-card" data-fmperson="' + p.id + '" style="--ac:' + tint(p.color) + '">' +
+          famFace(p) + '<b>' + esc(p.name) + '</b><small>' + esc(famLine(p, now)) + '</small></button>').join('') +
+        '<button class="fm-card add" data-fmperson=""><span class="fm-face">+</span><b>Add someone</b></button></div>' + famWeekHTML(now);
+    }
+    const bd = famBirthdays().sort((a, b) => cdDays(a, now) - cdDays(b, now)).slice(0, 4);
+    h += '<div class="hm-grid fm-two"><section class="hm-card">' + hmHead('The', 'list', '', f.list.filter(x => !x.doneAt).length || '') + famListHTML() + '</section>' +
+      (bd.length ? '<section class="hm-card butter">' + hmHead('Next', 'birthdays', 'countdowns') + '<ul class="hm-next">' + bd.map(b => {
+        const n = cdDays(b, now), y = cdYears(b, now);
+        return '<li><i style="background:' + b.col + '"></i><b>' + esc(famPerson(b.person).name) + (y > 0 ? ', turning ' + y : '') + '</b><span>' +
+          goalDate(cdNext(b, now)) + ' \u00b7 ' + (n === 0 ? 'today' : n === 1 ? 'tomorrow' : n + ' sleeps') + '</span></li>';
+      }).join('') + '</ul></section>' : '') + '</div>';
+    return h;
+  }
+
+  // Home stays quiet until there is somebody in the room.
+  function famHomeHTML(now){
+    const f = fam();
+    if (!f.people.length) return '';
+    const on = famPlansOn(now), left = f.list.filter(x => !x.doneAt).length;
+    return '<section class="hm-card mint">' + hmHead(esc(famName()), 'today', 'family') + (on.length
+      ? '<ul class="fm-today">' + on.slice(0, 5).map(pl => '<li><span class="fm-faces">' + famFaces(pl) +
+          '</span><span><b>' + esc(pl.title) + '</b><small>' + esc(famWho(pl)) + (pl.start ? ' \u00b7 ' + famWhen(pl) : '') + '</small></span></li>').join('') + '</ul>' +
+          (on.length > 5 ? '<p class="hm-calm">and ' + (on.length - 5) + ' more</p>' : '')
+      : '<p class="hm-calm">Nobody has anything on.</p>') +
+      (left ? '<button class="linkish hm-more" data-room="family">' + left + (left === 1 ? ' thing' : ' things') + ' on the list</button>' : '') + '</section>';
+  }
+
+  /* ---- editing ---- */
+  const famClear = () => Object.keys(drafts).filter(k => k.indexOf('fm_') === 0).forEach(clearDraft);
+  function famOpen(e){ famErr = ''; famClear(); famEdit = e; render(); }
+  const famClose = () => famOpen(null);
+  function famOpenPerson(id){
+    const p = id && famPerson(id), n = fam().people.length;
+    famOpen(p ? Object.assign({ kind: 'person' }, JSON.parse(JSON.stringify(p)))
+      : { kind: 'person', id: '', name: '', color: FAM_COLORS[n % FAM_COLORS.length], pic: '', bday: null, facts: [] });
+  }
+  function famOpenPlan(spec){
+    const cut = spec.split('|'), pl = famPlan(cut[0]);
+    if (pl){
+      const r = pl.rrule;
+      famOpen({ kind: 'plan', id: pl.id, on: cut[1], title: pl.title, who: pl.who.slice(), start: pl.start || '', end: pl.end || '',
+        rep: !r ? (pl.to ? 'span' : 'once') : r.interval === 2 ? 'fortnightly' : 'weekly',
+        date: r ? cut[1] : pl.date, to: pl.to || '', days: r ? r.weekdays.slice() : [parseDay(pl.date).getDay()] });
+    } else {
+      famOpen({ kind: 'plan', id: '', on: '', title: '', who: famPerson(cut[0]) ? [cut[0]] : [], start: '', end: '',
+        rep: 'once', date: cut[1], to: '', days: [parseDay(cut[1]).getDay()] });
+    }
+  }
+  /* What is on the form goes into the copy before anything redraws it, and the
+     remembered keystrokes are dropped with it: the rows are numbered, so
+     removing one would otherwise put its words into the next. */
+  function famSync(){
+    const e = famEdit, v = id => { const el = document.getElementById(id); return el ? el.value : ''; };
+    if (!e || !document.getElementById('fm_name')) return;
+    e.typed = v('fm_name').trim().slice(0, 60);
+    if (e.kind === 'person'){
+      e.name = e.typed;
+      const d = +v('fm_bd'), m = +v('fm_bm'), y = +v('fm_by');
+      e.bday = d || m || y ? { d: d, m: m, y: y || 0 } : null;
+      e.facts = e.facts.map((x, i) => ({ k: v('fm_k' + i).slice(0, 40), v: v('fm_v' + i).slice(0, 200) }));
+    } else if (e.kind === 'plan'){
+      e.title = e.typed; e.rep = v('fm_rep'); e.date = v('fm_date') || e.date;
+      if (document.getElementById('fm_to')) e.to = v('fm_to');
+      e.start = v('fm_start'); e.end = v('fm_end');
+    } else e.name = e.typed;
+    famClear();
+  }
+  const famFail = msg => { famErr = msg; render(); };
+  function famSave(){
+    famSync();
+    const e = famEdit, f = fam();
+    if (e.kind === 'room'){ f.name = e.name.slice(0, 24); save(); famClose(); return; }
+    if (e.kind === 'person'){
+      if (!e.name) return famFail('Give them a name first.');
+      const b = e.bday;
+      if (b && (!b.d || !b.m)) return famFail('A birthday needs a day and a month. The year is up to you.');
+      if (b && b.d > new Date(b.y || 2000, b.m, 0).getDate()) return famFail('There is no ' + ord(b.d) + ' of ' + MON[b.m - 1] + (b.y ? ' in ' + b.y : '') + '.');
+      if (b && b.y && (b.y < 1900 || b.y > clock().getFullYear())) return famFail('That year does not look right. Leave it empty if you are not sure.');
+      const rec = { id: e.id || 'fp_' + uid8(), name: e.name, color: e.color, pic: e.pic || '', bday: b,
+        facts: e.facts.filter(x => x.k.trim() || x.v.trim()) };
+      const at = f.people.findIndex(p => p.id === rec.id);
+      if (at >= 0) f.people[at] = rec; else f.people.push(rec);
+      save(); famClose(); return;
+    }
+    if (!e.title) return famFail('What is it called?');
+    if (e.end && !e.start) return famFail('It has a finish but no start.');
+    if (e.end && e.end <= e.start) return famFail('It finishes before it starts. For something overnight, choose several days.');
+    const again = e.rep === 'weekly' || e.rep === 'fortnightly';
+    if (again && !e.days.length) return famFail('Pick at least one day.');
+    if (e.rep === 'span' && !(e.to > e.date)) return famFail('The last day has to come after the first.');
+    const was = famPlan(e.id), old = was && was.rrule, every = e.rep === 'fortnightly' ? 2 : 1;
+    const rec = { id: e.id || 'fl_' + uid8(), title: e.title, who: e.who.filter(famPerson), start: e.start, end: e.end,
+      date: again ? '' : e.date, to: e.rep === 'span' ? e.to : '', skip: (again && was && was.skip) || [],
+      // Correcting a name must not move a fortnight onto the other week, so an
+      // unchanged pattern keeps the date it has always been counted from.
+      rrule: !again ? null : { freq: 'weekly', interval: every, weekdays: e.days.slice().sort(), monthday: 1, until: null,
+        from: old && old.interval === every && e.date === e.on ? old.from : weekKey(parseDay(e.date)) } };
+    const at = f.plans.findIndex(p => p.id === rec.id);
+    if (at >= 0) f.plans[at] = rec; else f.plans.push(rec);
+    save(); famClose();
+  }
+  function famRemove(){
+    const e = famEdit, f = fam();
+    if (e.kind === 'person'){
+      markUndo(e.name + ' removed');
+      f.people = f.people.filter(p => p.id !== e.id);
+      // A plan that was only theirs goes too. Left behind it would name nobody,
+      // and naming nobody means everybody.
+      f.plans = f.plans.filter(pl => !(pl.who.length === 1 && pl.who[0] === e.id));
+      f.plans.forEach(pl => { pl.who = pl.who.filter(id => id !== e.id); });
+    } else { markUndo('Plan removed'); f.plans = f.plans.filter(pl => pl.id !== e.id); }
+    save(); famClose();
+  }
+  function famSkip(){
+    const pl = famPlan(famEdit.id);
+    if (!pl || !pl.rrule) return;
+    markUndo('Skipped just that once');
+    pl.skip = (pl.skip || []).concat(famEdit.on); save(); famClose();
+  }
+  // Somebody has to do the driving. Hands it to the ordinary event editor,
+  // filled in, so it lands in the day only if she says so there.
+  function famToDay(){
+    famSync();
+    const e = famEdit, who = e.who.map(famPerson).filter(Boolean).map(p => p.name).join(', ');
+    famEdit = null; famClear();
+    openEditor({ date: e.on || e.date, title: e.title + (who ? ' (' + who + ')' : '') });
+    if (e.start){ editing.start = e.start; editing.end = e.end || fmtM(Math.min(1439, mins(e.start) + 60)); }
+    if (e.rep === 'weekly' || e.rep === 'fortnightly'){ editing.repeat = e.rep; editing.weekdays = e.days.slice(); }
+    render();
+  }
+
+  function familyEditorHTML(){
+    const e = famEdit, opt = (v, l, on) => '<option value="' + v + '"' + (on ? ' selected' : '') + '>' + l + '</option>';
+    let h = '<div class="modal-back" data-fmclose></div><div class="modal fm-modal"><div class="modal-h">';
+    if (e.kind === 'room'){
+      h += 'What do you call this room?</div><label class="fld"><span>Family, Household, My people, a surname</span>' +
+        '<input id="fm_name" type="text" maxlength="24" autocomplete="off" placeholder="Family" value="' + esc(e.name) + '"></label>';
+    } else if (e.kind === 'person'){
+      const b = e.bday || {}, pics = visAll();
+      h += (e.id ? esc(famPerson(e.id).name) : 'Add someone') + '</div>' +
+        '<label class="fld"><span>Name</span><input id="fm_name" type="text" maxlength="60" autocomplete="off" placeholder="What you call them" value="' + esc(e.name) + '"></label>' +
+        '<div class="fld"><span>Their colour</span><div class="fm-cols">' + FAM_COLORS.map((c, i) => '<button class="' + (c === e.color ? 'on' : '') +
+          '" data-fmcol="' + c + '" style="background:' + tint(c) + '" aria-label="Colour ' + (i + 1) + '" aria-pressed="' + (c === e.color) + '"></button>').join('') + '</div></div>' +
+        '<div class="fld"><span>Birthday, if you want it counted down</span><div class="fm-bd">' +
+          '<select id="fm_bd" aria-label="Day">' + opt('', 'Day', !b.d) + Array.from({ length: 31 }, (_, i) => opt(i + 1, i + 1, b.d === i + 1)).join('') + '</select>' +
+          '<select id="fm_bm" aria-label="Month">' + opt('', 'Month', !b.m) + MON.map((m, i) => opt(i + 1, m, b.m === i + 1)).join('') + '</select>' +
+          '<input id="fm_by" type="number" inputmode="numeric" placeholder="Year" aria-label="Year, optional" value="' + (b.y || '') + '"></div></div>' +
+        (pics.length ? '<div class="fld"><span>A photo from your board</span><div class="cd-pics"><button class="cd-pic' + (e.pic ? '' : ' on') + '" data-fmpic="">None</button>' +
+          pics.map(p => '<button class="cd-pic' + (e.pic === p.id ? ' on' : '') + '" data-fmpic="' + p.id + '" aria-label="' + esc(p.caption || 'A photo') + '">' + picHTML(p) + '</button>').join('') + '</div></div>' : '') +
+        '<div class="fld"><span>Things you always have to look up</span>' + e.facts.map((x, i) => '<div class="fm-fact">' +
+          '<input id="fm_k' + i + '" type="text" maxlength="40" autocomplete="off" placeholder="What" aria-label="What" value="' + esc(x.k) + '">' +
+          '<input id="fm_v' + i + '" type="text" maxlength="200" autocomplete="off" placeholder="The answer" aria-label="The answer" value="' + esc(x.v) + '">' +
+          '<button class="del" data-fmfactdel="' + i + '" aria-label="Remove this line">\u00d7</button></div>').join('') +
+        '<div class="fm-sugg">' + FAM_FACTS.filter(k => !e.facts.some(x => x.k === k)).map(k => '<button class="asktip" data-fmfact="' + k + '">+ ' + k + '</button>').join('') +
+          '<button class="asktip" data-fmfact="">+ Something else</button></div></div>';
+    } else {
+      const again = e.rep === 'weekly' || e.rep === 'fortnightly';
+      h += (e.id ? 'Change the plan' : 'Add a plan') + '</div>' +
+        '<label class="fld"><span>What is on</span><input id="fm_name" type="text" maxlength="60" autocomplete="off" placeholder="Swimming, late shift, away for work" value="' + esc(e.title) + '"></label>' +
+        '<div class="fld"><span>Who</span><div class="fm-pick"><button class="' + (e.who.length ? '' : 'on') + '" data-fmwho="" aria-pressed="' + !e.who.length + '">Everyone</button>' +
+          fam().people.map(p => '<button class="' + (e.who.indexOf(p.id) >= 0 ? 'on' : '') + '" data-fmwho="' + p.id + '" aria-pressed="' + (e.who.indexOf(p.id) >= 0) + '" style="--ac:' + tint(p.color) + '">' + esc(p.name) + '</button>').join('') + '</div></div>' +
+        '<div class="fld two"><label><span>How often</span><select id="fm_rep">' + [['once', 'Just the once'], ['span', 'Several days'], ['weekly', 'Every week'], ['fortnightly', 'Every second week']]
+          .map(o => opt(o[0], o[1], o[0] === e.rep)).join('') + '</select></label>' +
+        '<label><span>' + (e.rep === 'span' ? 'First day' : again ? 'Starting the week of' : 'Which day') + '</span><input id="fm_date" type="date" value="' + esc(e.date) + '"></label></div>' +
+        (e.rep === 'span' ? '<label class="fld"><span>Last day</span><input id="fm_to" type="date" min="' + esc(e.date) + '" value="' + esc(e.to) + '"></label>' : '') +
+        (again ? weekdayRowHTML(e.days, 'fmwd', 'fmwdall') : '') +
+        '<div class="fld two"><label><span>From, if it has a time</span><input id="fm_start" type="time" value="' + esc(e.start) + '"></label>' +
+        '<label><span>Until</span><input id="fm_end" type="time" value="' + esc(e.end) + '"></label></div>' +
+        (e.id ? '<div class="fm-sugg"><button class="asktip" data-fmtoday>Copy it into my own day</button>' +
+          (again ? '<button class="asktip" data-fmskip>Not on ' + goalDate(e.on) + '</button>' : '') + '</div>' : '');
+    }
+    return h + (famErr ? '<p class="ai-error">' + esc(famErr) + '</p>' : '') + '<div class="modal-actions">' +
+      (e.id ? '<button class="ghost danger" data-fmdel>Remove</button>' : '') + '<span style="flex:1"></span>' +
+      '<button class="ghost" data-fmclose>Cancel</button><button class="go" data-fmsave>Save</button></div></div>';
+  }
+
   /* ---------- Home ----------
      Where you arrive. Nothing on it is new information: every card is a window
      into a room, and everything you would tick in that room ticks from here. */
@@ -9061,7 +9367,7 @@
       const dk = dayKey(d), seen = {};
       blocksForDate(d).forEach(b => { if (b.c) seen[b.c] = 1; });
       const cats = Object.keys(seen).slice(0, 4);
-      const cd = cdAll().find(c => cdNext(c, now) === dk);
+      const cd = cdEvery().find(c => cdNext(c, now) === dk);
       h += '<button class="' + (dk === today ? 'on' : dk < today ? 'was' : '') + '" data-homeday="' + dk + '" ' +
         'aria-label="' + DAYS[d.getDay()] + ' ' + d.getDate() + (cd ? ', ' + esc(cd.title) : '') + '">' +
         '<small>' + SD[d.getDay()] + '</small><b>' + d.getDate() + '</b><span>' +
@@ -9130,6 +9436,7 @@
         (daily.length ? chipsHTML(now, false) : '') +
         (weekly.length ? '<h4>This week</h4>' + chipsHTML(now, true) : '') + '</section>';
     }
+    b += famHomeHTML(now);
     if (timerRunning()) b += '<section class="hm-card">' + timerHTML() + '</section>';
     // The phone has a whole tab for this. Twice would be once too many.
     if (!paned()) b += '<section class="hm-card">' + hmHead('Empty your', 'head') + parkHTML(today, true) + '</section>';
@@ -9960,7 +10267,7 @@
     // Home is already under a thumb, so the sheet starts with what is not.
     h += ROOMS.map(g => '<h4>' + g.h + '</h4><div class="more-rooms">' + g.r.filter(r => r[0] !== 'home').map(r =>
       '<button class="' + (here === r[0] ? 'on' : '') + '" data-room="' + r[0] + '">' + ROOM_ICON[r[0]] +
-      '<span>' + r[1] + '</span></button>').join('') + '</div>').join('');
+      '<span>' + roomName(r) + '</span></button>').join('') + '</div>').join('');
     h += '<div class="modal-actions">' +
       '<button class="ghost" data-settings>Settings</button><span style="flex:1"></span>' +
       '<button class="go" data-moreclose>Close</button></div>';
@@ -10806,6 +11113,8 @@
         }
         render(); return;
       }
+      // The fields below it depend on how often, so this one does redraw.
+      if (e.target && e.target.id === 'fm_rep' && famEdit){ famSync(); render(); return; }
       const ds = (e.target && e.target.dataset) || {};
       if (ds.rwblock){ setRockHome(whenTarget(ds.rwblock), e.target.value); return; }
       // Not re-rendered: the field she is typing in is the field that would be
@@ -11154,6 +11463,7 @@
       else if (pane === 'capture') h += captureHTML(vd);
     }
     else if (view === 'home') h += homeHTML(now);
+    else if (view === 'family') h += familyView(now);
     else if (view === 'vision') h += visionView();
     else if (view === 'countdowns') h += countdownsView(now);
     else if (view === 'blocks') h += blocksManagerHTML(now);
@@ -11193,6 +11503,7 @@
     if (habEdit) h += habitEditorHTML();
     if (cdEdit) h += countdownEditorHTML();
     if (visEdit) h += visionEditorHTML();
+    if (famEdit) h += familyEditorHTML();
     if (noteEdit) h += noteEditorHTML();
     if (morning) h += morningHTML(now);
     else if (placing) h += placingHTML(now);
@@ -11439,10 +11750,13 @@
       L.push('  ' + tk.id + ' ' + tk.title + ' [' + bits.join(', ') + ']');
     });
 
-    if (cdAhead(now).length){
+    /* Not the family room. Names, birthdays, allergies and where a child is on a
+       Tuesday are other people's, and nobody asked them. */
+    const counting = cdAhead(now).filter(c => !c.person);
+    if (counting.length){
       L.push('');
       L.push('Counting down to (read only, you cannot change these):');
-      cdAhead(now).slice(0, 12).forEach(c => L.push('  ' + c.title + ' on ' + cdNext(c, now) + ', ' + cdDays(c, now) + ' days away'));
+      counting.slice(0, 12).forEach(c => L.push('  ' + c.title + ' on ' + cdNext(c, now) + ', ' + cdDays(c, now) + ' days away'));
     }
     if ((S.goals || []).length){
       L.push('');
@@ -12543,8 +12857,8 @@
 
   function artDump(){
     const c = tourCats();
-    const rows = [['Book the dentist', c[2]], ['Proposal for Mesh', c[0]], ['Nan\u2019s birthday', c[1]]];
-    return '<div class="t-dump"><div class="t-ask">book dentist, mesh proposal, ' +
+    const rows = [['Book the dentist', c[2]], ['Proposal for a client', c[0]], ['Nan\u2019s birthday', c[1]]];
+    return '<div class="t-dump"><div class="t-ask">book dentist, client proposal, ' +
       'nan\u2019s birthday sometime this month\u2026</div>' +
       '<div class="t-arrow">\u2193</div>' + rows.map((r, i) =>
         '<div class="t-task t-mini" style="animation-delay:' + (0.2 + i * 0.18) + 's">' +
@@ -13053,6 +13367,10 @@
     });
     add('Goals', goals);
 
+    add(famName(), fam().people.filter(p => hit(p.name) || p.facts.some(x => hit(x.k, x.v))).map(p => {
+      const x = p.facts.find(y => hit(y.k, y.v));
+      return { act: 'person:' + p.id, c: '', t: p.name, sub: x ? x.k + ': ' + x.v : '', meta: '' };
+    }));
     add('Countdowns', cdAll().filter(c => hit(c.title)).map(c => ({ act: 'countdown:' + c.id, c: c.cat, t: c.title,
       sub: '', meta: goalDate(cdNext(c, clock())) })));
 
@@ -13148,6 +13466,7 @@
       view = 'day'; dayMode = 'today'; render(); return;
     }
     if (kind === 'goal'){ view = 'grow'; growMode = 'goals'; openGoal = id; render(); return; }
+    if (kind === 'person'){ view = 'family'; famOpenPerson(id); return; }
     if (kind === 'countdown'){ view = 'countdowns'; cdOpen(cdFind(id)); return; }
     if (kind === 'routine'){ view = 'grow'; growMode = 'routines'; render(); return; }
     if (kind === 'habit'){ view = 'grow'; growMode = 'habits'; render(); return; }
@@ -14485,7 +14804,56 @@
       return;
     }
     if (t('[data-cdnew]')){ cdOpen(null); return; }
-    if ((m = t('[data-cdopen]'))){ cdOpen(cdFind(m.dataset.cdopen)); return; }
+    if ((m = t('[data-cdopen]'))){
+      const cid = m.dataset.cdopen;
+      // A birthday belongs to a person, so that is what opens.
+      if (cid.indexOf('fb_') === 0) famOpenPerson(cid.slice(3)); else cdOpen(cdFind(cid));
+      return;
+    }
+    if ((m = t('[data-fmperson]'))){ famOpenPerson(m.dataset.fmperson); return; }
+    if ((m = t('[data-fmplan]'))){ famOpenPlan(m.dataset.fmplan); return; }
+    if ((m = t('[data-fmnew]'))){ famOpenPlan(m.dataset.fmnew); return; }
+    if (t('[data-fmroom]')){ famOpen({ kind: 'room', id: '', name: fam().name || '' }); return; }
+    if ((m = t('[data-fmshift]'))){ famShift = +m.dataset.fmshift ? famShift + +m.dataset.fmshift : 0; render(); return; }
+    if (t('[data-fmsave]')){ famSave(); return; }
+    if (t('[data-fmclose]')){ famClose(); return; }
+    if (t('[data-fmdel]')){ famRemove(); return; }
+    if (t('[data-fmskip]')){ famSkip(); return; }
+    if (t('[data-fmtoday]')){ famToDay(); return; }
+    if ((m = t('[data-fmcol]'))){ famSync(); famEdit.color = m.dataset.fmcol; render(); return; }
+    if ((m = t('[data-fmpic]'))){ famSync(); famEdit.pic = m.dataset.fmpic; render(); return; }
+    if ((m = t('[data-fmfact]'))){
+      famSync(); famEdit.facts.push({ k: m.dataset.fmfact, v: '' }); render();
+      const el = document.getElementById((m.dataset.fmfact ? 'fm_v' : 'fm_k') + (famEdit.facts.length - 1)); if (el) el.focus();
+      return;
+    }
+    if ((m = t('[data-fmfactdel]'))){ famSync(); famEdit.facts.splice(+m.dataset.fmfactdel, 1); render(); return; }
+    if ((m = t('[data-fmwho]'))){
+      famSync();
+      const id = m.dataset.fmwho, at = famEdit.who.indexOf(id);
+      if (!id) famEdit.who = []; else if (at >= 0) famEdit.who.splice(at, 1); else famEdit.who.push(id);
+      render(); return;
+    }
+    if ((m = t('[data-fmwd]'))){
+      famSync();
+      const d = +m.dataset.fmwd, at = famEdit.days.indexOf(d);
+      if (at >= 0) famEdit.days.splice(at, 1); else famEdit.days.push(d);
+      render(); return;
+    }
+    if (t('[data-fmwdall]')){ famSync(); famEdit.days = sameDays(famEdit.days, WEEKDAYS) ? [] : WEEKDAYS.slice(); render(); return; }
+    if (t('[data-fmlistadd]')){
+      const el = document.getElementById('fml_text'), v = el ? el.value.trim().slice(0, 120) : '';
+      if (v){ fam().list.push({ id: 'fi_' + uid8(), text: v, doneAt: null }); clearDraft('fml_text'); save(); render(); }
+      const again = document.getElementById('fml_text'); if (again) again.focus();
+      return;
+    }
+    if ((m = t('[data-fmlisttick]'))){
+      const x = fam().list.find(i => i.id === m.dataset.fmlisttick);
+      if (x){ x.doneAt = x.doneAt ? null : today; tingPlay(x.doneAt ? 'task' : 'undo'); save(); render(); }
+      return;
+    }
+    if ((m = t('[data-fmlistdel]'))){ markUndo('Taken off the list'); fam().list = fam().list.filter(i => i.id !== m.dataset.fmlistdel); save(); render(); return; }
+    if (t('[data-fmlistclear]')){ markUndo('Ticked things cleared'); fam().list = fam().list.filter(i => !i.doneAt); save(); render(); return; }
     if ((m = t('[data-cdpic]'))){ cdSync(); cdEdit.pic = m.dataset.cdpic; render(); return; }
     if ((m = t('[data-cddel]'))){ cdDelete(m.dataset.cddel); return; }
     if (t('[data-cdsave]')){ cdSave(); return; }
@@ -15408,6 +15776,8 @@
     if (e.key === 'Enter' && e.target.id === 'ask_q'){ e.preventDefault(); askAthena(); return; }
     if (e.key === 'Enter' && e.target.id === 'cm_text'){ e.preventDefault(); const b = app.querySelector('[data-cmadd]'); if (b) b.click(); return; }
     if (e.key === 'Enter' && e.target.id === 'tk_title'){ e.preventDefault(); const b = app.querySelector('[data-addtask]'); if (b) b.click(); return; }
+    if (e.key === 'Enter' && e.target.id === 'fml_text'){ e.preventDefault(); const b = app.querySelector('[data-fmlistadd]'); if (b) b.click(); return; }
+    if (e.key === 'Enter' && e.target.id === 'fm_name'){ e.preventDefault(); famSave(); return; }
     if (e.key === 'Enter' && e.target.id === 'ar_title'){ e.preventDefault(); const b = app.querySelector('[data-aradd]'); if (b) b.click(); return; }
     if (e.key === 'Enter' && e.target.id === 'nt_quick'){ e.preventDefault(); const b = app.querySelector('[data-notequick]'); if (b) b.click(); return; }
     if (e.key === 'Enter' && e.target.id === 'fd_name'){ e.preventDefault(); const b = app.querySelector('[data-foldersave]'); if (b) b.click(); return; }

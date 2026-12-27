@@ -38,7 +38,7 @@ ok('a birth still in the future does not go backwards', on('2027-05-05', true, 2
 
 // ---- one list of rooms ----
 const rooms = [...app.slice(app.indexOf('const ROOMS = ['), app.indexOf('const GROW_ROOMS')).matchAll(/\['([a-z]+)', '/g)].map(m => m[1]);
-ok('thirteen rooms', rooms.length, 13);
+ok('fourteen rooms', rooms.length, 14);
 const icons = app.slice(app.indexOf('const ROOM_ICON = {'), app.indexOf('// Whose house it is'));
 ok('every room has an icon', rooms.filter(r => !new RegExp('\\b' + r + ': RI').test(icons)), []);
 ok('the rail and the phone sheet are both drawn from it', (app.match(/ROOMS\.map\(/g) || []).length, 2);

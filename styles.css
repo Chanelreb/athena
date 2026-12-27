@@ -3947,3 +3947,77 @@
   #soft-app.airy .askbig .askbar input { background: var(--raise); border-color: transparent; }
   #soft-app.airy .askbig .asktip { background: var(--raise); border-color: transparent; }
   #soft-app .hm-grid .rk-h { font-family: var(--serif); font-size: 21px; letter-spacing: 0; text-transform: none; color: var(--text); }
+
+  /* ---- the family room ---- */
+  #soft-app .fm-face {
+    display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; overflow: hidden;
+    width: 26px; height: 26px; border-radius: 50%; font-size: 12.5px; font-weight: 700;
+    background: color-mix(in srgb, var(--ac, var(--ghost)) 38%, var(--bg)); color: var(--text);
+  }
+  #soft-app .fm-face img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  #soft-app .fm-people { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 14px; margin-bottom: 16px; }
+  #soft-app .fm-card {
+    display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 18px 12px 16px; min-width: 0;
+    border: 0; border-radius: 20px; cursor: pointer; font: inherit; color: var(--text); text-align: center;
+    background: color-mix(in srgb, var(--ac) 20%, var(--bg));
+  }
+  #soft-app .fm-card .fm-face { width: 62px; height: 62px; font: 400 27px var(--serif); margin-bottom: 6px; background: color-mix(in srgb, var(--ac, var(--ghost)) 45%, var(--bg)); }
+  #soft-app .fm-card b { font-size: 15.5px; font-weight: 600; max-width: 100%; overflow-wrap: anywhere; }
+  #soft-app .fm-card small { font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; max-width: 100%; }
+  #soft-app .fm-card.add { background: none; box-shadow: inset 0 0 0 1.5px var(--line); color: var(--dim); justify-content: center; }
+  #soft-app .fm-card.add .fm-face { background: var(--bg); }
+  #soft-app .fm-first { margin-bottom: 16px; padding: 28px 26px; }
+  #soft-app .fm-cta { display: inline-block; margin-top: 16px; padding: 10px 18px; border-radius: 12px; background: var(--live); color: var(--on-live); font-weight: 600; font-size: 14.5px; }
+  #soft-app .fm-nav { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  #soft-app .fm-row { display: grid; grid-template-columns: 118px repeat(7, minmax(0, 1fr)); border-top: 1px solid var(--line); }
+  #soft-app .fm-row.head { border-top: 0; font-size: 13px; color: var(--dim); text-align: center; padding-bottom: 6px; }
+  #soft-app .fm-row.head b { font: 400 16px var(--serif); color: var(--text); }
+  #soft-app .fm-row.head .on, #soft-app .fm-row.head .on b { color: var(--live); font-weight: 600; }
+  #soft-app .fm-who { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 0; font-size: 14px; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+  #soft-app .fm-cell { display: flex; flex-direction: column; gap: 4px; padding: 5px 3px; min-height: 48px; min-width: 0; }
+  #soft-app .fm-plan {
+    border: 0; border-radius: 9px; padding: 5px 7px; text-align: left; cursor: pointer; font: inherit; color: var(--text); min-width: 0;
+    background: color-mix(in srgb, var(--ac) 28%, var(--bg));
+  }
+  #soft-app .fm-plan b { display: block; font-size: 12.5px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+  #soft-app .fm-plan small { display: block; font-size: 11.5px; line-height: 1.3; }
+  #soft-app .fm-plus { flex: 1; min-height: 26px; border: 0; border-radius: 9px; background: none; color: var(--dim); font: inherit; font-size: 16px; line-height: 1; cursor: pointer; opacity: 0; }
+  #soft-app .fm-cell:hover .fm-plus, #soft-app .fm-plus:focus-visible { opacity: 1; background: var(--raise); }
+  @media (hover: none) { #soft-app .fm-plus { opacity: .7; } }
+  #soft-app .fm-day { border-top: 1px solid var(--line); padding: 8px 0; }
+  #soft-app .fm-day:first-child { border-top: 0; }
+  #soft-app .fm-dh { display: flex; align-items: center; gap: 8px; font-size: 14.5px; min-height: 34px; }
+  #soft-app .fm-dh span { color: var(--dim); font-size: 13px; }
+  #soft-app .fm-day.on .fm-dh b { color: var(--live); }
+  #soft-app .fm-dh .fm-plus { flex: 0 0 38px; height: 34px; margin-left: auto; opacity: 1; background: var(--raise); }
+  #soft-app .fm-line { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 0; border: 0; background: none; font: inherit; color: var(--text); text-align: left; cursor: pointer; }
+  #soft-app :is(.fm-line, .fm-today li) b { display: block; font-size: 14.5px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+  #soft-app :is(.fm-line, .fm-today li) small { display: block; font-size: 13px; color: var(--dim); }
+  #soft-app .fm-faces { display: flex; flex: 0 0 auto; }
+  #soft-app .fm-faces .fm-face + .fm-face { margin-left: -8px; box-shadow: 0 0 0 2px var(--bg); }
+  #soft-app .fm-today { list-style: none; margin: 0; padding: 0; }
+  #soft-app .fm-today li { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+  #soft-app .hm-card.mint { background: var(--mint); }
+  html[data-theme="light"] #soft-app .mint { --live: #8C4F4C; }
+  #soft-app .fm-two { margin-bottom: 8px; }
+  @media (min-width: 720px) { #soft-app .fm-two { grid-template-columns: 1fr 1fr; } }
+  #soft-app .fm-add { display: flex; gap: 8px; margin-bottom: 6px; }
+  #soft-app .fm-add input { flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid transparent; border-radius: 11px; background: var(--raise); color: var(--text); font: inherit; font-size: 15px; }
+  #soft-app .fm-add .go { border: 0; border-radius: 11px; padding: 0 16px; cursor: pointer; background: var(--live); color: var(--on-live); font: inherit; font-size: 14.5px; font-weight: 600; }
+  #soft-app .fm-list { list-style: none; margin: 0; padding: 0; --ac: var(--live); }
+  #soft-app .fm-list li { display: flex; align-items: center; gap: 11px; padding: 8px 0; font-size: 15px; }
+  #soft-app .fm-list li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  #soft-app .fm-list .ar-tick { margin: 0; }
+  #soft-app .fm-list .on .ar-tick { background: var(--ac); border-color: var(--ac); }
+  #soft-app .fm-list .on > span { color: var(--dim); text-decoration: line-through; }
+  #soft-app .fm-cols { display: flex; gap: 10px; flex-wrap: wrap; }
+  #soft-app .fm-cols button { width: 34px; height: 34px; border: 0; border-radius: 50%; cursor: pointer; }
+  #soft-app .fm-cols button.on { box-shadow: 0 0 0 2.5px var(--bg), 0 0 0 5px var(--text); }
+  #soft-app .fm-bd { display: grid; grid-template-columns: 1fr 1.5fr 1fr; gap: 8px; }
+  #soft-app .fm-fact { display: grid; grid-template-columns: 1fr 1.5fr auto; gap: 8px; align-items: center; margin-bottom: 8px; }
+  #soft-app .fm-sugg { display: flex; flex-wrap: wrap; gap: 7px; margin: 2px 0 12px; }
+  #soft-app .fm-pick { display: flex; flex-wrap: wrap; gap: 8px; }
+  #soft-app .fm-pick button { min-height: 38px; padding: 0 15px; border: 1px solid var(--line); border-radius: 999px; background: none; color: var(--dim); font: inherit; font-size: 14px; cursor: pointer; }
+  #soft-app .fm-pick button.on { background: color-mix(in srgb, var(--ac, var(--live)) 30%, var(--bg)); border-color: var(--ac, var(--live)); color: var(--text); font-weight: 600; }
+  #soft-app .fm-face.all { background: var(--raise); color: var(--dim); }
+  #soft-app .fm-face.all svg { width: 17px; height: 17px; }
