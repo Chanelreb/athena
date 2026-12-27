@@ -4046,3 +4046,6 @@
   #soft-app .mn-flip { min-height: 34px; padding: 0 10px; border: 0; background: none; color: var(--live); font: inherit; font-size: 14px; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
   #soft-app .mn-mv { width: 34px; height: 34px; flex: 0 0 auto; border: 1px solid var(--line); border-radius: 10px; background: none; color: var(--dim); font: inherit; font-size: 15px; cursor: pointer; }
   #soft-app .mn-mv:disabled { opacity: .35; cursor: default; }
+
+  /* No schedule beside it, so the room takes the width instead. */
+  @media (min-width: 1000px) { #ath-shell.nosched > #soft-app { flex: 1 1 620px; max-width: 820px; } }

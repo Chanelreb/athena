@@ -17,7 +17,7 @@
   // KEEP IN STEP WITH version.json. The running copy compares itself against
   // that file on the server, so if the two drift the check either never fires
   // or fires forever. Both change together, every release.
-  const BUILD = '2026-12-27.4';
+  const BUILD = '2026-12-27.5';
 
   // --- Supabase client & auth ---------------------------------------------
   // The publishable key is public by design; row-level security is what keeps
@@ -8805,7 +8805,7 @@
     /* Today carries three columns already. On a laptop a fourth full width one
        would squeeze all of them, so there the rail folds down to its icons and
        every other room gets the names. */
-    el.classList.toggle('slim', !soloRoom() && window.innerWidth < 1500);
+    el.classList.toggle('slim', !soloRoom() && hasSched() && window.innerWidth < 1500);
     el.innerHTML = '<div class="hs-brand">' + HELM + '<b>' + hqName() + ' <em>HQ</em></b></div>' +
       '<button class="hs-ask" data-houseask title="Ask Athena">' + HELM + '<span>Ask Athena</span></button>' +
       '<div class="hs-g">' + shown.map(row).join('') + '</div>' +
@@ -8876,6 +8876,9 @@
       '<p class="ai-howto">Anything hidden is still there, under More.</p>' +
       '<div class="modal-actions"><button class="ghost" data-mnreset>Put it back how it was</button><span style="flex:1"></span><button class="go" data-mnclose>Done</button></div></div>';
   }
+  /* Goals, habits, routines and commitments are about who you are becoming, not
+     about Sunday at four. The day beside them was only something else to look at. */
+  const hasSched = () => view !== 'grow';
   const soloRoom = () => weekShown() || view === 'areas' || view === 'blocks' || isAiry();
 
   /* The name over the door. One word of it leans, always the word that matters,
@@ -10545,16 +10548,19 @@
     const solo = soloRoom();
     if (shell.classList) shell.classList.toggle('solo', solo && panelsOn() && !busy);
     if (!panelsOn() || busy || solo){
+      if (shell.classList) shell.classList.remove('nosched');
       L.hidden = R.hidden = true; L.innerHTML = R.innerHTML = '';
       return;
     }
     const vd = viewDate(), dk = dayKey(vd), now = clock();
 
-    // Left: the schedule, on every view. The date strip belongs to it rather
-    // than to whatever you happen to be looking at, so it is asked for anyway.
-    L.hidden = false;
-    L.innerHTML = '<div class="sched">' + dateNav(vd, now, true) +
-      dayRail(vd, now, 'grid') + '</div>';
+    // Left: the schedule. The date strip belongs to it rather than to whatever
+    // you happen to be looking at, so it is asked for anyway.
+    const sched = hasSched();
+    if (shell.classList) shell.classList.toggle('nosched', !sched);
+    L.hidden = !sched;
+    L.innerHTML = sched ? '<div class="sched">' + dateNav(vd, now, true) +
+      dayRail(vd, now, 'grid') + '</div>' : '';
 
     // Right: capture, and what you have just clicked on. The scratchpad is
     // first because emptying your head into it is the thing you do without
@@ -10564,6 +10570,13 @@
     // where you are already looking.
     if (!twoPanels()){
       R.hidden = true; R.innerHTML = '';
+      return;
+    }
+    // What is in a block, and what could be dropped on one, are about the
+    // schedule. Without it beside them they point at nothing.
+    if (!sched){
+      R.hidden = false;
+      R.innerHTML = timerHTML() + '<div class="panel"><div class="panel-h">Scratchpad</div>' + parkHTML(dk, true) + '</div>';
       return;
     }
     const det = dayDetailHTML(vd, now, upcomingHomes(vd));
