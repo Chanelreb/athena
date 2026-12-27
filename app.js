@@ -17,7 +17,7 @@
   // KEEP IN STEP WITH version.json. The running copy compares itself against
   // that file on the server, so if the two drift the check either never fires
   // or fires forever. Both change together, every release.
-  const BUILD = '2026-12-27.2';
+  const BUILD = '2026-12-27.3';
 
   // --- Supabase client & auth ---------------------------------------------
   // The publishable key is public by design; row-level security is what keeps
@@ -9144,6 +9144,43 @@
     return h + '</section>';
   }
 
+  /* Whether Ask Athena may read this room. Off until whoever owns the login
+     turns it on, because the room is mostly about people who were never asked.
+     On, a question carries names, birthdays, the open list and a fortnight of
+     plans. The things to look up are not in here at all: that is where
+     allergies and doctors go, and no answer is worth sending those. */
+  const famAskOn = () => !!(S.profile && S.profile.famAsk === true);
+  function famBrief(now){
+    const f = fam();
+    if (!famAskOn() || !(f.people.length || f.list.length)) return [];
+    const L = ['', famName() + ' room (read only, you cannot change any of it). People: ' +
+      (f.people.map(p => p.name).join(', ') || 'nobody yet') + '.'];
+    famBirthdays().sort((a, b) => cdDays(a, now) - cdDays(b, now)).forEach(b => {
+      const y = cdYears(b, now);
+      L.push('  ' + b.title + ' ' + cdNext(b, now) + (y > 0 ? ', turning ' + y : ''));
+    });
+    L.push('Their plans for the next fourteen days. A day not listed has none:');
+    for (let i = 0; i < 14; i++){
+      const d = parseDay(dayKey(now)); d.setDate(d.getDate() + i);
+      const on = famPlansOn(d);
+      if (on.length) L.push('  ' + DAYS[d.getDay()] + ' ' + dayKey(d) + ': ' +
+        on.map(pl => pl.title + (pl.start ? ' ' + famWhen(pl) : '') + ' [' + famWho(pl) + ']').join('; '));
+    }
+    const open = f.list.filter(x => !x.doneAt);
+    if (open.length) L.push('On their list: ' + open.map(x => x.text).join('; '));
+    // Capped, so a very full family cannot crowd out her own week.
+    const s = L.join('\n');
+    return [s.length > 3800 ? s.slice(0, 3800) + '\n  (there is more than this)' : s];
+  }
+  function famAskHTML(){
+    const on = famAskOn();
+    return '<section class="hm-card fm-ask"><label class="fld chk"><input type="checkbox" data-fmask' + (on ? ' checked' : '') + '>' +
+      '<span><b>Let Ask Athena answer questions about this room</b></span></label><p>' + (on
+        ? 'When you ask something, the names, birthdays, open list and next two weeks of plans in this room go with your question to the AI that answers it. '
+        : 'Off, so Athena knows nothing about this room. Turn it on to ask things like who is picking up on Tuesday. ') +
+      'The things you look up, like sizes, allergies and doctors, are never sent. Athena can read this room but not change it.</p></section>';
+  }
+
   function familyView(now){
     const f = fam(), people = f.people, nm = famName();
     let h = '<div class="rm-head"><div><h1>' + (f.name ? '<em>' + esc(nm) + '</em>' : 'Your <em>family</em>') + '</h1>' +
@@ -9166,6 +9203,7 @@
         return '<li><i style="background:' + b.col + '"></i><b>' + esc(famPerson(b.person).name) + (y > 0 ? ', turning ' + y : '') + '</b><span>' +
           goalDate(cdNext(b, now)) + ' \u00b7 ' + (n === 0 ? 'today' : n === 1 ? 'tomorrow' : n + ' sleeps') + '</span></li>';
       }).join('') + '</ul></section>' : '') + '</div>';
+    if (people.length || f.list.length) h += famAskHTML();
     return h;
   }
 
@@ -11750,8 +11788,9 @@
       L.push('  ' + tk.id + ' ' + tk.title + ' [' + bits.join(', ') + ']');
     });
 
-    /* Not the family room. Names, birthdays, allergies and where a child is on a
-       Tuesday are other people's, and nobody asked them. */
+    /* Not the family room, unless its own switch says so. Everything it is
+       allowed to say comes from famBrief and nowhere else. */
+    famBrief(now).forEach(x => L.push(x));
     const counting = cdAhead(now).filter(c => !c.person);
     if (counting.length){
       L.push('');
@@ -14814,6 +14853,14 @@
     if ((m = t('[data-fmplan]'))){ famOpenPlan(m.dataset.fmplan); return; }
     if ((m = t('[data-fmnew]'))){ famOpenPlan(m.dataset.fmnew); return; }
     if (t('[data-fmroom]')){ famOpen({ kind: 'room', id: '', name: fam().name || '' }); return; }
+    if ((m = t('[data-fmask]'))){
+      if (!S.profile) S.profile = blank().profile;
+      S.profile.famAsk = !!m.checked;
+      // The chat is resent with every question, so an answer already given would
+      // go on carrying the room out after the switch had been turned off.
+      if (!m.checked){ askThread = []; askSaid = ''; askErr = ''; }
+      save(); render(); return;
+    }
     if ((m = t('[data-fmshift]'))){ famShift = +m.dataset.fmshift ? famShift + +m.dataset.fmshift : 0; render(); return; }
     if (t('[data-fmsave]')){ famSave(); return; }
     if (t('[data-fmclose]')){ famClose(); return; }

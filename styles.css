@@ -4021,3 +4021,7 @@
   #soft-app .fm-pick button.on { background: color-mix(in srgb, var(--ac, var(--live)) 30%, var(--bg)); border-color: var(--ac, var(--live)); color: var(--text); font-weight: 600; }
   #soft-app .fm-face.all { background: var(--raise); color: var(--dim); }
   #soft-app .fm-face.all svg { width: 17px; height: 17px; }
+  #soft-app .fm-ask { margin: 16px 0 8px; }
+  #soft-app .fm-ask .fld { margin: 0; }
+  #soft-app .fm-ask .fld span { font-size: 15px; }
+  #soft-app .fm-ask p { margin: 8px 0 0; font-size: 14px; color: var(--dim); max-width: 78ch; line-height: 1.5; }

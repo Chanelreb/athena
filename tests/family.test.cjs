@@ -48,10 +48,28 @@ const shown = app.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 ok('nobody in particular is written into the app', shown.match(/Chanel|\bMesh\b|mesh proposal|Fremantle/g), null);
 
 // ---- kept from the assistant ----
-const brief = app.slice(app.indexOf('/* Not the family room.'), app.indexOf("L.push('Goals:')"));
+const brief = app.slice(app.indexOf('/* Not the family room,'), app.indexOf("L.push('Goals:')"));
 ok('the assistant is sent no birthdays', /filter\(c => !c\.person\)/.test(brief), true);
 ok('and nothing else reads the room outside its own screens',
   (app.slice(0, start) + app.slice(start + room.length)).match(/fam\(\)\.(plans|facts)/g), null);
+
+// The switch, run both ways on a family with something to hide.
+const house = { people: [{ id: 'a', name: 'Ash', bday: null, facts: [{ k: 'Allergies', v: 'Peanuts' }] }],
+  plans: [{ id: 1, title: 'Swimming', who: ['a'], date: '2026-12-29', to: '', start: '16:00', end: '16:45', rrule: null }],
+  list: [{ id: 'x', text: 'Milk', doneAt: null }, { id: 'y', text: 'Bread', doneAt: '2026-12-26' }] };
+const send = new Function('S', 'house', base +
+  "const DAYS = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'], clockOf = x => x;" +
+  "const fam = () => house, famName = () => 'Family', famPerson = id => house.people.find(p => p.id === id);" +
+  "const famBirthdays = () => [], cdDays = () => 0, cdYears = () => 0, cdNext = () => '';" +
+  app.slice(app.indexOf('  const famPlansOn = '), app.indexOf('  /* A birthday is kept as a day and a month')) +
+  line('  const famAskOn =') + lift('famBrief') + "return famBrief(new Date(2026, 11, 27, 12)).join('\\n');");
+ok('off unless somebody turned it on', [send({}, house), send({ profile: {} }, house), send({ profile: { famAsk: 'yes' } }, house), send({ profile: { famAsk: false } }, house)], ['', '', '', '']);
+const said = send({ profile: { famAsk: true } }, house);
+ok('on, it carries who is where', /Tuesday 2026-12-29: Swimming 16:00 to 16:45 \[Ash\]/.test(said), true);
+ok('and the open list only', [/Milk/.test(said), /Bread/.test(said)], [true, false]);
+ok('but never an allergy or anything else looked up', /Peanut|Allerg/i.test(said), false);
+ok('and a full house is cut short', send({ profile: { famAsk: true } }, Object.assign({}, house, { list: Array.from({ length: 200 }, (_, i) => ({ id: i, text: 'x'.repeat(100), doneAt: null })) })).length < 3900, true);
+ok('switching it off forgets the chat it was used in', /if \(!m\.checked\)\{ askThread = \[\];/.test(app), true);
 
 // ---- what is shown is escaped ----
 ok('names, plans and facts are never written in raw', /\+ (p\.name|pl\.title|x\.text|x\.v|x\.k) \+ '</.test(room), false);

@@ -293,7 +293,7 @@ export default async function handler(req, res){
   // The one box gets a picture of the whole week, with ids, so it can answer
   // questions about it and point at the exact thing to change. Much longer
   // than a goal brief, and there is no way round that.
-  const week = String((body && body.week) || '').slice(0, 14000);
+  const week = String((body && body.week) || '').slice(0, 18000);
   // The coaching brief is the biggest thing Athena sends anywhere: a whole
   // week counted, the weeks before it, and everything it has learned so far.
   const track = (body && body.track) === 'work' ? 'work' : 'life';
@@ -380,6 +380,7 @@ export default async function handler(req, res){
     'intent "add" when they are telling you about something new: appointments, things to do, a habit, a goal. Fill events, tasks, habits and goals exactly as you would for an import, leave changes empty, and put one short line in reply saying what you understood.',
     'Only ever add something that is not already there. If what they describe is a task in the brief already, it is intent "change" on that task, whatever they want done to it. Never add a task whose title matches one they already have.',
     'intent "answer" when they are asking about their own week rather than changing it. Answer in reply, in at most three sentences, using their real blocks, tasks and times from the brief. Name actual things and actual times. Leave every list empty.',
+    'The brief may include a room about their family or household, marked read only. Use it to answer who is where and when, and to spot clashes with their own week. You cannot add to it or change it: if they ask you to, use intent "answer" and say to do it in that room. If they want a reminder or a block for themselves about it, that is an ordinary "add". If they ask about family plans, birthdays or a family list and no such room is in the brief, say you cannot see it, and that it can be switched on at the bottom of the Family room. Never guess where a person is.',
     'intent "change" when they want something that already exists to be different. Put one entry in changes for each thing that has to move, and one short line in reply describing the lot in plain words.',
     'Never invent an id. Every id in changes must be copied exactly from the brief, and target must say which kind it is. If you cannot find the thing they mean, use intent "answer" and say which one you could not find.',
     'What each action needs: "move" a date; "retime" a start and an end, or just a start for a routine; "rename" a title; "recategorise" a category; "setdue" a date; "setminutes" minutes; "setpriority" a priority; "settime" a start, and a date if it is not today; "cleartime" nothing; "skip" the date to miss; "done" and "delete" need nothing more. Leave every other field empty.',
