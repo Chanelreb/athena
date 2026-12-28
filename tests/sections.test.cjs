@@ -64,7 +64,7 @@ ok('and nothing on the seeing side is pressable', /data-(tasktoggle|done|pip|tas
 
 // ---- habits and repeating tasks are one idea ----
 ok('commitments gather habits', /habitList\(\)\.filter\(d => d\.c === cid &&/.test(A), true);
-ok('and repeating tasks', /tk\.cat === cid && tk\.repeat/.test(A), true);
+ok('and repeating tasks', /tk\.cat === cid && !roomOf\(tk\) && tk\.repeat/.test(A), true);
 // A weekly task that names its days is three jobs a week, ticked per day.
 ok('named days count in days, not weeks', /per: days \? 'day'/.test(A), true);
 ok('a weekly habit counts in weeks', /per: d\.w \? 'week' : 'day'/.test(A), true);

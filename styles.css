@@ -4723,3 +4723,14 @@
   #soft-app .looks i { display: block; width: 34px; height: 34px; margin: 0 auto 6px; border-radius: 50%; background: linear-gradient(135deg, var(--a) 50%, var(--b) 50%); transition: transform .4s cubic-bezier(.3, 1.5, .5, 1); } #soft-app .looks button:hover i { transform: rotate(180deg); }
   #soft-app :is(.md button, .tk, .mn-jars button, .looks button, .lw-set button):focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
   @media (prefers-reduced-motion: reduce) { #soft-app :is(.tk, .md-f, .lw-s, .tk-cf, .mn-slip, .mn-jar, .looks i) { transition: none; } }
+
+  /* ---- tasks and notes in a room ---- */
+  #soft-app .rm-lists { margin: 26px 0 0; align-items: start; grid-template-columns: minmax(0, 1fr); } @media (min-width: 720px) { #soft-app .rm-lists { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+  #soft-app .rm-lists .hm-card { min-width: 0; }
+  #soft-app .rm-lists .tlist { margin-top: 10px; }
+  #soft-app .rm-notes { list-style: none; margin: 10px 0 0; padding: 0; }
+  #soft-app .rm-notes button { display: block; width: 100%; padding: 10px 0; border: 0; border-top: 1px solid var(--line); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+  #soft-app .rm-notes li:first-child button { border-top: 0; }
+  #soft-app .rm-notes b { display: block; font-size: 15px; font-weight: 500; overflow-wrap: anywhere; }
+  #soft-app .rm-notes small { display: block; font-size: 13px; color: var(--dim); overflow-wrap: anywhere; }
+  #soft-app:not(.airy) .rm-lists .hm-card { border: 1px solid var(--line); }

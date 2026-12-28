@@ -17,7 +17,7 @@
   // KEEP IN STEP WITH version.json. The running copy compares itself against
   // that file on the server, so if the two drift the check either never fires
   // or fires forever. Both change together, every release.
-  const BUILD = '2026-12-28.2';
+  const BUILD = '2026-12-28.3';
 
   // --- Supabase client & auth ---------------------------------------------
   // The publishable key is public by design; row-level security is what keeps
@@ -1720,7 +1720,11 @@
   const subsOf = cid => ((S.categories || []).find(c => c.id === cid) || {}).subs || [];
   const subOf = x => (x && x.sub && subsOf(x.cat).find(s => s.id === x.sub)) || null;
   const inSub = (x, sid) => !sid || (subOf(x) || {}).id === sid;
-  const catLine = x => catOf(x.cat).label + (subOf(x) ? ' \u203a ' + subOf(x).label : '');
+  // The rooms a task or a note can be filed to. See "Tasks and notes in a room".
+  const PLACES = ['you', 'family', 'vision', 'countdowns', 'travel', 'money'];
+  const roomOf = x => x && PLACES.indexOf(x.room) >= 0 ? x.room : '';
+  const roomLabel = r => r === 'family' ? famName() : { you: 'You', vision: 'Vision board', countdowns: 'Countdowns', travel: 'Travel', money: 'Money' }[r] || '';
+  const catLine = x => roomOf(x) ? roomLabel(roomOf(x)) : catOf(x.cat).label + (subOf(x) ? ' \u203a ' + subOf(x).label : '');
   /* Which blocks a task goes in. A sub area with blocks of its own keeps its
      tasks for them, and those blocks offer nothing else. One without shares
      the blocks of the whole area. So a thing has exactly one kind of block to
@@ -1733,7 +1737,7 @@
   const blockKey = b => b.c + '|' + (b.sub && subsOf(b.c).some(s => s.id === b.sub) ? b.sub : '');
   // One picker for both, so filing something in a sub area is one choice and
   // not two. Its value is an area, or an area and a sub with a bar between.
-  const catKey = x => subOf(x) ? x.cat + '|' + x.sub : x.cat || '';
+  const catKey = x => roomOf(x) ? 'room:' + x.room : subOf(x) ? x.cat + '|' + x.sub : x.cat || '';
   const catOpts = on => (S.categories || []).map(c => [[c.id, c.label]].concat((c.subs || []).map(s => [c.id + '|' + s.id, c.label + ' \u203a ' + s.label])))
     .reduce((l, x) => l.concat(x), [])
     .map(o => '<option value="' + esc(o[0]) + '"' + (o[0] === on ? ' selected' : '') + '>' + esc(o[1]) + '</option>').join('');
@@ -4371,6 +4375,7 @@
      which is what the tidy below is for, and nothing makes a new one. */
   const FOLDER_MAX = SUB_MAX;
   const homeOf = n => {
+    if (roomOf(n)) return 'room:' + roomOf(n);
     if (!n || !n.area || !(S.categories || []).some(c => c.id === n.area)) return null;
     return n.area + (n.sub && subsOf(n.area).some(s => s.id === n.sub) ? '|' + n.sub : '');
   };
@@ -4380,6 +4385,7 @@
     return h === key || (!!h && !!key && key.indexOf('|') < 0 && h.split('|')[0] === key);
   });
   function folderName(key){
+    if (String(key || '').indexOf('room:') === 0) return roomLabel(key.slice(5));
     const p = String(key || '').split('|'), c = (S.categories || []).find(x => x.id === p[0]);
     if (!c) return '';
     return p[1] ? (subsOf(p[0]).find(s => s.id === p[1]) || {}).label || '' : c.label;
@@ -4599,7 +4605,8 @@
      same reason. This runs when the folder is chosen rather than quietly in
      the background, so the chip visibly goes as the folder is picked. */
   function noteFile(n, key){
-    const p = String(key || '').split('|');
+    const room = String(key || '').indexOf('room:') === 0, p = room ? [] : String(key || '').split('|');
+    if (room) n.room = key.slice(5); else delete n.room;
     n.area = p[0] || null; n.sub = p[1] || null; n.folder = null;
     if (key) noteDropTag(n, folderName(key));
     touchNote(n);
@@ -5237,7 +5244,10 @@
         '<span class="fldc">' + l.length + '</span>' + (full.length ? '' : '<em>' + esc(peekOf(l)) + '</em>') + '</button>' +
         full.map(x => subRowHTML(x[0], x[1])).join('') + '</div>';
     }).join('');
-    if (rows) h += '<div class="fldlist">' + rows + '</div>';
+    const inRooms = PLACES.map(r => [r, notesIn('room:' + r, live)]).filter(x => x[1].length).map(x =>
+      '<div class="fldset" style="--ac:var(--live)"><button class="fldrow" data-folderopen="room:' + x[0] + '"><span class="fldn"><i></i>' + esc(roomLabel(x[0])) + '</span>' +
+      '<span class="fldc">' + x[1].length + '</span><em>' + esc(peekOf(x[1])) + '</em></button></div>').join('');
+    if (rows || inRooms) h += '<div class="fldlist">' + rows + inRooms + '</div>';
     if (none.length) h += '<div class="fldnone"><span>' + (rows ? 'Nothing in these yet' : 'File a note in') + '</span>' +
       none.map(k => '<button data-folderopen="' + esc(k) + '">' + esc(folderPath(k)) + '</button>').join('') + '</div>';
     return h + (folderEdit && !folderEdit.id ? folderFormHTML(live) : '<div class="dayadd fldadd"><button data-foldernew>+ New folder</button></div>');
@@ -5295,7 +5305,7 @@
       h += '<div class="fldhead"><button class="fldback" ' + (isSub ? 'data-folderopen="' + esc(up[0]) + '">\u2190 ' + esc(folderName(up[0])) : 'data-foldershelf>\u2190 All notes') + '</button>' +
         '<div class="fldtop"><span class="fldname">' + esc(folderName(openFolder)) + ' <span class="tcount">' + live.length + '</span></span>' +
         '<span class="fldacts">' + (isSub ? '<button data-folderrename="' + esc(openFolder) + '">Rename</button><button class="danger" data-subdel="' + esc(openFolder) + '">Remove</button>' : '') +
-        '<button data-room="areas:' + esc(openFolder) + '">Everything in ' + esc(folderName(openFolder)) + '</button></span></div></div>';
+        '<button data-room="' + (openFolder.indexOf('room:') === 0 ? esc(openFolder.slice(5)) : 'areas:' + esc(openFolder)) + '">Everything in ' + esc(folderName(openFolder)) + '</button></span></div></div>';
       if (folderEdit && folderEdit.id === openFolder) h += folderFormHTML(live);
     }
     if (!notesArchived){
@@ -5392,7 +5402,7 @@
        mattered at the moment a note became a task, and catFromTags works that
        out from a tag that names one, so there is nothing left to ask. */
     h += '<label class="fld"><span>Where does this live?</span><select id="ne_area"><option value="">Not filed yet' + (oldName(n) ? ' (was in ' + esc(oldName(n)) + ')' : '') + '</option>' +
-      catOpts(homeOf(n) || '') + '<option value="__new"' + (newFolder !== null ? ' selected' : '') + '>New folder\u2026</option></select></label>';
+      placeOpts(homeOf(n) || '') + '<option value="__new"' + (newFolder !== null ? ' selected' : '') + '>New folder\u2026</option></select></label>';
     if (newFolder !== null)
       h += '<div class="ne-newfld"><input id="ne_newfolder" type="text" maxlength="' + FOLDER_MAX + '" ' +
         'autocomplete="off" placeholder="What is it called?" aria-label="Name of the new folder" value="' + esc(newFolder) + '">' +
@@ -8758,7 +8768,7 @@
       per: d.w ? 'week' : 'day', days: null,
       note: d.goal ? 'a step of a goal' : (d.w ? 'Weekly' : 'Every day')
     }));
-    (S.tasks || []).filter(tk => tk.cat === cid && tk.repeat && inSub(tk, sid)).forEach(tk => {
+    (S.tasks || []).filter(tk => tk.cat === cid && !roomOf(tk) && tk.repeat && inSub(tk, sid)).forEach(tk => {
       const days = repDays(tk);
       out.push({
         tk: tk.id, sub: tk.sub, nap: tk.snooze ? [tk.napFrom || '', tk.snooze] : null,
@@ -8834,7 +8844,7 @@
   // Open one-off tasks in a section. Repeating ones are commitments, above.
   function areaTasks(cid, now, sid){
     return (S.tasks || [])
-      .filter(tk => tk.cat === cid && !tk.repeat && !taskDone(tk, now) && !asleep(tk, now) && inSub(tk, sid))
+      .filter(tk => tk.cat === cid && !roomOf(tk) && !tk.repeat && !taskDone(tk, now) && !asleep(tk, now) && inSub(tk, sid))
       .sort(taskSorter(now))
       .map(tk => {
         const lab = tk.due ? dueLabel(tk.due, now, tk.dateType) : null;
@@ -9371,7 +9381,7 @@
     const cut = String(where).indexOf(':');
     const id = cut < 0 ? where : where.slice(0, cut);
     const arg = cut < 0 ? '' : where.slice(cut + 1);
-    moreOpen = false; openDay = null; lastAdded = null; areaSolo = false; homeEdit = false; areaSub = null; subName = null; mealAim = null; mealOpen = null; mealErr = ''; mealShift = 0; tripOpen = ''; tripDay = ''; mnShift = 0; lwPick = ''; moodAsk = false;
+    moreOpen = false; openDay = null; lastAdded = null; areaSolo = false; homeEdit = false; areaSub = null; subName = null; mealAim = null; mealOpen = null; mealErr = ''; mealShift = 0; tripOpen = ''; tripDay = ''; mnShift = 0; lwPick = ''; moodAsk = false; rmAll = '';
     if (id === 'day'){
       // Walking into Today means today, not whichever Thursday was being
       // looked at the last time this room was open.
@@ -10115,7 +10125,7 @@
       '<span><b>Let Ask Athena answer questions about this room</b></span></label><p>' + (on
         ? 'When you ask something, the names, birthdays, open list and next two weeks of plans in this room go with your question to the AI that answers it. '
         : 'Off, so Athena knows nothing about this room. Turn it on to ask things like who is picking up on Tuesday. ') +
-      'The things you look up, like sizes, allergies and doctors, are never sent. Athena can read this room but not change it.</p></section>';
+      'The things you look up, like sizes, allergies and doctors, are never sent, and neither are notes. Tasks are part of your task list, so those go with it either way.</p></section>';
   }
 
   function familyView(now){
@@ -11348,6 +11358,101 @@
     tingPlay('pip');
   }
 
+  /* ==========================================================================
+     Tasks and notes in a room
+
+     A room is somewhere a task or a note can be filed without it having to be
+     an area. x.room holds which. You and the family room are areas already
+     where there is one of that name, so those are filed there and nothing is
+     split in two.
+
+     A task still needs an area underneath, because that is how it finds time in
+     a week. One filed to a room borrows the personal one and says the room.
+     ========================================================================== */
+  function roomArea(r){
+    if (r === 'family') return famArea();
+    if (r !== 'you') return null;
+    const p = s => String(s || '').trim().toLowerCase(), all = S.categories || [];
+    return all.find(c => p(c.label) === 'personal') || all.find(c => p(c.label) === 'you') || null;
+  }
+  const inRoom = (r, x, cid) => { if (roomOf(x)) return roomOf(x) === r; const a = roomArea(r); return !!a && cid === a.id; };
+  // Rooms offered in a picker: not the ones that are areas already, and not ones taken off the menu.
+  function roomChoices(on){
+    const off = {}; menuItems().forEach(m => { off[m.id] = m.off; });
+    return PLACES.filter(r => !roomArea(r) && (!off[r] || on === 'room:' + r));
+  }
+  function placeOpts(on){
+    const rooms = roomChoices(on);
+    if (!rooms.length) return catOpts(on);
+    return '<optgroup label="Areas">' + catOpts(on) + '</optgroup><optgroup label="Rooms">' + rooms.map(r =>
+      '<option value="room:' + r + '"' + (on === 'room:' + r ? ' selected' : '') + '>' + esc(roomLabel(r)) + '</option>').join('') + '</optgroup>';
+  }
+  // Puts a task where the picker says.
+  function taskFile(tk, v){
+    const r = String(v || '').indexOf('room:') === 0 ? v.slice(5) : '';
+    if (PLACES.indexOf(r) < 0){ delete tk.room; Object.assign(tk, catPick(v, tk.cat)); return tk; }
+    if (roomOf(tk) !== r){
+      const home = roomArea('you') || (S.categories || [])[0] || {};
+      tk.room = r; tk.cat = home.id; tk.sub = null;
+    }
+    return tk;
+  }
+
+  const roomTasks = (r, now) => (S.tasks || []).filter(tk => inRoom(r, tk, tk.cat) && !taskDone(tk, now) && !asleep(tk, now)).sort(taskSorter(now));
+  const roomNotes = r => notesAll().filter(n => inRoom(r, n, n.area) && !n.archived && !noteIsBlank(n))
+    .sort((p, q) => (q.pinned ? 1 : 0) - (p.pinned ? 1 : 0) || String(q.updatedAt).localeCompare(String(p.updatedAt)));
+  // Which room's lists belong at the foot of this screen, if any.
+  const listsFor = () => view === 'family' || view === 'meals' ? 'family'
+    : view === 'grow' ? (growMode === 'goals' && openGoal ? '' : 'you')
+    : view === 'travel' ? (tripOpen ? '' : 'travel')
+    : view === 'vision' || view === 'countdowns' || view === 'money' ? view : '';
+  const ROOM_SHOWS = 6;
+  let rmAll = '';        // the room showing everything rather than the first few
+
+  function roomListsHTML(r, now){
+    const tasks = roomTasks(r, now), notes = roomNotes(r), all = rmAll === r, name = roomLabel(r), head = r === 'you' ? 'Your' : name;
+    const more = (list, what) => list.length > ROOM_SHOWS && !all ? '<button class="linkish hm-more" data-rmall="' + r + '">and ' + (list.length - ROOM_SHOWS) + ' more ' + what + '</button>' : '';
+    const cut = list => all ? list : list.slice(0, ROOM_SHOWS);
+    return '<div class="hm-grid rm-lists">' +
+      '<section class="hm-card">' + hmHead(esc(head), 'tasks', '', tasks.length || '') +
+      '<div class="fm-add"><input id="rt_t_' + r + '" type="text" maxlength="140" autocomplete="off" placeholder="Something to do" aria-label="Add a task to ' + esc(name) + '">' +
+      '<button class="go" data-rtadd="' + r + '">Add</button></div>' +
+      (tasks.length ? '<div class="tlist">' + cut(tasks).map(tk => taskRow(tk, now)).join('') + '</div>' : '<p class="hm-calm">Nothing to do here.</p>') +
+      more(tasks, 'to do') + '</section>' +
+      '<section class="hm-card">' + hmHead(esc(head), 'notes', '', notes.length || '') +
+      '<div class="fm-add"><input id="rt_n_' + r + '" type="text" maxlength="140" autocomplete="off" placeholder="Take a note" aria-label="Add a note to ' + esc(name) + '">' +
+      '<button class="go" data-rnadd="' + r + '">Add</button></div>' +
+      (notes.length ? '<ul class="rm-notes">' + cut(notes).map(n => {
+        const first = n.kind === 'list' ? (n.items || []).length + ' on the list' : n.title ? String(n.body || '').split('\n').map(s => s.trim()).find(Boolean) || '' : '';
+        return '<li><button data-noteopen="' + esc(n.id) + '"><b>' + esc(noteHeadline(n) || 'A photo') + '</b>' + (first ? '<small>' + esc(first.slice(0, 80)) + '</small>' : '') + '</button></li>';
+      }).join('') + '</ul>' : '<p class="hm-calm">No notes here yet.</p>') +
+      more(notes, 'notes') + '<button class="linkish hm-more" data-rnlong="' + r + '">+ Write a longer one</button></section></div>';
+  }
+  function roomAddTask(r){
+    const id = 'rt_t_' + r, el = document.getElementById(id), v = ((el && el.value) || '').trim();
+    if (!v){ if (el) el.focus(); return; }
+    const tk = { id: 'tk_' + uid8(), title: v.slice(0, 140), note: '', cat: '', sub: null, priority: 'normal', due: null, dateType: 'by',
+      mins: null, repeat: null, at: null, createdAt: new Date().toISOString(), doneAt: null };
+    const a = roomArea(r);
+    taskFile(tk, a ? a.id : 'room:' + r);
+    (S.tasks || (S.tasks = [])).push(tk);
+    clearDraft(id); save(); render();
+    const next = document.getElementById(id); if (next) next.focus();
+  }
+  // A new note filed to this room. Given words it is saved as it stands.
+  function roomNote(r, title){
+    const n = newNote('text'), a = roomArea(r);
+    if (title) n.title = title.slice(0, 140);
+    noteFile(n, a ? a.id : 'room:' + r);
+    return n;
+  }
+  function roomAddNote(r){
+    const id = 'rt_n_' + r, el = document.getElementById(id), v = ((el && el.value) || '').trim();
+    if (!v){ if (el) el.focus(); return; }
+    roomNote(r, v); clearDraft(id); save(); render();
+    const next = document.getElementById(id); if (next) next.focus();
+  }
+
   /* ---------- Home, in blocks ----------
      S.profile.home = { big: [[id, w, h], ...], small: [...] }, and nothing at
      all until somebody moves something. Two layouts, because a block that is
@@ -11967,7 +12072,7 @@
 
   function tasksView(now){
     const today = dayKey(now);
-    const CATOPTS = catOpts();
+    const CATOPTS = placeOpts();
     const open = openTasks(now).sort(taskSorter(now));
 
     // The single most useful thing to know about this screen, and the least
@@ -12233,7 +12338,7 @@
 
   function taskEditorHTML(){
     const e = taskEdit;
-    const CATOPTS = catOpts(e.cat);
+    const CATOPTS = placeOpts(e.cat);
     const REPS = [['once','One-off'],['daily','Daily'],['weekly','Weekly'],['fortnightly','Fortnightly'],['monthly','Monthly']];
     // Athena can estimate five minutes, and the dropdown only offers ten
     // presets. Without this the estimate is silently thrown away the moment
@@ -12313,7 +12418,7 @@
     const wasDue = tk.due || null;
     tk.title = title.trim().slice(0,140);
     tk.note = (((g('te_note') || {}).value) || '').trim().slice(0,200);
-    Object.assign(tk, catPick((g('te_cat') || {}).value, tk.cat));
+    taskFile(tk, (g('te_cat') || {}).value);
     tk.priority = (g('te_prio') || {}).value || 'normal';
     tk.due = (g('te_due') || {}).value || null;
     tk.dateType = (g('te_when') || {}).value || 'by';
@@ -13920,6 +14025,7 @@
                                    : growMode === 'shelf' ? shelfView(now)
                                    : habitsView(now);
     else if (view === 'notes')  h += notesView(now);
+    if (listsFor()) h += roomListsHTML(listsFor(), now);
 
     // Parked thoughts live under the Day view, unless a wide screen has taken
     // them into a panel, where they are always to hand.
@@ -14174,6 +14280,8 @@
         const id = b.routine ? b.routine.id : b.step ? b.step.sid : b.task ? b.task.id : b.id;
         const when = b.allDay ? 'all day' : clockOf(b.s) + ' to ' + clockOf(b.e);
         const what = b.routine ? ' (a routine)' : b.step ? ' (a goal step)' : b.task ? ' (a task with a time)' : '';
+        // The hours are taken either way; a money task is not named.
+        if (b.task && b.task.room === 'money') return 'something of their own ' + when;
         return id + ' ' + b.t + ' ' + when + ' [' + cat(b.c) + ']' + what;
       }).join('; '));
     }
@@ -14195,7 +14303,7 @@
       }
     }
 
-    const open = (S.tasks || []).filter(tk => !tk.doneAt).slice(0, 40);
+    const open = (S.tasks || []).filter(tk => !tk.doneAt && tk.room !== 'money').slice(0, 40);
     L.push('');
     L.push(open.length ? 'Tasks not done yet:' : 'No open tasks.');
     open.forEach(tk => {
@@ -14500,7 +14608,7 @@
         else if (c.act === 'cleartime'){ tk.at = null; tk.hold = false; }
         else if (c.act === 'setminutes') tk.mins = c.minutes;
         else if (c.act === 'setpriority') tk.priority = c.priority;
-        else if (c.act === 'recategorise'){ tk.cat = c.cat; tk.pin = null; }
+        else if (c.act === 'recategorise'){ tk.cat = c.cat; delete tk.room; tk.pin = null; }
         else if (c.act === 'rename') tk.title = c.title;
         else if (c.act === 'done') tk.doneAt = dayKey(clock());
         else if (c.act === 'delete') S.tasks = (S.tasks || []).filter(x => x.id !== c.id);
@@ -17067,7 +17175,7 @@
       if (!ti.trim()) return;
       const rep = (document.getElementById('tk_rep') || {}).value || 'once';
       S.tasks = S.tasks || [];
-      const tc = catPick((document.getElementById('tk_cat') || {}).value);
+      const tc = taskFile({ cat: '', sub: null }, (document.getElementById('tk_cat') || {}).value);
       const nt = {
         id: 'tk_'+uid8(), title: ti.trim().slice(0,140), note: '',
         cat: tc.cat, sub: tc.sub,
@@ -17079,6 +17187,7 @@
         at: null, createdAt: new Date().toISOString(), doneAt: null
       };
       nt.at = normaliseAt((document.getElementById('tk_at') || {}).value, nt);
+      if (tc.room) nt.room = tc.room;
       // Flagged right where it is typed in. Making someone open the editor
       // afterwards is exactly the friction that loses the thing.
       if ((document.getElementById('tk_hard') || {}).checked && hardOK(nt)) nt.hard = true;
@@ -17413,6 +17522,11 @@
       const k = m.dataset.picoff, e = k === 'meal' ? mealEdit : k === 'trip' ? tripEdit : shelfEdit; picSync(k);
       if (e.pic !== e.was) picDrop(e.pic); e.pic = ''; render(); return;
     }
+    // ---- tasks and notes in a room ----
+    if ((m = t('[data-rtadd]'))){ roomAddTask(m.dataset.rtadd); return; }
+    if ((m = t('[data-rnadd]'))){ roomAddNote(m.dataset.rnadd); return; }
+    if ((m = t('[data-rnlong]'))){ noteEdit = roomNote(m.dataset.rnlong, String(fieldVal('rt_n_' + m.dataset.rnlong, '')).trim()); clearDraft('rt_n_' + m.dataset.rnlong); imgError = ''; save(); render(); return; }
+    if ((m = t('[data-rmall]'))){ rmAll = m.dataset.rmall; render(); return; }
     // ---- how you are ----
     if ((m = t('[data-mood]'))){ const re = moodAsk; moodAsk = re ? 'e' : false; moodSet(today, { m: +m.dataset.mood }); tingPlay('pip'); save(); render(); return; }
     if ((m = t('[data-energy]'))){ moodAsk = false; moodSet(today, { e: +m.dataset.energy }); tingPlay('pip'); save(); render(); return; }
@@ -18487,6 +18601,7 @@
     }
     if (e.key === 'Enter' && e.target.id === 'ask_q'){ e.preventDefault(); askAthena(); return; }
     if (e.key === 'Enter' && e.target.id === 'cm_text'){ e.preventDefault(); const b = app.querySelector('[data-cmadd]'); if (b) b.click(); return; }
+    if (e.key === 'Enter' && /^rt_[tn]_/.test(e.target.id)){ e.preventDefault(); const b = app.querySelector('[data-r' + e.target.id.charAt(3) + 'add]'); if (b) b.click(); return; }
     if (e.key === 'Enter' && e.target.id === 'tk_title'){ e.preventDefault(); const b = app.querySelector('[data-addtask]'); if (b) b.click(); return; }
     if (e.key === 'Enter' && e.target.id === 'fml_text'){ e.preventDefault(); const b = app.querySelector('[data-fmlistadd]'); if (b) b.click(); return; }
     const press = { tp_pack: 'tpackadd', tp_what: 'tspentadd', tp_cost: 'tspentadd', tp_plan: 'tplanadd', mn_t: 'mnslip', mn_n: 'mnslip', tr_to: 'trsave', ml_t: 'mlsave', ml_n: 'mlsave' }[e.key === 'Enter' ? e.target.id : ''];

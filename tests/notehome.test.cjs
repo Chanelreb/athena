@@ -21,6 +21,7 @@ const world = S => new Function('S', `
   let i = 0, openFolder = 'x', undone = 0, drew = 0; const uid8 = () => 'n' + (++i), freshColor = () => '#111111', famName = () => 'Family', SUB_MAX = 32, FOLDER_MAX = 32;
   const notesAll = () => S.notes, markUndo = () => undone++, save = () => {}, render = () => drew++, app = { querySelector: () => null }, esc = s => s, noteHeadline = n => n.title;
   const subsOf = cid => ((S.categories.find(c => c.id === cid) || {}).subs) || [], touchNote = () => {}, tagSel = [], TAGS = 0;
+  ${cut("  const PLACES = [", "  const catLine = ")}
   ${cut("  const homeOf = n => {", "  /* Renaming across every note")}
   ${cut("  function noteFile(n, key){", "  // A tag that names one of your categories")}
   ${cut("  function refile(cid, to){", "  function areaInto(cid, to){")}
