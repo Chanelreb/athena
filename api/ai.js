@@ -269,6 +269,27 @@ async function signedInUser(req){
   } catch (_){ return null; }
 }
 
+/* The key that pays for the assistant is shared by everyone signed in, so each
+   person has a number of goes a day. A picture costs more to read than a
+   sentence, and counts as more. The counting lives in the database (use_ai, in
+   houses.sql) as the person themselves, so it needs no extra secret. If that
+   has not been run yet, or cannot be reached, the request goes ahead: a limit
+   that breaks the assistant is worse than no limit. */
+const DAILY = Number(process.env.ATHENA_AI_DAILY) || 100;
+const PICTURE_COST = 5;
+
+async function withinDailyLimit(req, cost){
+  try {
+    const r = await fetch(SUPABASE_URL + '/rest/v1/rpc/use_ai', {
+      method: 'POST',
+      headers: { Authorization: req.headers.authorization, apikey: SUPABASE_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_cost: cost, p_limit: DAILY })
+    });
+    if (!r.ok) return true;
+    return (await r.json()) !== false;
+  } catch (_){ return true; }
+}
+
 export default async function handler(req, res){
   if (req.method !== 'POST'){
     res.status(405).json({ error: 'Use POST.' });
@@ -321,6 +342,10 @@ export default async function handler(req, res){
   const user = await signedInUser(req);
   if (!user){
     res.status(401).json({ error: 'Please sign in again, then try once more.' });
+    return;
+  }
+  if (!(await withinDailyLimit(req, image ? PICTURE_COST : 1))){
+    res.status(429).json({ error: 'That is all Athena can answer for today. It starts again tomorrow.' });
     return;
   }
 
