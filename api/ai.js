@@ -275,7 +275,7 @@ async function signedInUser(req){
    houses.sql) as the person themselves, so it needs no extra secret. If that
    has not been run yet, or cannot be reached, the request goes ahead: a limit
    that breaks the assistant is worse than no limit. */
-const DAILY = Number(process.env.ATHENA_AI_DAILY) || 100;
+const DAILY = Number(process.env.ATHENA_AI_DAILY) || 30;
 const PICTURE_COST = 5;
 
 async function withinDailyLimit(req, cost){
