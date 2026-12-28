@@ -17,7 +17,7 @@
   // KEEP IN STEP WITH version.json. The running copy compares itself against
   // that file on the server, so if the two drift the check either never fires
   // or fires forever. Both change together, every release.
-  const BUILD = '2026-12-28.7';
+  const BUILD = '2026-12-28.8';
 
   // --- Supabase client & auth ---------------------------------------------
   // The publishable key is public by design; row-level security is what keeps
@@ -1289,7 +1289,7 @@
     (S.goals || []).forEach(g => (g.steps || []).forEach(st => {
       if (st.freq !== 'weekly' || st.time == null) return;   // only scheduled weekly steps
       const day = (st.day == null) ? 1 : st.day;
-      if (day !== wd) return;
+      if (day !== wd || (st.skip && st.skip.indexOf(dk) !== -1)) return;
       const s = st.time || '17:00';
       out.push({
         id: st.id, uid: 'step:' + st.id + '@' + dk,
@@ -2976,7 +2976,8 @@
         inner += '<button class="cb" style="top:'+px(st)+'px;height:'+Math.max(20,(en-st)/SPAN*H-2)+'px;'+
           'background:'+col+'2E;border-left-color:'+col+'" data-editinst="'+b.id+'|'+dk+'" '+
           'data-uid="'+b.id+'" data-dk="'+dk+'" data-sm="'+mins(b.s)+'" data-em="'+mins(b.e)+'" data-pos="'+pos+'">'+
-          '<b>'+esc(b.t)+'</b><em>'+clockOf(b.s)+'–'+clockOf(b.e)+'</em><i class="rz"></i></button>';
+          '<b>'+esc(b.t)+'</b><em>'+clockOf(b.s)+'–'+clockOf(b.e)+'</em><i class="rz"></i></button>' +
+          bxHTML(b, dk, ' bx-cb', ' style="top:'+px(st)+'px"');
       });
       inner += '</div>';
       if (laidMeets.length)
@@ -3046,9 +3047,9 @@
         '<button class="wbar" data-day="'+d+'">'+segs+'</button></div>';
       if (openDay === d){
         h += '<div class="wlist">' + (blocks.length ? blocks.map(b =>
-          '<button class="wl"'+(b.step ? ' data-gotogoal="'+b.step.gid+'"' : ' data-editinst="'+b.id+'|'+dayKey(dates[d])+'"')+'>'+
+          '<div class="wl-row"><button class="wl"'+(b.step ? ' data-gotogoal="'+b.step.gid+'"' : ' data-editinst="'+b.id+'|'+dayKey(dates[d])+'"')+'>'+
           '<span class="sw" style="background:'+catColor(b.c)+'"></span><span>'+esc(b.t)+(b.step?' <em class="steptag">· goal</em>':'')+'</span>'+
-          '<em>'+clockOf(b.s)+'</em></button>').join('')
+          '<em>'+clockOf(b.s)+'</em></button>' + bxHTML(b, dayKey(dates[d]), ' bx-wl') + '</div>').join('')
           : '<p class="park-empty" style="margin:0">Nothing on this day.</p>') +
           '<button class="wl wl-add" data-newon="'+dayKey(dates[d])+'">+ Add something</button></div>';
       }
@@ -3241,8 +3242,8 @@
     let h = '';
     if (allDay.length){
       h += '<div class="allday">' + allDay.map(b =>
-        '<button class="adchip" data-editinst="'+b.id+'|'+dk+'" style="border-color:'+catColor(b.c)+'55">'+
-        '<span class="sw" style="background:'+catColor(b.c)+'"></span>'+esc(b.t)+'</button>').join('') + '</div>';
+        '<span class="adwrap"><button class="adchip" data-editinst="'+b.id+'|'+dk+'" style="border-color:'+catColor(b.c)+'55">'+
+        '<span class="sw" style="background:'+catColor(b.c)+'"></span>'+esc(b.t)+'</button>'+bxHTML(b, dk, ' bx-ad')+'</span>').join('') + '</div>';
     }
 
     let hrs = '', lines = '';
@@ -3274,7 +3275,7 @@
         (shownKey === String(b.uid || b.id) ? ' sel' : '')+
         // Too short for the usual padding. Said here because only here is the
         // height known; CSS cannot ask how tall something turned out.
-        (hgt < 34 ? ' squat' : '')+
+        (hgt < 34 ? ' squat' : '')+(bxKind(b) ? ' hasx' : '')+
         // Picked means you chose it, not just that it is on now. On a touch
         // screen only a picked block can be moved.
         (openDayBlock && openDayBlock === String(b.uid || b.id) ? ' picked' : '')+'" '+
@@ -3294,6 +3295,7 @@
         // A goal step belongs to its goal, so it is not draggable here.
         // Everything else can be moved, and pulled longer from its bottom edge.
         (isStep ? '' : '<i class="drz"></i>')+
+        bxHTML(b, dk, '') +
         '</div>';
     });
     // Blocks and meetings sit in the same column and were given their widths
@@ -3395,7 +3397,8 @@
       if (open) h += '<div class="tlist inblock">'+later.map(tk => taskRow(tk, vd, true)).join('')+'</div>';
     }
     let act = '<div class="ddet-act"><button class="linkish" data-editinst="'+b.id+'|'+dk+'">Edit this block</button>'+
-      '<button class="linkish" data-rmblock="'+b.id+'|'+dk+'">Remove</button>';
+      '<button class="linkish" data-bx="'+b.id+'|'+dk+'|ev">Remove from this day</button>' +
+      (findEvent(b.id) && findEvent(b.id).rrule ? '<button class="linkish" data-rmblock="'+b.id+'|'+dk+'">Remove more days</button>' : '');
     if (cal.accounts.length && !b.step && !b.task && !b.routine){
       const evt = findEvent(b.id);
       if (mirrorId(evt, dk))
@@ -4138,7 +4141,7 @@
   }
   function routineBlocksOnDate(D){
     const dk = dayKey(D);
-    return routinesOnDate(D).map(r => ({
+    return routinesOnDate(D).filter(r => !(r.skip && r.skip.indexOf(dk) !== -1)).map(r => ({
       id: r.id, uid: 'routine:' + r.id + '@' + dk,
       t: r.name, n: '', c: r.cat || (routineHabits(r)[0] || {}).c || (S.categories[0] || {}).id,
       allDay: false, s: r.time, e: fmtM(Math.min(24 * 60 - 1, mins(r.time) + 30)),
@@ -12926,7 +12929,7 @@
     });
     // A swipe nobody can see is a swipe nobody finds, so the menu leaves an
     // edge showing. It is also the way in for anyone who cannot swipe.
-    return h + '</nav><button class="tug" data-moreopen aria-label="Open the menu"><i></i></button>';
+    return h + '</nav><button class="tug" data-moreopen aria-label="Open the menu"><i><b></b><span>Menu</span></i></button>';
   }
 
   function timerHTML(){
@@ -13272,6 +13275,72 @@
     r.from = fieldVal('rm_from', r.from); r.to = fieldVal('rm_to', r.to);
     const all = document.getElementById('rm_all'); if (all) r.all = all.checked;
   }
+  // Whatever was waiting in a block that is coming off goes to the next time
+  // that block happens. Looked up while the block is still there.
+  function carriedFrom(spots){                          // [block, day]
+    const out = new Map(), today = dayKey(clock());
+    spots.slice().sort((a, b) => a[1] < b[1] ? -1 : 1).forEach(s => {
+      const bid = s[0], dk = s[1], d = parseDay(dk);
+      const b = blocksForDate(d).find(x => x.id === bid && !x.task && !x.routine && !x.step && !x.allDay);
+      if (!b) return;
+      const homes = upcomingHomes(d);
+      tasksForBlock(b, d).forEach(tk => {
+        if (out.has(tk.id)) return;
+        if (pinnedTo(tk, b, d) || (dk >= today && !tk.repeat && taskIsSoon(tk, d, homes)))
+          out.set(tk.id, { tk: tk, id: bid, kind: blockKey(b), dk: dk, s: mins(b.s) });
+      });
+    });
+    return out;
+  }
+  // The next time this block happens, or failing that the next one like it.
+  function nextBlockFor(c){
+    const now = clock(), todayK = dayKey(now), nowM = now.getHours() * 60 + now.getMinutes();
+    const d = parseDay(c.dk > todayK ? c.dk : todayK);
+    let like = null;
+    for (let i = 0; i < 62; i++, d.setDate(d.getDate() + 1)){
+      const dk = dayKey(d);
+      const there = blocksForDate(d).filter(b => !b.allDay && !b.task && !b.routine && !b.step &&
+        !(dk === todayK && mins(b.e) <= nowM) && !(dk === c.dk && mins(b.s) <= c.s));
+      if (there.some(b => b.id === c.id)) return { b: c.id, d: dk };
+      const other = !like && there.find(b => blockKey(b) === c.kind);
+      if (other) like = { b: other.id, d: dk };
+    }
+    return like;
+  }
+  // A task due before its next block is not tucked away past its date.
+  function moveOn(list){
+    let moved = 0, stayed = 0; const days = {};
+    list.forEach(c => {
+      const tk = c.tk;
+      if (tk.repeat){ tk.pin = null; return; }            // it comes round by itself
+      const next = nextBlockFor(c);
+      if (!next || (tk.due && tk.due >= c.dk && tk.due < next.d)){ tk.pin = null; stayed++; return; }
+      tk.pin = next; tk.hold = false; moved++; days[next.d] = 1;
+    });
+    const on = Object.keys(days), many = n => n + (n === 1 ? ' task' : ' tasks');
+    return (moved ? ', ' + many(moved) + ' moved to ' + (on.length === 1 ? longDay(on[0]) : 'the next ones') : '') +
+      (stayed ? ', ' + many(stayed) + ' left on your list' : '');
+  }
+  /* The \u00d7 on a block: that block, that day, no questions. Undo is the safety. */
+  const bxKind = b => b.step ? 'st' : b.routine ? 'ro' : b.task ? (b.task.repeat ? '' : 'tk') : 'ev';
+  const bxHTML = (b, dk, cls, style) => !bxKind(b) ? '' : '<button class="bx' + cls + '" data-bx="' + b.id + '|' + dk + '|' + bxKind(b) + '"' + (style || '') +
+    ' aria-label="Remove ' + esc(b.t) + ' from ' + longDay(dk) + '">\u00d7</button>';
+  function blockOff(id, dk, kind){
+    openDayBlock = '';
+    if (kind === 'ev') return removeBlocks(id, dk, 'one');
+    if (kind === 'tk'){
+      const tk = (S.tasks || []).find(x => x.id === id); if (!tk) return;
+      markUndo('Off the calendar. It is still in your tasks');
+      tk.at = null;
+    } else {
+      const it = kind === 'ro' ? routinesAll().find(r => r.id === id)
+        : (S.goals || []).reduce((found, g) => found || (g.steps || []).find(st => st.id === id), null);
+      if (!it) return;
+      markUndo((it.name || it.title || 'Block') + ' removed from ' + longDay(dk));
+      it.skip = (it.skip || []).concat([dk]).slice(-60);
+    }
+    save(); render();
+  }
   function removeBlocks(id, dk, how){
     const ev = findEvent(id); if (!ev) return;
     removeSync();
@@ -13295,8 +13364,10 @@
       for (let d = parseDay(ev.rrule.from); !left && dayKey(d) <= until; d.setDate(d.getDate() + 1)) left = occursOn(shut, d);
       whole = !left;
       label = (ev.title || 'Block') + ' stops here';
-    } else if (ev.rrule) off.push([ev, dk]);
-    else whole = true;
+    } else {
+      if (ev.rrule) off.push([ev, dk]); else whole = true;
+      label = (ev.title || 'Block') + ' removed from ' + longDay(dk);
+    }
 
     markUndo(label);
     const gone = (bid, day) => how === 'after' && ev.rrule ? bid === ev.id && day >= dk
@@ -13304,18 +13375,18 @@
     // Copies that were put into Outlook on the days coming off.
     const copies = [];
     (S.events || []).forEach(e => Object.keys(e.ms || {}).forEach(day => { if (gone(e.id, day)) copies.push({ id: e.id, dk: day, msId: e.ms[day] }); }));
-    const moving = (S.tasks || []).filter(tk => !tk.doneAt && tk.pin && gone(tk.pin.b, tk.pin.d));
+    const carried = carriedFrom(how === 'span' ? off.map(o => [o[0].id, o[1]]) : [[ev.id, dk]]);
+    (S.tasks || []).forEach(tk => {
+      if (tk.doneAt || !tk.pin || carried.has(tk.id) || !gone(tk.pin.b, tk.pin.d)) return;
+      carried.set(tk.id, { tk: tk, id: tk.pin.b, kind: homeKey(tk), dk: tk.pin.d, s: -1 });
+    });
     if (whole) S.events = (S.events || []).filter(x => x.id !== ev.id);
     else if (how === 'after') ev.rrule = Object.assign({}, ev.rrule, { until: (() => { const d = parseDay(dk); d.setDate(d.getDate() - 1); return dayKey(d); })() });
     else off.forEach(o => { if ((o[0].skip || []).indexOf(o[1]) === -1) o[0].skip = (o[0].skip || []).concat([o[1]]); });
     // Every day is off before anything is moved, or a task would be put
     // straight back into a day that is about to be cleared.
-    if (moving.length){
-      const first = moving.map(tk => tk.pin.d).sort()[0];
-      moving.forEach(tk => { tk.pin = null; });
-      placeByCapacity(moving, parseDay(first));
-      announce(label + ', ' + moving.length + (moving.length === 1 ? ' task' : ' tasks') + ' moved on');
-    }
+    const said = moveOn(Array.from(carried.values()));
+    if (said) announce(label + said);
     outlookDrop(copies);
     editing = null; clearModalDrafts(); ['rm_from', 'rm_to', 'rm_all'].forEach(clearDraft);
     save(); render();
@@ -17342,7 +17413,7 @@
   shell.addEventListener('pointerdown', e => {
     if (view !== 'day' || weekShown() || editing || aiOpen || noteEdit || taskEdit || ob) return;
     const el = e.target.closest && e.target.closest('.dblk');
-    if (!el || e.target.closest('.dtick')) return;      // ticking is not dragging
+    if (!el || e.target.closest('.dtick, .bx')) return;   // ticking is not dragging
     // A finger on a block is usually a finger scrolling the day. On a touch
     // screen a block only moves once it has been tapped and outlined; every
     // other block lets the page scroll. A mouse cannot be mistaken for a
@@ -18366,13 +18437,14 @@
 
     // re-render editor when repeat/all-day changes handled in 'change' listener below
 
+    if ((m = t('[data-bx]'))){ const [id, dk, kind] = m.dataset.bx.split('|'); blockOff(id, dk, kind); return; }
     if ((m = t('[data-editinst]'))){ const [id, dk] = m.dataset.editinst.split('|'); openEditor({ id, date: dk }); return; }
     if ((m = t('[data-gotogoal]'))){ view = 'grow'; growMode = 'goals'; openGoal = m.dataset.gotogoal; render(); return; }
     // "New event here" sits on the whole column, so it catches every click
     // inside it, including the controls on the blocks drawn on top of it.
     // Anything within a block belongs to that block and has to fall through to
     // its own handler further down. This pattern has now bitten three times.
-    if ((m = t('[data-newon]')) && !e.target.closest('.dblk, .cb, .adchip')){
+    if ((m = t('[data-newon]')) && !e.target.closest('.dblk, .cb, .adchip, .bx')){
       openEditor({ date: m.dataset.newon }); return;
     }
 
