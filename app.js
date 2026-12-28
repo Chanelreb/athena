@@ -17,7 +17,7 @@
   // KEEP IN STEP WITH version.json. The running copy compares itself against
   // that file on the server, so if the two drift the check either never fires
   // or fires forever. Both change together, every release.
-  const BUILD = '2026-12-28.11';
+  const BUILD = '2026-12-28.12';
 
   // --- Supabase client & auth ---------------------------------------------
   // The publishable key is public by design; row-level security is what keeps
@@ -9801,8 +9801,71 @@
     }
   }
   const cdDays = (c, now) => daysBetween(dayKey(now), cdNext(c, now));
-  // Hers, and the birthdays from the family room.
-  const cdEvery = () => cdAll().concat(famBirthdays(), tripDays());
+
+  /* Every countdown wears a picture. c.art is 'scene:beach', 'icon:cake' or
+     'none', and nothing at all means it is guessed from the name. A photo of
+     their own goes over the top of all of it. */
+  const CD_OWN = {
+    cake: ['Cake', '<path d="M4 20h16M5 20v-7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v7M5 15c1.2 1.2 2.3 1.2 3.5 0s2.3-1.2 3.5 0 2.3 1.2 3.5 0 2.3-1.2 3.5 0M12 11V8M12 5.5v.01"/>'],
+    tree: ['Christmas tree', '<path d="M12 3 7 10h3l-4 6h12l-4-6h3zM12 16v5M9 21h6"/>'],
+    balloon: ['Balloon', '<path d="M12 3c3.5 0 6 2.7 6 6.2S15 16 12 16s-6-3.3-6-6.8S8.5 3 12 3zM11 16l-.8 1.8h3.6L13 16M12 17.8c-1.5 1.2 1.5 2-.5 3.7"/>'],
+    rings: ['Rings', '<circle cx="9" cy="14" r="5.5"/><circle cx="15" cy="14" r="5.5"/><path d="m10 5 2-2.5L14 5l-2 2.5z"/>'],
+    ball: ['Ball', '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17M3.5 12h17M6 6c3 3 3 9 0 12M18 6c-3 3-3 9 0 12"/>'],
+    baby: ['Baby', '<circle cx="12" cy="12" r="8.5"/><path d="M9 10h.01M15 10h.01M9 14.5c1.8 1.6 4.2 1.6 6 0M12 3.5c-.5 1.5.2 2.8 2 2.5"/>'],
+    ticket: ['Ticket', '<path d="M4 7h16v3a2 2 0 0 0 0 4v3H4v-3a2 2 0 0 0 0-4zM14 7v10"/>'],
+    tent: ['Tent', '<path d="M12 5 3 20h18zM12 5l-2-2.5M12 5l2-2.5M12 13l-3.5 7M12 13l3.5 7"/>'],
+    umbrella: ['Beach umbrella', '<path d="M3.5 12a8.5 8.5 0 0 1 17 0zM12 12v6.5a2 2 0 0 1-4 0"/>']
+  };
+  const CD_BORROWED = ['heart', 'star', 'spark', 'gift', 'plane', 'car', 'music', 'cap', 'paw', 'home', 'people', 'cup', 'camera', 'leaf', 'flag', 'dumbbell', 'book'];
+  const cdIcons = () => Object.keys(CD_OWN).map(k => [k, CD_OWN[k][0], CD_OWN[k][1]]).concat(AREA_ICONS.filter(i => CD_BORROWED.indexOf(i[0]) >= 0));
+  const CD_GUESS = [['icon:cake', /birthday|b.?day|turns \d/], ['icon:tree', /christmas|xmas/], ['icon:rings', /wedding|engagement|hens|bucks/],
+    ['icon:heart', /anniversary|valentine|date night/], ['scene:snow', /\bski|snow/], ['scene:beach', /beach|holiday|bali|island|\bbay\b|coast|fiji|hawaii|resort|cruise/],
+    ['scene:country', /camp|farm|winery|river/], ['scene:mountains', /hike|hiking|trek|mountain/], ['icon:cap', /school|term\b|\buni\b|graduat|exam/],
+    ['icon:music', /concert|\bgig\b|festival/], ['icon:balloon', /party|celebrat/], ['icon:ball', /footy|football|netball|grand final|\bgame\b|\bmatch\b/],
+    ['icon:baby', /\bbaby\b|due date/], ['icon:plane', /flight|\btrip\b|travel|\bfly\b/]];
+  function cdArtKey(c){
+    if (c.art) return c.art;
+    if (c.scene) return 'scene:' + c.scene;
+    if (c.person) return 'icon:cake';
+    return (CD_GUESS.find(g => g[1].test(String(c.title || '').toLowerCase())) || ['icon:star'])[0];
+  }
+  function cdArtHTML(key, seed){
+    if (key.indexOf('scene:') === 0) return '<img class="cdn-scene" alt="" src="' + sceneURL(key.slice(6), seed) + '">';
+    const i = cdIcons().find(x => 'icon:' + x[0] === key);
+    return i ? '<i class="cdn-art" aria-hidden="true">' + RI(i[2]) + '</i>' : '';
+  }
+  // The choosing of one, on the countdown's own form.
+  function cdArtPickHTML(e){
+    const now = e.pic ? '' : cdArtKey(e);
+    const tile = (cls, key, say, inner) => '<button class="' + cls + (now === key ? ' on' : '') + '" data-cdart="' + key + '" aria-label="' + say + '" title="' + say + '" aria-pressed="' + (now === key) + '">' + inner + '</button>';
+    return '<div class="fld"><span>A picture for it</span><div class="cd-pics">' + tile('cd-pic none', 'none', 'No picture', 'None') +
+      Object.keys(SCENES).map(k => tile('cd-pic', 'scene:' + k, SCENES[k], '<img alt="" src="' + sceneURL(k, e.title) + '">')).join('') + '</div>' +
+      '<div class="rl-icons cd-icons">' + cdIcons().map(i => tile('', 'icon:' + i[0], i[1], RI(i[2]))).join('') + '</div></div>';
+  }
+  // Hers, the birthdays from the family room, and what the shared houses hold.
+  const cdEvery = () => cdAll().concat(famBirthdays(), tripDays(), sharedDays());
+  /* Read only here. A tap goes to the house it belongs to, which is the one
+     place it is changed. Inside a house, the house's own are all it shows. */
+  function sharedDays(){
+    if (roomIn() || !houseOn()) return [];
+    return houses.reduce((all, h) => {
+      const st = houseStore(h.id), at = (kind, id) => ({ id: 'hs|' + h.id + '|' + kind + '|' + id, house: h.id, from: h.name });
+      if (houseHas(h, 'countdowns')) st.countdowns.forEach(c => all.push(Object.assign({}, c, at('cd', c.id), { col: c.col || '#7FA5D2', pic: '' })));
+      if (houseHas(h, 'family')) st.family.people.filter(p => p.bday).forEach(p => all.push(Object.assign(at('fb', p.id), {
+        person: p.id, title: p.name + '\u2019s birthday', yearly: true, noYear: !p.bday.y,
+        date: (p.bday.y || 2000) + '-' + pad(p.bday.m) + '-' + pad(p.bday.d), col: tint(p.color) })));
+      if (houseHas(h, 'travel')) st.trips.forEach(t => all.push(Object.assign(at('tr', t.id), { title: t.to, date: t.start, yearly: false, col: '#7FA5D2', scene: t.scene || sceneFor(t.to) })));
+      return all;
+    }, []);
+  }
+  function openShared(cid){
+    const at = cid.split('|'), room = { cd: 'countdowns', fb: 'family', tr: 'travel' }[at[2]];
+    houseGo(at[1]); houseRoomGo(room);
+    if (!roomIn()) return;
+    if (at[2] === 'cd') cdOpen(cdFind(at[3]));
+    else if (at[2] === 'fb') famOpenPerson(at[3]);
+    else { tripOpen = at[3]; render(); }
+  }
   const cdAhead = now => cdEvery().filter(c => cdDays(c, now) >= 0)
     .sort((a, b) => cdDays(a, now) - cdDays(b, now) || a.title.localeCompare(b.title));
   const cdGone = now => cdAll().filter(c => cdDays(c, now) < 0)
@@ -9816,16 +9879,16 @@
 
   function cdCardHTML(c, now, big){
     const n = cdDays(c, now), on = cdNext(c, now), d = parseDay(on), yrs = cdYears(c, now);
-    const pic = picOf(c.pic);
-    return '<button class="cdn' + (big ? ' big' : '') + (pic ? ' haspic' : '') + (n === 0 ? ' now' : '') +
+    const pic = picOf(c.pic), art = pic ? '' : cdArtKey(c);
+    return '<button class="cdn' + (big ? ' big' : '') + (pic ? ' haspic' : '') + (art.indexOf('scene:') === 0 ? ' hasart' : '') + (n === 0 ? ' now' : '') +
       '" data-cdopen="' + c.id + '" style="--ac:' + (c.col || catColor(c.cat)) + '">' +
-      (pic ? picHTML(pic) : '') +
+      (pic ? picHTML(pic) : cdArtHTML(art, c.title)) +
       '<span class="cdn-in">' +
       (n === 0 ? '<b class="cdn-n word">Today</b>' : n === 1 ? '<b class="cdn-n word">Tomorrow</b>'
         : '<b class="cdn-n">' + n + '</b><small>sleeps</small>') +
       '<span class="cdn-t">' + esc(c.title) + '</span>' +
       '<span class="cdn-d">' + DAYS[d.getDay()] + ' ' + d.getDate() + ' ' + SHORT[d.getMonth()] +
-        (yrs > 0 ? ' \u00b7 ' + (c.person ? 'turning ' + yrs : yrs + (yrs === 1 ? ' year' : ' years')) : '') + '</span></span></button>';
+        (yrs > 0 ? ' \u00b7 ' + (c.person ? 'turning ' + yrs : yrs + (yrs === 1 ? ' year' : ' years')) : '') + (c.from ? ' \u00b7 ' + esc(c.from) : '') + '</span></span></button>';
   }
 
   function countdownsView(now){
@@ -9871,6 +9934,7 @@
       cat: cdEdit.cat, pic: cdEdit.pic || '', createdAt: cdEdit.createdAt || new Date().toISOString() };
     const at = cdAll().findIndex(c => c.id === rec.id);
     if (roomIn()) rec.col = cdEdit.col || MATE_COLOURS[cdAll().length % MATE_COLOURS.length];
+    if (cdEdit.art) rec.art = cdEdit.art;
     if (at >= 0) RS().countdowns[at] = rec; else RS().countdowns.push(rec);
     if (cdEdit.was !== rec.pic) picLet(cdEdit.was);
     save(); cdClose();
@@ -9894,7 +9958,7 @@
         '</select></label>') + '</div>' +
       '<label class="fld chk"><input id="cd_yearly" type="checkbox"' + (e.yearly ? ' checked' : '') + '>' +
         '<span>Comes round every year, like a birthday</span></label>' +
-      ownPicHTML('A picture for it', 'countdown', e, 'data-cdpic') +
+      cdArtPickHTML(e) + ownPicHTML('Or a photo of your own', 'countdown', e, 'data-cdpic') +
       (cdErr ? '<p class="ai-error">' + esc(cdErr) + '</p>' : '') +
       '<div class="modal-actions">' +
         (e.id ? '<button class="ghost danger" data-cddel="' + e.id + '">Remove</button>' : '') +
@@ -10290,7 +10354,7 @@
   const famClose = () => famOpen(null);
   function famOpenPerson(id){
     const p = id && famPerson(id), n = fam().people.length;
-    famOpen(p ? Object.assign({ kind: 'person' }, JSON.parse(JSON.stringify(p)), { was: p.pic || '' })
+    famOpen(p ? Object.assign({ kind: 'person' }, JSON.parse(JSON.stringify(p)), { facts: p.facts || [], was: p.pic || '' })
       : { kind: 'person', id: '', name: '', color: FAM_COLORS[n % FAM_COLORS.length], pic: '', was: '', bday: null, facts: [] });
   }
   function famOpenPlan(spec){
@@ -11348,7 +11412,7 @@
   const tripNight = t => Math.max(0, daysBetween(t.start, t.end || t.start));
   const tripAhead = dk => trips().filter(t => (t.end || t.start) >= dk).sort((a, b) => a.start.localeCompare(b.start));
   // They count down with everything else.
-  const tripDays = () => trips().map(t => ({ id: 'trip:' + t.id, title: t.to, date: t.start, yearly: false, col: '#7FA5D2', trip: t.id }));
+  const tripDays = () => trips().map(t => ({ id: 'trip:' + t.id, title: t.to, date: t.start, yearly: false, col: '#7FA5D2', trip: t.id, scene: t.scene || sceneFor(t.to), pic: t.pic || '' }));
   const tripWords = (t, dk) => { const n = daysBetween(dk, t.start); return n > 1 ? n + ' sleeps' : n === 1 ? 'Tomorrow' : n === 0 ? 'Today' : (t.end || t.start) >= dk ? 'Day ' + (1 - n) : 'Been'; };
   const tripDates = t => goalDate(t.start) + (t.end && t.end !== t.start ? ' to ' + goalDate(t.end) : '');
   // How far through the wait. Booked and leaving the same day is already there.
@@ -14773,9 +14837,18 @@
   // On Today and Home: only what was given to this person, or what they took on.
   function houseTodayHTML(now){
     const list = houseSort(houseMine(now), now);
-    if (!list.length) return '';
+    // Shared birthdays, dates and trips in the next six weeks, soonest first.
+    const soon = sharedDays().filter(c => cdDays(c, now) >= 0 && cdDays(c, now) <= 42).sort((a, b) => cdDays(a, now) - cdDays(b, now));
+    if (!list.length && !soon.length) return '';
     return '<section class="hz-card hz-today"><h3>From your <em>houses</em></h3>' + list.slice(0, 8).map(x => houseTaskRow(x, now, true)).join('') +
-      (list.length > 8 ? '<p class="hz-small">And ' + (list.length - 8) + ' more in your houses.</p>' : '') + '</section>';
+      (list.length > 8 ? '<p class="hz-small">And ' + (list.length - 8) + ' more in your houses.</p>' : '') +
+      soon.slice(0, 5).map(c => houseDateRow(c, now)).join('') + '</section>';
+  }
+  function houseDateRow(c, now){
+    const n = cdDays(c, now), d = parseDay(cdNext(c, now)), key = cdArtKey(c);
+    return '<button class="hz-date" data-cdopen="' + c.id + '" style="--ac:' + c.col + '">' + (cdArtHTML(key.indexOf('scene:') === 0 ? 'icon:plane' : key) || '<i class="cdn-art"></i>') +
+      '<span><b>' + esc(c.title) + '</b><small>' + esc(c.from) + ' \u00b7 ' + DAYS[d.getDay()] + ' ' + d.getDate() + ' ' + SHORT[d.getMonth()] + '</small></span>' +
+      '<em>' + (n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : n + ' sleeps') + '</em></button>';
   }
   const addRow = (id, what, holder) => '<div class="fm-add"><input id="' + id + '" type="text" maxlength="' + (id === 'hz_item' ? 200 : 140) + '" autocomplete="off" placeholder="' + holder +
     '" aria-label="' + holder + '"><button class="go" data-hz="' + what + '">Add</button></div>';
@@ -15638,7 +15711,7 @@
     /* Not the family room, unless its own switch says so. Everything it is
        allowed to say comes from famBrief and nowhere else. */
     famBrief(now).forEach(x => L.push(x));
-    const counting = cdAhead(now).filter(c => !c.person);
+    const counting = cdAhead(now).filter(c => !c.person && !c.house);
     if (counting.length){
       L.push('');
       L.push('Counting down to (read only, you cannot change these):');
@@ -18778,10 +18851,11 @@
       return;
     }
     if (t('[data-cdnew]')){ cdOpen(null); return; }
+    if ((m = t('[data-cdart]'))){ const v = m.dataset.cdart; cdSync(); picSwap(cdEdit, ''); cdEdit.art = v; render(); return; }
     if ((m = t('[data-cdopen]'))){
       const cid = m.dataset.cdopen;
       // A birthday belongs to a person, so that is what opens.
-      if (cid.indexOf('fb_') === 0) famOpenPerson(cid.slice(3)); else if (cid.indexOf('trip:') === 0){ goRoom('travel'); tripOpen = cid.slice(5); render(); } else cdOpen(cdFind(cid));
+      if (cid.indexOf('hs|') === 0) openShared(cid); else if (cid.indexOf('fb_') === 0) famOpenPerson(cid.slice(3)); else if (cid.indexOf('trip:') === 0){ goRoom('travel'); tripOpen = cid.slice(5); render(); } else cdOpen(cdFind(cid));
       return;
     }
     if ((m = t('[data-fmperson]'))){ famOpenPerson(m.dataset.fmperson); return; }

@@ -49,7 +49,7 @@ ok('nobody in particular is written into the app', shown.match(/Chanel|\bMesh\b|
 
 // ---- kept from the assistant ----
 const brief = app.slice(app.indexOf('/* Not the family room,'), app.indexOf("L.push('Goals:')"));
-ok('the assistant is sent no birthdays', /filter\(c => !c\.person\)/.test(brief), true);
+ok('the assistant is sent no birthdays, and nothing from a shared house', /filter\(c => !c\.person && !c\.house\)/.test(brief), true);
 ok('and nothing else reads the room outside its own screens',
   (app.slice(0, start) + app.slice(start + room.length)).match(/fam\(\)\.(plans|facts)/g), null);
 

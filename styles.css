@@ -4903,3 +4903,25 @@
 
   /* The house switch keeps its height when the menu is long */
   #ath-house .hz-rail { flex: 0 0 auto; }
+
+  /* A picture on every countdown */
+  #soft-app .cdn { position: relative; overflow: hidden; }
+  #soft-app .cdn-art { position: absolute; top: 16px; right: 16px; width: 72px; height: 72px; color: color-mix(in srgb, var(--ac) 66%, var(--text)); opacity: .8; pointer-events: none; }
+  #soft-app .cdn-art svg { width: 100%; height: 100%; stroke-width: 1.2; display: block; }
+  #soft-app .cdn.big .cdn-art { width: 104px; height: 104px; }
+  #soft-app .cdn.low .cdn-art { width: 36px; height: 36px; top: calc(50% - 18px); right: 14px; }
+  /* Scenery sits above the words and fades into the card, so nothing is drawn through a number */
+  #soft-app .cdn.hasart img.cdn-scene { bottom: auto; height: 56%; -webkit-mask-image: linear-gradient(to bottom, #000 55%, transparent); mask-image: linear-gradient(to bottom, #000 55%, transparent); pointer-events: none; }
+  #soft-app .cdn.hasart .cdn-in { position: relative; z-index: 1; }
+  #soft-app .cdn-grid .cdn.hasart { min-height: 232px; }
+  #soft-app .cdn.low.hasart img.cdn-scene { left: auto; right: 0; width: 44%; height: 100%; -webkit-mask-image: linear-gradient(to left, #000 45%, transparent); mask-image: linear-gradient(to left, #000 45%, transparent); }
+  #soft-app .cd-icons { margin-top: 8px; }
+  #soft-app .cd-icons button.on { border-color: var(--live); color: var(--text); }
+  #soft-app .rl-icons.cd-icons button.on { background: var(--blush); }
+  #soft-app .hz-date { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 8px 2px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+  #soft-app .hz-date .cdn-art { position: static; flex: 0 0 26px; width: 26px; height: 26px; opacity: 1; }
+  #soft-app .hz-date .cdn-art svg { stroke-width: 1.6; }
+  #soft-app .hz-date span { flex: 1; min-width: 0; }
+  #soft-app .hz-date b { display: block; font-weight: 500; font-size: 14.5px; overflow-wrap: anywhere; }
+  #soft-app .hz-date small { display: block; color: var(--dim); font-size: 12px; }
+  #soft-app .hz-date em { font-style: normal; font-size: 13px; color: var(--dim); white-space: nowrap; }
