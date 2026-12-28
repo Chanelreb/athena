@@ -37,7 +37,7 @@ ok('a phone is not given the two it already has buttons for', Object.keys(make({
 ok('no family yet, no gap where one would be', ids(make({ profile: {}, categories: [] }).homeLayout()).includes('family'), false);
 ok('and there it is once there is', ids(make({ profile: {}, categories: [] }, false, [], [1]).homeLayout()).includes('family'), true);
 
-ok('an area with the same name as a block is told apart', make({ profile: {}, categories: [{ id: 'f', label: 'Family' }] }).homeBlocks()['area:f'].label, 'Family area');
+ok('an area with the same name as a block is told apart', make({ profile: {}, categories: [{ id: 'f', label: 'Family' }] }).homeBlocks()['area:f'].label, 'Family (your own)');
 
 // ---- layouts nobody would make on purpose ----
 const odd = l => make({ profile: { home: { big: l, v: { big: 2 } } }, categories: cats }).homeLayout();

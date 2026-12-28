@@ -17,7 +17,7 @@
   // KEEP IN STEP WITH version.json. The running copy compares itself against
   // that file on the server, so if the two drift the check either never fires
   // or fires forever. Both change together, every release.
-  const BUILD = '2026-12-28.4';
+  const BUILD = '2026-12-28.5';
 
   // --- Supabase client & auth ---------------------------------------------
   // The publishable key is public by design; row-level security is what keeps
@@ -514,11 +514,12 @@
       // Cloud is the source of truth.
       S = Object.assign(blank(), JSON.parse(remote));
       lsSet(KEY, remote);                            // refresh offline cache
-    } else if (localRaw){
+    } else if (localRaw && (!cloud || deviceMine)){
       // No cloud copy yet — adopt what's on this device...
       S = Object.assign(blank(), JSON.parse(localRaw));
       if (cloud) save();                             // ...and migrate it up to the account
     }
+    else if (localRaw) lsSet(KEY + ':unclaimed', localRaw);
     // else: genuinely a brand-new account, confirmed against the cloud. Leave it
     // empty and not onboarded so setup runs. Nothing is saved until setup ends.
     if (!S.profile) S.profile = blank().profile;
@@ -526,6 +527,41 @@
     migrateNoteTags();
     healOrphanNotes();
   }
+  /* ---- whose copy is on this device ----
+     A computer or a tablet can be shared. The copy kept here belongs to
+     whoever saved it, so when somebody else signs in it is set aside under its
+     owner's name: never shown to them, never uploaded as theirs, and not lost. */
+  const OWNER = 'athena:owner';
+  let deviceMine = false;       // the copy here is known to be this account's
+  function claimDevice(){
+    if (!cloud || !session) return false;
+    const me = session.user.id, was = lsGet(OWNER) || '';
+    deviceMine = was === me;
+    lsSet(OWNER, me);
+    if (!was || was === me) return false;
+    try {
+      const theirs = localStorage.getItem(KEY), mine = localStorage.getItem(KEY + ':' + me);
+      if (theirs) localStorage.setItem(KEY + ':' + was, theirs);
+      if (mine) localStorage.setItem(KEY, mine); else localStorage.removeItem(KEY);
+      // These are all fetched or worked out again.
+      [CAL_KEY, TIMER_KEY, SNAP_KEY, PLOG_KEY].forEach(k => localStorage.removeItem(k));
+    } catch(_){}
+    return true;
+  }
+  // Signing out stops this device being nudged about the account it is leaving.
+  async function signOutHere(){
+    if (savePending) await new Promise(r => setTimeout(r, 900));
+    const quietly = async () => {
+      const reg = await navigator.serviceWorker.getRegistration();
+      const sub = reg && await reg.pushManager.getSubscription();
+      if (!sub) return;
+      await sb.from('push_subs').delete().eq('user_id', session.user.id).eq('device', deviceId());
+      await sub.unsubscribe();
+    };
+    try { await Promise.race([quietly(), new Promise(r => setTimeout(r, 3000))]); } catch(_){}
+    try { await sb.auth.signOut(); } catch(_){}
+  }
+
   let tm = null;
   let savePending = false;
   // Set when the cloud refused a write because another device got there
@@ -4461,7 +4497,7 @@
     const l = oldFolders();
     let torn = [];
     let h = '<div class="modal-back" data-tidyclose></div><div class="modal sit tidy"><div class="modal-h">One set of folders</div>' +
-      '<p class="ai-intro">Your note folders are moving in with the areas in your menu. Say where each one belongs. Nothing is deleted.</p>';
+      '<p class="ai-intro">Your note folders are moving in with the rooms in your menu. Say where each one belongs. Nothing is deleted.</p>';
     l.forEach(f => {
       const v = tidy.to[f.id], n = oldNotes(f).length, opt = (x, t) => '<option value="' + esc(x) + '"' + (x === v ? ' selected' : '') + '>' + esc(t) + '</option>';
       torn = torn.concat(tidyTorn(f).map(x => ({ n: x, f: f })));
@@ -4471,7 +4507,7 @@
           (subsOf(c.id).some(s => tagKey(s.label) === tagKey(cleanFolder(f.name))) ? '' : opt('in:' + c.id, c.label + ' \u203a ' + f.name + ' (new)')) +
           subsOf(c.id).map(s => opt('to:' + c.id + '|' + s.id, c.label + ' \u203a ' + s.label)).join('') +
           opt('to:' + c.id, c.label + ' itself') + '</optgroup>').join('') +
-        '<optgroup label="Somewhere else">' + opt('own', 'An area of its own') + opt('none', n ? 'Not filed, tagged ' + f.name : 'Nowhere, it is empty') + '</optgroup></select></label>';
+        '<optgroup label="Somewhere else">' + opt('own', 'A room of its own') + opt('none', n ? 'Not filed, tagged ' + f.name : 'Nowhere, it is empty') + '</optgroup></select></label>';
     });
     if (torn.length) h += '<div class="rvbar-h">In two places at once</div><p class="setnote">Each note lives in one place now. Which is right?</p>' + torn.map(x => {
       const p = tidy.pick[x.n.id], b = (k, t) => '<button data-tidypick="' + esc(x.n.id) + '|' + k + '" aria-pressed="' + (p === k) + '" class="' + (p === k ? 'on' : '') + '">' + esc(t) + '</button>';
@@ -5240,7 +5276,7 @@
     let h = '', old = oldFolders();
     if (old.length) h += '<div class="fldtidy"><p><b>Your note folders and your menu can be one thing now.</b> ' +
       (old.length === 1 ? old[0].name + ' needs' : old.slice(0, 3).map(f => esc(f.name)).join(', ') + (old.length > 3 ? ' and ' + (old.length - 3) + ' more need' : ' need')) +
-      ' a home in your areas.</p><button class="go" data-tidyopen>Sort them out</button></div>';
+      ' a home in your rooms.</p><button class="go" data-tidyopen>Sort them out</button></div>';
     const rows = (S.categories || []).map(c => {
       const l = notesIn(c.id, live), subs = subsOf(c.id).map(s => [c.id + '|' + s.id, 0]).map(x => [x[0], notesIn(x[0], live).length]);
       subs.filter(x => !x[1]).forEach(x => none.push(x[0]));
@@ -5272,7 +5308,7 @@
     return h;
   }
   const folderInto = on => (S.categories || []).map(c => '<option value="' + esc(c.id) + '"' + (c.id === on ? ' selected' : '') + '>Inside ' + esc(c.label) + '</option>').join('') +
-    '<option value="+own"' + (on === '+own' || !(S.categories || []).length ? ' selected' : '') + '>An area of its own</option>';
+    '<option value="+own"' + (on === '+own' || !(S.categories || []).length ? ' selected' : '') + '>A room of its own</option>';
 
   function notesView(now){
     const q = noteSearch.trim().toLowerCase();
@@ -8983,7 +9019,7 @@
   let areaSub = null;        // the part of the area being looked at, or all of it
   let subName = null;        // { cid, id } while one is being named; id '' is a new one
   const subForm = () => '<div class="ar-naming"><input id="ar_subname" type="text" maxlength="' + SUB_MAX + '" autocomplete="off" ' +
-      'placeholder="' + (subName.id ? '' : 'Kids, school, recipes') + '" aria-label="Name of the sub area" value="' +
+      'placeholder="' + (subName.id ? '' : 'Kids, school, recipes') + '" aria-label="Name of the sub room" value="' +
       esc((subsOf(subName.cid).find(s => s.id === subName.id) || {}).label || '') + '">' +
     '<button class="go" data-subsave>' + (subName.id ? 'Rename' : 'Add') + '</button><button class="ghost" data-subcancel>Cancel</button></div>';
   function subsBarHTML(cid, sid, now){
@@ -8994,10 +9030,10 @@
         const n = areaTasks(cid, now, s.id).length + areaNotes(cid, s.id).length;
         return '<button class="' + (sid === s.id ? 'on' : '') + '" data-arsub="' + s.id + '" aria-pressed="' + (sid === s.id) + '">' + esc(s.label) + (n ? ' <i>' + n + '</i>' : '') + '</button>';
       }).join('') +
-      '<button class="new" data-subname="' + esc(cid) + '|">+ Add a sub area</button></div>' +
+      '<button class="new" data-subname="' + esc(cid) + '|">+ Add a sub room</button></div>' +
       (sid ? '<p class="ar-subedit"><button class="linkish" data-subname="' + esc(cid) + '|' + sid + '">Rename</button> <button class="linkish" data-subdel="' + esc(cid) + '|' + sid + '">Remove</button> ' +
-        '<button class="linkish" data-afown="' + esc(cid) + '|' + sid + '">Make it its own area</button></p>'
-        : S.categories.length > 1 ? '<p class="ar-subedit"><button class="linkish" data-afmove="' + esc(cid) + '">Put this inside another area</button></p>' : '');
+        '<button class="linkish" data-afown="' + esc(cid) + '|' + sid + '">Make it its own room</button></p>'
+        : S.categories.length > 1 ? '<p class="ar-subedit"><button class="linkish" data-afmove="' + esc(cid) + '">Put this inside another room</button></p>' : '');
   }
   function subSave(){
     const el = document.getElementById('ar_subname'), name = ((el || {}).value || '').trim().replace(/\s+/g, ' ').slice(0, SUB_MAX);
@@ -9105,7 +9141,7 @@
       .filter(x => x[0]).map(x => x[0] + ' ' + x[1] + (x[0] === 1 ? '' : 's'));
     return head('Put ' + esc(c.label) + ' inside ' + esc(d) + '?') +
       '<p class="af-say">' + (has.length ? 'Everything in it comes too: ' + has.join(', ') + '.' : 'There is nothing in it yet.') +
-        ((c.subs || []).length ? ' Its own sub areas (' + c.subs.map(s => esc(s.label)).join(', ') + ') will sit beside it in ' + esc(d) + '.' : '') + '</p>' +
+        ((c.subs || []).length ? ' Its own sub rooms (' + c.subs.map(s => esc(s.label)).join(', ') + ') will sit beside it in ' + esc(d) + '.' : '') + '</p>' +
       '<p class="setnote">It leaves the menu as a heading of its own and takes on the colour of ' + esc(d) + '. ' +
         (n(S.events, 'cat') ? 'Its calendar blocks keep offering only its own tasks. ' : '') + 'You can take it back out whenever you like.</p>' +
       '<div class="modal-actions"><span style="flex:1"></span><button class="ghost" data-afclose>Cancel</button><button class="go" data-afgo>Move it in</button></div></div>';
@@ -9120,7 +9156,7 @@
   }
   function subMoveGo(cid, sid, to){
     const s = subsOf(cid).find(x => x.id === sid); if (!s) return;
-    markUndo(to === '+own' ? s.label + ' is an area of its own' : s.label + ' is now inside ' + areaName(to));
+    markUndo(to === '+own' ? s.label + ' is a room of its own' : s.label + ' is now inside ' + areaName(to));
     undoState.back = 'areas:' + cid + '|' + sid;
     const at = subTo(cid, sid, to);
     save(); if (at) goRoom('areas:' + at[0] + (at[1] ? '|' + at[1] : '')); else render();
@@ -9149,7 +9185,7 @@
     af.on = true; tugging = null;
     const g = document.createElement('div'); g.className = 'af-ghost'; g.textContent = af.label; shell.appendChild(g); af.ghost = g;
     if (af.sid){
-      const d = document.createElement('div'); d.id = 'ath-drop'; d.textContent = 'Drop here to make it an area of its own'; shell.appendChild(d);
+      const d = document.createElement('div'); d.id = 'ath-drop'; d.textContent = 'Drop here to make it a room of its own'; shell.appendChild(d);
     }
     shell.classList.add('af-on');
     if (af.touch) buzz(12);
@@ -9218,12 +9254,12 @@
     return '<section class="fm-subs">' + hmHead('Inside', esc(famName())) +
       (subName && subName.cid === cid ? subForm() : '<div class="fm-tiles">' + subsOf(cid).map((s, i) =>
         '<button class="fm-tile t' + (i % 4) + '" data-room="areas:' + esc(cid) + '|' + s.id + '"><b>' + esc(s.label) + '</b><small>' + esc(subLine(cid, s.id, now)) + '</small></button>').join('') +
-        '<button class="fm-tile add" data-subname="' + esc(cid) + '|"><b>+ Add a sub area</b><small>' + (subsOf(cid).length ? 'tasks and notes together' : 'like kids, school or recipes') + '</small></button></div>') + '</section>';
+        '<button class="fm-tile add" data-subname="' + esc(cid) + '|"><b>+ Add a sub room</b><small>' + (subsOf(cid).length ? 'tasks and notes together' : 'like kids, school or recipes') + '</small></button></div>') + '</section>';
   }
 
   function areasView(now){
     const cats = S.categories || [];
-    if (!cats.length) return '<p class="ai-intro">No areas yet. Add one in settings.</p>';
+    if (!cats.length) return '<p class="ai-intro">No rooms yet. Add one in settings.</p>';
     const cid = cats.some(c => c.id === areaCat) ? areaCat
       : cats.slice().sort((x, y) => areaWeight(y.id, now) - areaWeight(x.id, now))[0].id;
 
@@ -9298,12 +9334,12 @@
     const words = areaNotes(cid, sid), upTo = sid ? words.length : 8;
     if (!body && !words.length) body = '<p class="ar-empty">Nothing in ' + esc(where) + ' yet. ' +
       'Add something above. Give it a cadence and it becomes one of the things ' +
-      'this area is measured by.</p>';
+      'this room is measured by.</p>';
     body += '<h3 class="ar-h">Notes</h3>' + words.slice(0, upTo).map(n => {
       const first = n.kind === 'list' ? (n.items || []).length + ' on the list' : n.title ? String(n.body || '').split('\n').map(s => s.trim()).find(Boolean) || '' : '';
       return '<div class="ar-row"><button class="ar-t wide" data-noteopen="' + esc(n.id) + '"><span class="ar-n">' + esc(noteHeadline(n) || 'A photo') + '</span>' +
         small([first.slice(0, 80), part(n)]) + '</button></div>';
-    }).join('') + (words.length > upTo ? '<p class="ar-empty">And ' + (words.length - upTo) + ' more. Choose a sub area above to see them.</p>' : '') +
+    }).join('') + (words.length > upTo ? '<p class="ar-empty">And ' + (words.length - upTo) + ' more. Choose a sub room above to see them.</p>' : '') +
       '<button class="linkish ar-note" data-arnote="' + esc(cid) + (sid ? '|' + sid : '') + '">+ Add a note to ' + esc(where) + '</button>';
 
     L += body;
@@ -9311,7 +9347,7 @@
     let R = areaSlipHTML(com, now);
     R += com.map(c => areaStripHTML(c, cid, now)).join('');
     R += areaChartsHTML(cid, now, sid);
-    if (!R) R = '<p class="ar-empty">Once this area has something that repeats, ' +
+    if (!R) R = '<p class="ar-empty">Once this room has something that repeats, ' +
       'its run turns up here.</p>';
 
     return h + '<div class="ar-wrap" style="--ac:' + catColor(cid) + '">' +
@@ -9340,7 +9376,7 @@
     ['home', 'Home'], ['day', 'Today'], ['calendar', 'Calendar'], ['tasks', 'Tasks'],
     ['you', 'You'], ['family', 'Family'],
     // Everybody's own areas go here, where they belong: with their people.
-    ['vision', 'Vision board'], ['countdowns', 'Countdowns'], ['travel', 'Travel'], ['money', 'Money'], ['notes', 'Notes'], ['areas', 'All areas']
+    ['vision', 'Vision board'], ['countdowns', 'Countdowns'], ['travel', 'Travel'], ['money', 'Money'], ['notes', 'Notes'], ['areas', 'All rooms']
   ];
   const GROW_ROOMS = ['goals', 'habits', 'routines', 'commitments', 'shelf'];
   // These own the whole screen: no schedule beside them, no scratchpad, and
@@ -9364,7 +9400,7 @@
     const all = [];
     ROOMS.forEach(r => {
       if (r[0] === 'vision') (S.categories || []).forEach(c => all.push({ id: 'area:' + c.id,
-        label: heads.indexOf(plain(c.label)) >= 0 ? c.label + ' area' : c.label || 'Unnamed',
+        label: heads.indexOf(plain(c.label)) >= 0 ? c.label + ' (your own)' : c.label || 'Unnamed',
         icon: '<i class="hs-mark" style="--ac:' + catColor(c.id) + '">' + esc((c.label || '?').trim().charAt(0).toUpperCase()) + '</i>',
         off: twice.indexOf(plain(c.label)) >= 0 }));
       all.push({ id: r[0], label: r[0] === 'family' ? famName() : r[1], icon: ROOM_ICON[r[0]], off: r[0] === 'areas' });
@@ -9430,6 +9466,7 @@
     vision: RI('<rect x="4" y="5" width="16" height="14" rx="3"/><circle cx="9" cy="10" r="1.600"/><path d="m5 17 4.500-4 3 2.500 3-3L20 17"/>'),
     travel: RI('<path d="M20.500 4.500c-1-1-2.600-.8-3.600.2L13.500 8 5.500 5.800 4 7.300l6.300 3.900-3.200 3.300-2.600-.4L3.200 15.400l3.500 1.900 1.900 3.500 1.300-1.300-.4-2.600 3.300-3.200L16.700 20l1.500-1.500L16 10.500l3.400-3.400c1-1 2.100-1.600 1.100-2.600z"/>'),
     money: RI('<path d="M7.500 7.500h9M8.500 4h7v3.500l2 2.500v7.500a2.500 2.500 0 0 1-2.500 2.500H9a2.500 2.500 0 0 1-2.500-2.500V10l2-2.500z"/><path d="M6.500 14q2.700-1.700 5.500 0t5.500 0"/>'),
+    meals: RI('<path d="M7 3v5a2 2 0 0 0 4 0V3M9 3v18M17 21V3c-2.200 1-3.200 3.600-3.200 8H17"/>'),
     countdowns: RI('<path d="M7 4h10M7 20h10M8 4c0 5 8 6 8 11v5M16 4c0 5-8 6-8 11v5"/>')
   };
 
@@ -9480,6 +9517,7 @@
        every other room gets the names. */
     el.classList.toggle('slim', !out && !soloRoom() && hasSched() && window.innerWidth < 1500);
     el.innerHTML = '<div class="hs-brand">' + HELM + '<b>' + hqName() + ' <em>HQ</em></b></div>' +
+      (houseOn() ? '<button class="hz-rail" data-hz="list">My House <em>\u25be</em>' + (myInvites.length ? '<i>' + myInvites.length + '</i>' : '') + '</button>' : '') +
       // A phone has Ask under the thumb already.
       (out ? '' : '<button class="hs-ask" data-houseask title="Ask Athena">' + HELM + '<span>Ask Athena</span></button>') +
       '<div class="hs-g">' + shown.map(row).join('') + '</div>' +
@@ -9656,7 +9694,7 @@
     return '<div class="modal-back" data-mnclose></div><div class="modal mn-modal"><div class="modal-h">Your menu</div>' +
       '<div class="mn-add"><input id="mn_new" type="text" maxlength="24" autocomplete="off" aria-label="New heading" placeholder="Business, Trips, Study\u2026">' +
         '<button class="go" data-mnadd>Add</button></div>' +
-      '<p class="ai-howto">A heading you add is an area of its own, with its own tasks, habits and goals. You can rename or recolour it in Settings.</p>' +
+      '<p class="ai-howto">A heading you add is a room of its own, with its own tasks, habits and goals. You can rename or recolour it in Settings.</p>' +
       '<ul class="mn-list">' + l.map((x, i) => '<li class="' + (x.off ? 'off' : '') + '">' + x.icon + '<b>' + esc(x.label) + '</b>' +
         (x.id === 'home' ? '<small>Always there</small>' : '<button class="mn-flip" data-mnflip="' + esc(x.id) + '" aria-pressed="' + !x.off + '" aria-label="' +
           (x.off ? 'Show ' : 'Hide ') + esc(x.label) + '">' + (x.off ? 'Show' : 'Hide') + '</button>') +
@@ -9794,7 +9832,7 @@
       '<label class="fld"><span>What is it</span><input id="cd_title" type="text" autocomplete="off" maxlength="80" ' +
         'placeholder="A trip, a birthday, the big day" value="' + esc(e.title) + '"></label>' +
       '<div class="fld two"><label><span>When</span><input id="cd_date" type="date" value="' + esc(e.date) + '"></label>' +
-      '<label><span>Area</span><select id="cd_cat">' + S.categories.map(c =>
+      '<label><span>Room</span><select id="cd_cat">' + S.categories.map(c =>
         '<option value="' + esc(c.id) + '"' + (c.id === e.cat ? ' selected' : '') + '>' + esc(c.label) + '</option>').join('') +
         '</select></label></div>' +
       '<label class="fld chk"><input id="cd_yearly" type="checkbox"' + (e.yearly ? ' checked' : '') + '>' +
@@ -11395,7 +11433,7 @@
     const opt = (v, label) => '<option value="' + esc(v) + '"' + (on === v ? ' selected' : '') + '>' + esc(label) + '</option>';
     // The trips still to come, and whichever one is already chosen.
     const today = dayKey(clock()), going = (S.trips || []).filter(t => (t.end || t.start) >= today || on === 'room:travel|' + t.id).sort((p, q) => p.start.localeCompare(q.start));
-    return '<optgroup label="Areas">' + catOpts(on) + '</optgroup><optgroup label="Rooms">' + rooms.map(r =>
+    return '<optgroup label="Rooms">' + catOpts(on) + rooms.map(r =>
       opt('room:' + r, roomLabel(r)) + (r === 'travel' ? going.map(t => opt('room:travel|' + t.id, roomLabel(r) + ' \u203a ' + t.to)).join('') : '')).join('') + '</optgroup>';
   }
   // Puts a task where the picker says.
@@ -11506,7 +11544,7 @@
       count: { label: 'Countdown', w: 1, h: 2, bare: 1, html: hwCount },
       climb: { label: 'The climb', w: 1, h: 2, html: hwClimb },
       scratch: { label: 'Scratchpad', w: 1, h: 3, grow: parkOpen !== null || parkEdit !== null, html: hwScratch },
-      areas: { label: 'All your areas', w: 1, h: 2, bare: 1, html: hwAreas },
+      areas: { label: 'All your rooms', w: 1, h: 2, bare: 1, html: hwAreas },
       quick: { label: 'Quick buttons', w: 1, h: 1, bare: 1, grow: 1, html: hwQuick },
       vision: { label: 'Vision board', w: 1, h: 2, bare: 1, html: hwVision },
       note: { label: 'Pinned note', w: 1, h: 2, tint: 'butter', html: hwNote },
@@ -11516,7 +11554,7 @@
     if (paned()){ delete all.ask; delete all.scratch; }
     const names = Object.keys(all).map(k => all[k].label.trim().toLowerCase());
     (S.categories || []).forEach(c => { all['area:' + c.id] = {
-      label: names.indexOf(String(c.label || '').trim().toLowerCase()) >= 0 ? c.label + ' area' : c.label || 'Unnamed', w: 1, h: 2, ac: catColor(c.id),
+      label: names.indexOf(String(c.label || '').trim().toLowerCase()) >= 0 ? c.label + ' (your own)' : c.label || 'Unnamed', w: 1, h: 2, ac: catColor(c.id),
       html: (now, w, h) => hwArea(c, now, h) }; });
     return all;
   }
@@ -12933,7 +12971,7 @@
   function paintPanels(){
     const L = document.getElementById('ath-left'), R = document.getElementById('ath-right');
     if (!L || !R) return;
-    const busy = loadFailed || bootBroken || ob || needsOnboarding() || (cloud && !session);
+    const busy = loadFailed || bootBroken || ob || needsOnboarding() || (cloud && !session) || inHouse() || !!(houseKnock && knockHTML());
     if (panelsOn() || busy) moreOpen = false;
     paintHouse(!busy && (panelsOn() || moreOpen || !!(tugging && tugging.on)));
     // Seven days side by side is a different job from one day, and it needs
@@ -13895,11 +13933,311 @@
     el.appendChild(b); el.appendChild(p); el.appendChild(btn);
   }
 
+  /* ---------- shared houses ----------
+     My House is S, as ever. A shared house lives in the database row by row
+     (houses.sql) and never in S, and it draws its own screen, so nothing of
+     one can turn up in the other. Stage 2: making, inviting, joining,
+     switching and leaving. Its tasks, notes and rooms come next. */
+  let houseId = '';            // '' is My House
+  let houses = [], houseMates = [], houseInvites = [], myInvites = [];
+  let houseSheet = null;       // { kind: 'list' | 'new' | 'manage' | 'send', ... }
+  let houseBusy = false, houseErr = '', houseDown = false, houseKnock = '', houseSeen = '';
+  const HOUSE_ROOMS = [['family', 'Family'], ['meals', 'Meals'], ['countdowns', 'Countdowns'], ['travel', 'Travel']];
+  const MATE_COLOURS = ['#A25F5F', '#4F7D6B', '#6B6AA8', '#A87B3F', '#4C7A99', '#8C5A86', '#5F7F46', '#B0603F'];
+  const houseKept = k => { try { return sessionStorage.getItem('athena:' + k) || ''; } catch(_){ return ''; } };
+  const houseKeep = (k, v) => { try { sessionStorage.setItem('athena:' + k, v); } catch(_){} };
+  const houseOn = () => !!(cloud && session);
+  const houseNow = () => houses.find(h => h.id === houseId) || null;
+  const inHouse = () => houseOn() && !!houseNow();
+  const matesOf = id => houseMates.filter(m => m.house_id === id).sort((p, q) => String(p.joined_at).localeCompare(String(q.joined_at)));
+  const mateName = m => m.display_name || (m.user_id === session.user.id ? 'You' : 'Someone');
+  const iMade = h => !!(h && session && h.made_by === session.user.id);
+  const myName = () => ((S.profile && S.profile.name) || '').trim();
+  const faceHTML = (m, i) => '<i class="hz-av" style="background:' + MATE_COLOURS[i % MATE_COLOURS.length] + '" title="' + esc(mateName(m)) + '">' +
+    esc((mateName(m).trim().charAt(0) || '?').toUpperCase()) + '</i>';
+  const facesHTML = id => '<span class="hz-faces">' + matesOf(id).slice(0, 5).map(faceHTML).join('') + '</span>';
+  const roomNames = h => ['Tasks', 'Notes'].concat(HOUSE_ROOMS.filter(r => (h.rooms || []).indexOf(r[0]) >= 0).map(r => r[1]));
+  const must = r => { if (r && r.error) throw r.error; return r ? r.data : null; };
+  // Messages the database raises on purpose are written for a person to read.
+  const houseSays = e => e && e.code === 'P0001' && e.message ? e.message
+    : 'That did not work. Check your connection and try again.';
+
+  async function housesLoad(quiet){
+    if (!houseOn()) return;
+    try {
+      const got = await Promise.all([
+        sb.from('houses').select('id,name,rooms,made_by,created_at'),
+        sb.from('house_members').select('house_id,user_id,display_name,colour,joined_at'),
+        sb.rpc('my_invites')
+      ]);
+      const list = (must(got[0]) || []).slice().sort((p, q) => String(p.created_at).localeCompare(String(q.created_at)));
+      const mates = must(got[1]) || [];
+      const mine = must(got[2]) || [];
+      // Only the maker is allowed to see who has been asked.
+      const sent = list.some(iMade) ? must(await sb.from('house_invites').select('id,house_id,email,expires_at')) || [] : [];
+      houses = list; houseMates = mates; myInvites = mine; houseInvites = sent; houseDown = false;
+      if (houseId && !houseNow()){ houseId = ''; houseKeep('house', ''); if (houseSheet && houseSheet.kind === 'manage') houseSheet = { kind: 'list', note: 'You are not in that house any more.' }; }
+      else if (!houseId && houseKept('house') && houses.some(h => h.id === houseKept('house'))) houseId = houseKept('house');
+    } catch (_){ houseDown = true; }
+    // An invitation takes the screen, but never out from under somebody who is
+    // in the middle of something. Setting up counts as being at the door.
+    const later = houseKept('later').split(',');
+    const waiting = myInvites.find(i => later.indexOf(i.invite_id) < 0);
+    if (!waiting) houseKnock = '';
+    else if (!houseKnock && (ob || needsOnboarding() || !userBusy())) houseKnock = waiting.invite_id;
+    const seen = JSON.stringify([houses, houseMates, houseInvites, myInvites, houseDown, houseId, houseKnock]);
+    if (seen !== houseSeen){ houseSeen = seen; if (!quiet) render(); }
+  }
+  if (typeof window !== 'undefined'){
+    const again = () => { if (!document.hidden && started) housesLoad(); };
+    document.addEventListener('visibilitychange', again);
+    window.addEventListener('focus', again);
+    window.addEventListener('online', again);
+    setInterval(again, 60 * 1000);
+  }
+
+  async function houseDo(work){
+    if (houseBusy) return;
+    houseBusy = true; houseErr = ''; render();
+    try { await work(); } catch (e){ houseErr = houseSays(e); }
+    await housesLoad(true);
+    houseBusy = false; render();
+  }
+  function houseGo(id){
+    houseId = id && houses.some(h => h.id === id) ? id : '';
+    houseKeep('house', houseId);
+    houseSheet = null; houseErr = ''; moreOpen = false;
+    if (typeof window !== 'undefined' && window.scrollTo) window.scrollTo(0, 0);
+    render();
+  }
+  const HOUSE_FIELDS = ['hs_name', 'hs_me', 'hs_email', 'hz_invite', 'hz_rename', 'hz_me', 'hz_join'];
+  function houseClose(){ houseSheet = null; houseErr = ''; HOUSE_FIELDS.forEach(clearDraft); render(); }
+  const fieldOf = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
+  const EMAIL_OK = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  function emailFrom(id){
+    const v = fieldOf(id).toLowerCase();
+    if (!v) return '';
+    if (!EMAIL_OK.test(v)) houseErr = 'That does not look like an email address.';
+    else if (v === String(session.user.email || '').toLowerCase()) houseErr = 'That is your own address.';
+    else { houseErr = ''; return v; }
+    return '';
+  }
+  // A second invitation to the same address replaces the first, which is how
+  // an expired one is renewed.
+  async function houseAsk(hid, email){
+    must(await sb.from('house_invites').delete().eq('house_id', hid).eq('email', email));
+    must(await sb.from('house_invites').insert({ house_id: hid, email: email, invited_by: session.user.id }));
+  }
+  const inviteWords = (name, email) => 'I have invited you to "' + name + '" on Athena. Open ' +
+    ((typeof location !== 'undefined' && location.origin) || 'https://theathena.app') + ' and sign in with ' + email + '.';
+  async function inviteShare(name, email){
+    const text = inviteWords(name, email);
+    try {
+      if (navigator.share){ await navigator.share({ text: text }); return; }
+      await navigator.clipboard.writeText(text);
+      if (houseSheet) houseSheet.copied = email;
+    } catch (e){
+      if (e && e.name === 'AbortError') return;
+      if (houseSheet) houseSheet.copied = '';
+      houseErr = 'This browser would not copy it. Select the words and copy them yourself.';
+    }
+    render();
+  }
+
+  function houseClick(el){
+    const what = el.dataset.hz, v = el.dataset.v || '';
+    const sh = houseSheet, h = houseNow();
+    // Anything that cannot be taken back asks once more, on the same button.
+    const sure = () => { if (sh && sh.sure === what + v) return true; if (sh){ sh.sure = what + v; render(); } return false; };
+    if (what === 'close') return houseClose();
+    if (what === 'list'){ houseSheet = { kind: 'list' }; houseErr = ''; render(); housesLoad(); return; }
+    if (what === 'go') return houseGo(v);
+    if (what === 'new'){ HOUSE_FIELDS.forEach(clearDraft); houseSheet = { kind: 'new', rooms: [], emails: [] }; houseErr = ''; render(); return; }
+    if (what === 'manage'){ HOUSE_FIELDS.forEach(clearDraft); houseSheet = { kind: 'manage' }; houseErr = ''; render(); return; }
+    if (what === 'room' && sh && sh.kind === 'new'){
+      sh.rooms = sh.rooms.indexOf(v) < 0 ? sh.rooms.concat(v) : sh.rooms.filter(x => x !== v);
+      render(); return;
+    }
+    if (what === 'addmail' && sh){
+      const mail = emailFrom('hs_email');
+      if (mail){ if (sh.emails.indexOf(mail) < 0) sh.emails.push(mail); clearDraft('hs_email'); }
+      render(); return;
+    }
+    if (what === 'dropmail' && sh){ sh.emails = sh.emails.filter(x => x !== v); render(); return; }
+    if (what === 'make' && sh){
+      const name = fieldOf('hs_name'), me = fieldOf('hs_me') || myName();
+      if (!name){ houseErr = 'Give the house a name first.'; render(); return; }
+      // An address typed but not added still counts.
+      if (fieldOf('hs_email')){ const mail = emailFrom('hs_email'); if (!mail){ render(); return; } if (sh.emails.indexOf(mail) < 0) sh.emails.push(mail); }
+      houseDo(async () => {
+        const id = must(await sb.rpc('create_house', { p_name: name, p_rooms: sh.rooms, p_display: me }));
+        HOUSE_FIELDS.forEach(clearDraft);
+        houseId = id; houseKeep('house', id);
+        houseSheet = sh.emails.length ? { kind: 'send', name: name, emails: sh.emails } : null;
+        for (const mail of sh.emails) await houseAsk(id, mail);
+      });
+      return;
+    }
+    if (what === 'share'){
+      const to = v.split('|');          // email | house name
+      inviteShare(to.slice(1).join('|'), to[0]); return;
+    }
+    if (what === 'join'){
+      const inv = myInvites.find(i => i.invite_id === v);
+      if (!inv) return;
+      const me = fieldOf('hz_join') || myName();
+      if (!me){ houseErr = 'Say what to call you in this house.'; render(); return; }
+      houseDo(async () => {
+        const id = must(await sb.rpc('join_house', { p_invite: v, p_display: me }));
+        clearDraft('hz_join'); houseKnock = ''; houseSheet = null;
+        houseId = id; houseKeep('house', id);
+      });
+      return;
+    }
+    if (what === 'later'){ houseKeep('later', houseKept('later').split(',').concat(v).join(',')); houseKnock = ''; houseErr = ''; render(); return; }
+    if (what === 'decline'){ houseDo(async () => { must(await sb.rpc('decline_invite', { p_invite: v })); houseKnock = ''; }); return; }
+    if (what === 'knock'){ houseKnock = v; houseSheet = null; houseErr = ''; render(); return; }
+    if (!h || !sh) return;
+    if (what === 'invite'){
+      const mail = emailFrom('hz_invite');
+      if (!mail){ render(); return; }
+      houseDo(async () => { await houseAsk(h.id, mail); clearDraft('hz_invite'); houseSheet = { kind: 'send', name: h.name, emails: [mail] }; });
+      return;
+    }
+    if (what === 'withdraw'){ houseDo(async () => { must(await sb.from('house_invites').delete().eq('id', v)); }); return; }
+    if (what === 'rename'){
+      const name = fieldOf('hz_rename');
+      if (!name){ houseErr = 'A house needs a name.'; render(); return; }
+      houseDo(async () => { must(await sb.from('houses').update({ name: name }).eq('id', h.id)); clearDraft('hz_rename'); });
+      return;
+    }
+    if (what === 'hasroom'){
+      const has = h.rooms || [];
+      const next = has.indexOf(v) < 0 ? has.concat(v) : has.filter(x => x !== v);
+      houseDo(async () => { must(await sb.from('houses').update({ rooms: next }).eq('id', h.id)); });
+      return;
+    }
+    if (what === 'me'){
+      const name = fieldOf('hz_me');
+      if (!name){ houseErr = 'Say what to call you in this house.'; render(); return; }
+      houseDo(async () => { must(await sb.from('house_members').update({ display_name: name }).eq('house_id', h.id).eq('user_id', session.user.id)); clearDraft('hz_me'); });
+      return;
+    }
+    if (what === 'remove'){ if (sure()) houseDo(async () => { must(await sb.rpc('remove_member', { p_house: h.id, p_user: v })); sh.sure = ''; }); return; }
+    if (what === 'hand'){ if (sure()) houseDo(async () => { must(await sb.rpc('hand_over', { p_house: h.id, p_to: v })); sh.sure = ''; }); return; }
+    if (what === 'leave'){
+      if (sure()) houseDo(async () => {
+        must(await sb.rpc('leave_house', { p_house: h.id }));
+        houseId = ''; houseKeep('house', ''); houseSheet = { kind: 'list', note: 'You have left ' + h.name + '.' };
+      });
+      return;
+    }
+    if (what === 'shut'){
+      if (sure()) houseDo(async () => {
+        must(await sb.from('houses').delete().eq('id', h.id));
+        houseId = ''; houseKeep('house', ''); houseSheet = { kind: 'list', note: h.name + ' is closed.' };
+      });
+    }
+  }
+
+  const hzBtn = (what, v, label, cls) => '<button class="' + (cls || 'hz-link') + '" data-hz="' + what + '" data-v="' + esc(v) + '"' +
+    (houseBusy ? ' disabled' : '') + '>' + label + '</button>';
+  const hzErr = () => houseErr ? '<p class="hz-err" role="alert">' + esc(houseErr) + '</p>' : '';
+  const hzField = (id, label, value, holder, type) => '<label class="fld"><span>' + label + '</span><input id="' + id + '" type="' + (type || 'text') + '" value="' +
+    esc(value) + '" placeholder="' + esc(holder || '') + '"' + (type === 'email' ? ' autocapitalize="off" autocorrect="off"' : ' maxlength="' + (id === 'hs_name' || id === 'hz_rename' ? 60 : 40) + '"') + '></label>';
+  const housePillHTML = () => '<div class="hz-bar"><button class="hz-pill" data-hz="list">' + esc(houseNow() ? houseNow().name : 'My House') +
+    ' <em>▾</em></button>' + (myInvites.length ? '<span class="hz-dot">' + myInvites.length + (myInvites.length > 1 ? ' invitations' : ' invitation') + '</span>' : '') + '</div>';
+
+  function knockHTML(){
+    const inv = myInvites.find(i => i.invite_id === houseKnock);
+    if (!inv || !houseOn()) return '';
+    const who = inv.invited_by_name || 'Someone';
+    return '<div class="hz hz-knock"><i class="hz-av big" style="background:' + MATE_COLOURS[0] + '">' + esc(who.charAt(0).toUpperCase()) + '</i>' +
+      '<h2>' + esc(who) + ' invited you to <em>' + esc(inv.house_name) + '</em></h2>' +
+      '<div class="hz-note mint"><b>You will share</b>' + esc(roomNames({ rooms: inv.rooms }).join(', ')) + '</div>' +
+      '<div class="hz-note"><b>Stays private</b>Your own My House, and theirs. Nobody sees either one.</div>' +
+      hzField('hz_join', 'What should this house call you?', myName(), 'Your first name') + hzErr() +
+      hzBtn('join', inv.invite_id, 'Join the house', 'hz-go') + hzBtn('later', inv.invite_id, 'Not now', 'hz-ghost') +
+      '<p class="hz-small">You can leave a house at any time. ' + hzBtn('decline', inv.invite_id, 'Turn it down') + '</p></div>';
+  }
+
+  function houseViewHTML(){
+    const h = houseNow(), mates = matesOf(h.id);
+    const rooms = HOUSE_ROOMS.filter(r => (h.rooms || []).indexOf(r[0]) >= 0);
+    let out = '<div class="hz"><div class="hz-bar"><button class="hz-pill" data-hz="list">' + esc(h.name) + ' <em>▾</em></button>' +
+      '<span class="hz-who">' + facesHTML(h.id) + hzBtn('manage', '', iMade(h) ? 'Invite' : 'People') + '</span></div>';
+    if (rooms.length) out += '<div class="hz-rooms">' + rooms.map((r, i) => '<div class="t' + (i % 4) + '">' + ROOM_ICON[r[0]] + '<b>' + r[1] + '</b><small>Coming</small></div>').join('') + '</div>';
+    out += '<section class="hz-card"><h3>Our <em>tasks</em> and notes</h3><p>These arrive in the next step. For now you can make the house and get everyone in.</p></section>' +
+      '<section class="hz-card"><h3>Who is <em>here</em></h3>' + mates.map((m, i) => '<div class="hz-row">' + faceHTML(m, i) + '<span><b>' + esc(mateName(m)) + '</b><small>' +
+        (m.user_id === h.made_by ? 'Made the house' : 'Member') + (m.user_id === session.user.id ? ' · you' : '') + '</small></span></div>').join('') +
+      (iMade(h) && mates.length < 2 ? '<p class="hz-small">Nobody else has joined yet. ' + hzBtn('manage', '', 'Invite someone') + '</p>' : '') + '</section>' +
+      hzBtn('go', '', 'Back to My House', 'hz-ghost') +
+      '<footer>Shared with everyone in this house.<span class="ver">Version ' + BUILD + '</span></footer></div>';
+    return out + (houseSheet ? houseSheetHTML() : '');
+  }
+
+  function houseSheetHTML(){
+    const sh = houseSheet, h = houseNow();
+    let out = '<div class="modal-back" data-hz="close"></div><div class="modal hz-modal">';
+    const done = '<div class="modal-actions"><span style="flex:1"></span>' + hzBtn('close', '', 'Close', 'ghost') + '</div></div>';
+    if (sh.kind === 'list'){
+      const row = (id, name, sub, faces) => '<button class="hz-house' + (houseId === id ? ' on' : '') + '" data-hz="go" data-v="' + esc(id) + '">' +
+        '<span><b>' + esc(name) + '</b><small>' + esc(sub) + '</small></span>' + faces + (houseId === id ? '<em>✓</em>' : '') + '</button>';
+      out += '<div class="modal-h">Your houses</div>' + (sh.note ? '<p class="hz-note">' + esc(sh.note) + '</p>' : '') +
+        row('', 'My House', 'Only you', '') +
+        houses.map(x => { const n = matesOf(x.id).length; return row(x.id, x.name, n === 1 ? 'Just you so far' : n + ' people', facesHTML(x.id)); }).join('') +
+        myInvites.map(i => '<div class="hz-house ask"><span><b>' + esc(i.house_name) + '</b><small>' + esc(i.invited_by_name || 'Someone') + ' invited you</small></span>' +
+          hzBtn('knock', i.invite_id, 'Look') + '</div>').join('') +
+        (houseDown ? '<p class="hz-err">Athena cannot reach your shared houses just now.</p>' : hzBtn('new', '', '+ New house', 'hz-ghost')) + hzErr() + done;
+    } else if (sh.kind === 'new'){
+      out += '<div class="modal-h">A new house</div>' +
+        hzField('hs_name', 'Name', '', 'Our Home, Lisbon trip') +
+        hzField('hs_me', 'What should it call you?', myName(), 'Your first name') +
+        '<div class="fld"><span>Rooms in it, as well as tasks and notes</span><div class="hz-chips">' +
+          HOUSE_ROOMS.map(r => '<button type="button" class="' + (sh.rooms.indexOf(r[0]) >= 0 ? 'on' : '') + '" data-hz="room" data-v="' + r[0] + '" aria-pressed="' + (sh.rooms.indexOf(r[0]) >= 0) + '">' + r[1] + '</button>').join('') + '</div></div>' +
+        sh.emails.map(e => '<div class="hz-mail"><span>' + esc(e) + '</span>' + hzBtn('dropmail', e, '×') + '</div>').join('') +
+        '<div class="hz-add">' + hzField('hs_email', 'Invite by email', '', 'name@example.com', 'email') + hzBtn('addmail', '', 'Add', 'ghost') + '</div>' +
+        '<p class="hz-note lilac">Everyone you invite sees everything in this house. Nothing in My House is shared.</p>' + hzErr() +
+        hzBtn('make', '', houseBusy ? 'Making it…' : 'Make the house', 'hz-go') + done;
+    } else if (sh.kind === 'send'){
+      out += '<div class="modal-h">Now tell them</div><p class="hz-small">Athena does not email invitations. Send each person this yourself. It is waiting for them when they sign in, for 14 days.</p>' +
+        sh.emails.map(e => '<div class="hz-send"><p>' + esc(inviteWords(sh.name, e)) + '</p>' +
+          hzBtn('share', e + '|' + sh.name, sh.copied === e ? 'Copied' : 'Copy or share', 'ghost') + '</div>').join('') + hzErr() + done;
+    } else if (h){
+      const maker = iMade(h), mates = matesOf(h.id), me = mates.find(m => m.user_id === session.user.id);
+      const asked = houseInvites.filter(i => i.house_id === h.id);
+      const sure = (what, v) => sh.sure === what + v;
+      out += '<div class="modal-h">' + esc(h.name) + '</div>' +
+        mates.map((m, i) => '<div class="hz-row">' + faceHTML(m, i) + '<span><b>' + esc(mateName(m)) + '</b><small>' + (m.user_id === h.made_by ? 'Made the house' : 'Member') + '</small></span>' +
+          (maker && m.user_id !== session.user.id ? hzBtn('hand', m.user_id, sure('hand', m.user_id) ? 'Yes, hand over' : 'Hand over') +
+            hzBtn('remove', m.user_id, sure('remove', m.user_id) ? 'Yes, remove' : 'Remove') : '') + '</div>').join('');
+      if (maker){
+        out += asked.map(i => { const old = new Date(i.expires_at) < new Date(); return '<div class="hz-row"><span><b>' + esc(i.email) + '</b><small>' + (old ? 'Invitation ran out' : 'Invited, not joined yet') + '</small></span>' +
+            hzBtn('share', i.email + '|' + h.name, sh.copied === i.email ? 'Copied' : 'Send again') + hzBtn('withdraw', i.id, 'Take back') + '</div>'; }).join('') +
+          '<div class="hz-add">' + hzField('hz_invite', 'Invite by email', '', 'name@example.com', 'email') + hzBtn('invite', '', 'Invite', 'ghost') + '</div>' +
+          '<div class="hz-add">' + hzField('hz_rename', 'House name', h.name) + hzBtn('rename', '', 'Save', 'ghost') + '</div>' +
+          '<div class="fld"><span>Rooms in it</span><div class="hz-chips">' + HOUSE_ROOMS.map(r => hzBtn('hasroom', r[0], r[1], (h.rooms || []).indexOf(r[0]) >= 0 ? 'on' : 'off')).join('') + '</div></div>';
+      }
+      out += '<div class="hz-add">' + hzField('hz_me', 'What this house calls you', me ? me.display_name : '') + hzBtn('me', '', 'Save', 'ghost') + '</div>' + hzErr() +
+        (maker ? (mates.length > 1 ? '<p class="hz-small">To leave, make someone else the maker first.</p>' : '') +
+            (sure('shut', '') ? '<p class="hz-err">Closing it removes the house and everything in it, for everyone. This cannot be undone.</p>' : '') +
+            hzBtn('shut', '', sure('shut', '') ? 'Yes, close it for everyone' : 'Close this house', 'hz-danger')
+          : hzBtn('leave', '', sure('leave', '') ? 'Yes, leave' : 'Leave this house', 'hz-danger')) + done;
+    } else out += done;
+    return out;
+  }
+
   function drawEverything(){
     // Before anything is measured. S is replaced by loading, restoring,
     // undoing and resetting, and this is the one line all four pass through.
     dayWindow();
     if ((loadFailed || bootBroken) && !workLocal){ app.classList.remove('wide', 'airy'); paint(loadFailedHTML()); return; }
+    const knock = houseKnock ? knockHTML() : '';
+    if (knock || inHouse()){
+      app.classList.remove('wide', 'airy', 'hasbar');
+      paint(knock || houseViewHTML());
+      return;
+    }
     // `ob` is also set when someone reruns setup from Settings, which is why
     // this is not gated on needsOnboarding alone.
     if (ob || needsOnboarding()){
@@ -13921,6 +14259,7 @@
     let h = '';
 
     h += clashBar;
+    if (houseOn() && paned()) h += housePillHTML();
     // On a phone this is Today's own header rather than a lid on all four
     // tabs: the same 241 pixels, four times over, saying nothing new.
     if (view === 'day' && inPane('today') && !weekShown()){
@@ -14082,6 +14421,7 @@
     if (mnEdit) h += mnEditHTML();
     if (lwEdit) h += lwEditHTML();
     if (menuEdit) h += menuEditorHTML();
+    if (houseSheet) h += houseSheetHTML();
     if (noteEdit) h += noteEditorHTML();
     if (morning) h += morningHTML(now);
     else if (placing) h += placingHTML(now);
@@ -16399,21 +16739,21 @@
       '</div></div>';
     h += '<div class="fld"><span>Colour</span><div class="looks">' + LOOKS.map(l => '<button class="' + (l[0] === lookChoice() ? 'on' : '') + '" data-setlook="' + l[0] + '" aria-pressed="' + (l[0] === lookChoice()) + '" style="--a:' + l[2] + ';--b:' + l[3] + '"><i></i>' + l[1] + '</button>').join('') + '</div></div>';
     h += '<label class="fld chk"><input type="checkbox" data-moodon' + (moodWanted() ? ' checked' : '') + '><span>Ask how I am each day. Only you see the answers, and they never go to Ask Athena.</span></label>';
-    h += '<div class="modal-h" style="margin-top:8px">Areas</div>';
-    h += '<p class="setnote">An area is a part of your life. Everything in Athena carries one: blocks, tasks, habits, goals and routines. '+
-      'It is also what does the matching, because a task has no time of its own and turns up in whichever blocks share its area.</p>';
+    h += '<div class="modal-h" style="margin-top:8px">Rooms</div>';
+    h += '<p class="setnote">A room is a part of your life. Everything in Athena carries one: blocks, tasks, habits, goals and routines. '+
+      'It is also what does the matching, because a task has no time of its own and turns up in whichever blocks share its room.</p>';
     h += '<div class="catlist">';
     S.categories.forEach(c => {
       h += '<div class="catrow">'+
         '<input type="color" data-catcolor="'+c.id+'" value="'+c.color+'">'+
         '<input type="text" data-catlabel="'+c.id+'" value="'+esc(c.label)+'" autocomplete="off">'+
         (S.categories.length > 1 ? '<button class="del" data-delcat="'+c.id+'" aria-label="Remove">×</button>' : '<span style="width:22px"></span>')+
-        '</div><div class="subrow">' + (c.subs || []).map(s => '<span><input type="text" data-sublabel="' + c.id + '|' + s.id + '" value="' + esc(s.label) + '" maxlength="' + SUB_MAX + '" autocomplete="off" aria-label="Sub area of ' + esc(c.label) + '">' +
+        '</div><div class="subrow">' + (c.subs || []).map(s => '<span><input type="text" data-sublabel="' + c.id + '|' + s.id + '" value="' + esc(s.label) + '" maxlength="' + SUB_MAX + '" autocomplete="off" aria-label="Sub room of ' + esc(c.label) + '">' +
           '<button class="del" data-subdel="' + c.id + '|' + s.id + '" aria-label="Remove ' + esc(s.label) + '">\u00d7</button></span>').join('') +
-        '<button class="linkish" data-addsub="' + c.id + '">+ Sub area</button></div>';
+        '<button class="linkish" data-addsub="' + c.id + '">+ Sub room</button></div>';
     });
     h += '</div>';
-    h += '<button class="go" data-addcat>+ Add area</button> <button class="linkish" data-mnopen>Choose which are in the menu</button>';
+    h += '<button class="go" data-addcat>+ Add room</button> <button class="linkish" data-mnopen>Choose which are in the menu</button>';
     h += '<div class="modal-h" style="margin-top:8px">Your week</div>';
     h += '<label class="fld chk"><input id="s_autofill" type="checkbox" data-autofill'+(autofillOn()?' checked':'')+'>'+
       '<span>Fill blocks with matching tasks</span></label>';
@@ -17024,7 +17364,8 @@
     if (t('[data-sendcode]')){ sendCode(); return; }
     if (t('[data-verifycode]')){ verifyCode(); return; }
     if (t('[data-authback]')){ authStep = 'email'; authMsg = ''; renderAuth(); return; }
-    if (t('[data-signout]')){ if (sb) sb.auth.signOut().catch(()=>{}); settingsOpen = false; return; }
+    if (t('[data-signout]')){ if (sb) signOutHere(); settingsOpen = false; return; }
+    if (t('[data-hz]')){ houseClick(t('[data-hz]')); return; }
     if (t('[data-diag]')){ diagOpen = !diagOpen; render(); return; }
     if (t('[data-plogclear]')){
       photoLog = [];
@@ -18593,6 +18934,13 @@
   });
 
   shell.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && houseSheet){ houseClose(); return; }
+    if (e.key === 'Enter' && /^(hs_email|hz_invite|hz_rename|hz_me|hz_join)$/.test(e.target.id)){
+      e.preventDefault();
+      const what = { hs_email: 'addmail', hz_invite: 'invite', hz_rename: 'rename', hz_me: 'me', hz_join: 'join' }[e.target.id];
+      const b = app.querySelector('[data-hz="' + what + '"]'); if (b) houseClick(b);
+      return;
+    }
     if (e.key === 'Enter' && e.target.id === 'auth_email'){ e.preventDefault(); sendCode(); return; }
     if (e.key === 'Enter' && e.target.id === 'auth_code'){ e.preventDefault(); verifyCode(); return; }
     if (e.key === 'Enter' && e.target.id === 'ob_name'){ e.preventDefault(); obSync(); ob.step = obStepBy(0, 1); render(); return; }
@@ -18821,6 +19169,8 @@
   function startApp(){
     if (started) return;
     started = true;
+    // Another person's timer and calendar are in memory too, so start clean.
+    if (claimDevice()){ location.reload(); return; }
     load().catch(e => {
       // Not a failed read: that is handled inside load and has its own screen.
       // This is load itself breaking, which used to hang on the loading line.
@@ -18840,6 +19190,7 @@
       setTimeout(() => { wxFetch(false); }, 1200);
       consumeNudge();      // and anything a notification sent us here to do
       pushCheck();         // is this device set up to be nudged at all
+      housesLoad();        // the shared houses, and anybody asking them in
       // Thoughts parked before any of this was counted get a date now, so
       // they start ageing rather than sitting outside time forever.
       if (parkStamp()) save();
@@ -18890,7 +19241,7 @@
 
   function userBusy(){
     const ae = document.activeElement;
-    return !!((homeEdit && view === 'home') || md || mealEdit || shelfEdit || shelfOpen || tripEdit || mnEdit || lwEdit || editing || settingsOpen || aiOpen || goalAI || ob || taskEdit || napFor || visWords || subName || areaMove || af || tidy || folderEdit || noteEdit || habEdit || restoring || searchOpen || tomorrowOpen || !!askChanges || !!sitting || !!morning ||
+    return !!(houseSheet || houseKnock || (homeEdit && view === 'home') || md || mealEdit || shelfEdit || shelfOpen || tripEdit || mnEdit || lwEdit || editing || settingsOpen || aiOpen || goalAI || ob || taskEdit || napFor || visWords || subName || areaMove || af || tidy || folderEdit || noteEdit || habEdit || restoring || searchOpen || tomorrowOpen || !!askChanges || !!sitting || !!morning ||
       (ae && (ae.tagName === 'INPUT' || ae.tagName === 'SELECT' || ae.tagName === 'TEXTAREA')));
   }
   function applyUpdate(tries){

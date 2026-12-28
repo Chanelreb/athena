@@ -28,7 +28,7 @@ ok('saving it again moves nothing', t.cat, 'work');
 m.taskFile(t, 'family');
 ok('an area takes it out of the room', ['room' in t, t.cat, m.PLACES.filter(r => m.inRoom(r, t, t.cat))], [false, 'family', ['family']]);
 ok('a made up room is no room', 'room' in m.taskFile({ cat: 'work' }, 'room:attic'), false);
-ok('rooms are offered apart from areas', /<optgroup label="Areas">.*<optgroup label="Rooms">.*value="room:money"/.test(m.placeOpts('')));
+ok('areas and rooms are offered as one list of rooms', /^<optgroup label="Rooms">(?!.*<optgroup).*value="room:money"/.test(m.placeOpts('')));
 
 m = world({ categories: cats(['Work']) }, ['money']);
 ok('with no such areas, all six are rooms', m.roomChoices('').length + 1, 6);
