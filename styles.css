@@ -4734,3 +4734,4 @@
   #soft-app .rm-notes b { display: block; font-size: 15px; font-weight: 500; overflow-wrap: anywhere; }
   #soft-app .rm-notes small { display: block; font-size: 13px; color: var(--dim); overflow-wrap: anywhere; }
   #soft-app:not(.airy) .rm-lists .hm-card { border: 1px solid var(--line); }
+  #soft-app .tk-two + .rm-lists { margin: 0 0 18px; }

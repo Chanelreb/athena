@@ -17,7 +17,7 @@
   // KEEP IN STEP WITH version.json. The running copy compares itself against
   // that file on the server, so if the two drift the check either never fires
   // or fires forever. Both change together, every release.
-  const BUILD = '2026-12-28.3';
+  const BUILD = '2026-12-28.4';
 
   // --- Supabase client & auth ---------------------------------------------
   // The publishable key is public by design; row-level security is what keeps
@@ -1724,7 +1724,11 @@
   const PLACES = ['you', 'family', 'vision', 'countdowns', 'travel', 'money'];
   const roomOf = x => x && PLACES.indexOf(x.room) >= 0 ? x.room : '';
   const roomLabel = r => r === 'family' ? famName() : { you: 'You', vision: 'Vision board', countdowns: 'Countdowns', travel: 'Travel', money: 'Money' }[r] || '';
-  const catLine = x => roomOf(x) ? roomLabel(roomOf(x)) : catOf(x.cat).label + (subOf(x) ? ' \u203a ' + subOf(x).label : '');
+  // A thing filed under Travel can be for one trip. A trip that has been taken
+  // off leaves its things with Travel, and gets them back if that is undone.
+  const tripName = id => ((S.trips || []).find(t => t.id === id) || {}).to || '';
+  const tripOf = x => roomOf(x) === 'travel' && x.trip && (S.trips || []).some(t => t.id === x.trip) ? x.trip : '';
+  const catLine = x => roomOf(x) ? roomLabel(roomOf(x)) + (tripOf(x) ? ' \u203a ' + tripName(x.trip) : '') : catOf(x.cat).label + (subOf(x) ? ' \u203a ' + subOf(x).label : '');
   /* Which blocks a task goes in. A sub area with blocks of its own keeps its
      tasks for them, and those blocks offer nothing else. One without shares
      the blocks of the whole area. So a thing has exactly one kind of block to
@@ -1737,7 +1741,7 @@
   const blockKey = b => b.c + '|' + (b.sub && subsOf(b.c).some(s => s.id === b.sub) ? b.sub : '');
   // One picker for both, so filing something in a sub area is one choice and
   // not two. Its value is an area, or an area and a sub with a bar between.
-  const catKey = x => roomOf(x) ? 'room:' + x.room : subOf(x) ? x.cat + '|' + x.sub : x.cat || '';
+  const catKey = x => roomOf(x) ? 'room:' + x.room + (tripOf(x) ? '|' + x.trip : '') : subOf(x) ? x.cat + '|' + x.sub : x.cat || '';
   const catOpts = on => (S.categories || []).map(c => [[c.id, c.label]].concat((c.subs || []).map(s => [c.id + '|' + s.id, c.label + ' \u203a ' + s.label])))
     .reduce((l, x) => l.concat(x), [])
     .map(o => '<option value="' + esc(o[0]) + '"' + (o[0] === on ? ' selected' : '') + '>' + esc(o[1]) + '</option>').join('');
@@ -4375,7 +4379,7 @@
      which is what the tidy below is for, and nothing makes a new one. */
   const FOLDER_MAX = SUB_MAX;
   const homeOf = n => {
-    if (roomOf(n)) return 'room:' + roomOf(n);
+    if (roomOf(n)) return 'room:' + roomOf(n) + (tripOf(n) ? '|' + n.trip : '');
     if (!n || !n.area || !(S.categories || []).some(c => c.id === n.area)) return null;
     return n.area + (n.sub && subsOf(n.area).some(s => s.id === n.sub) ? '|' + n.sub : '');
   };
@@ -4385,7 +4389,7 @@
     return h === key || (!!h && !!key && key.indexOf('|') < 0 && h.split('|')[0] === key);
   });
   function folderName(key){
-    if (String(key || '').indexOf('room:') === 0) return roomLabel(key.slice(5));
+    if (String(key || '').indexOf('room:') === 0){ const [r, trip] = key.slice(5).split('|'); return trip ? tripName(trip) : roomLabel(r); }
     const p = String(key || '').split('|'), c = (S.categories || []).find(x => x.id === p[0]);
     if (!c) return '';
     return p[1] ? (subsOf(p[0]).find(s => s.id === p[1]) || {}).label || '' : c.label;
@@ -4606,7 +4610,9 @@
      the background, so the chip visibly goes as the folder is picked. */
   function noteFile(n, key){
     const room = String(key || '').indexOf('room:') === 0, p = room ? [] : String(key || '').split('|');
-    if (room) n.room = key.slice(5); else delete n.room;
+    const [r, trip] = room ? key.slice(5).split('|') : [];
+    if (room) n.room = r; else delete n.room;
+    if (trip) n.trip = trip; else delete n.trip;
     n.area = p[0] || null; n.sub = p[1] || null; n.folder = null;
     if (key) noteDropTag(n, folderName(key));
     touchNote(n);
@@ -5295,7 +5301,8 @@
     // folder should not quietly take that away.
     const atRest = !notesArchived && !selReal().length && !selOn('__none') && !q, onShelf = !inFolder && atRest;
     const parts = inFolder && openFolder.indexOf('|') < 0 ? subsOf(openFolder) : [];
-    const board = atRest ? shown.filter(n => homeOf(n) === openFolder || n.pinned) : shown;
+    const whole = !!openFolder && openFolder.indexOf('room:') === 0 && openFolder.indexOf('|') < 0;
+    const board = atRest && !whole ? shown.filter(n => homeOf(n) === openFolder || n.pinned) : shown;
     const pinned = board.filter(n => n.pinned);
     const rest = board.filter(n => !n.pinned);
 
@@ -5304,8 +5311,8 @@
       const up = openFolder.split('|'), isSub = up.length > 1;
       h += '<div class="fldhead"><button class="fldback" ' + (isSub ? 'data-folderopen="' + esc(up[0]) + '">\u2190 ' + esc(folderName(up[0])) : 'data-foldershelf>\u2190 All notes') + '</button>' +
         '<div class="fldtop"><span class="fldname">' + esc(folderName(openFolder)) + ' <span class="tcount">' + live.length + '</span></span>' +
-        '<span class="fldacts">' + (isSub ? '<button data-folderrename="' + esc(openFolder) + '">Rename</button><button class="danger" data-subdel="' + esc(openFolder) + '">Remove</button>' : '') +
-        '<button data-room="' + (openFolder.indexOf('room:') === 0 ? esc(openFolder.slice(5)) : 'areas:' + esc(openFolder)) + '">Everything in ' + esc(folderName(openFolder)) + '</button></span></div></div>';
+        '<span class="fldacts">' + (isSub && openFolder.indexOf('room:') !== 0 ? '<button data-folderrename="' + esc(openFolder) + '">Rename</button><button class="danger" data-subdel="' + esc(openFolder) + '">Remove</button>' : '') +
+        '<button ' + (openFolder.indexOf('room:travel|') === 0 ? 'data-tripopen="' + esc(openFolder.split('|')[1]) : 'data-room="' + (openFolder.indexOf('room:') === 0 ? esc(openFolder.slice(5)) : 'areas:' + esc(openFolder))) + '">Everything in ' + esc(folderName(openFolder)) + '</button></span></div></div>';
       if (folderEdit && folderEdit.id === openFolder) h += folderFormHTML(live);
     }
     if (!notesArchived){
@@ -5351,7 +5358,7 @@
     }
     if (rest.length){
       // Named only when there is something above it to be distinguished from.
-      const title = onShelf ? 'Not filed yet' : atRest && live.some(n => homeOf(n) !== openFolder) ? 'The rest of ' + esc(folderName(openFolder)) : 'Everything else';
+      const title = onShelf ? 'Not filed yet' : atRest && !whole && live.some(n => homeOf(n) !== openFolder) ? 'The rest of ' + esc(folderName(openFolder)) : 'Everything else';
       if (pinned.length || title !== 'Everything else')
         h += '<h2>' + title + ' <span class="tcount">'+rest.length+'</span></h2>';
       h += '<div class="noteboard">'+rest.map(noteCardHTML).join('')+'</div>';
@@ -11209,6 +11216,7 @@
       '<ul class="tk-sp">' + (t.spent || []).map(x => '<li><span>' + esc(x.t) + '</span><b>' + cashN(x.n) + '</b><button class="del" data-tspentdel="' + x.id + '" aria-label="Remove ' + esc(x.t) + '">\u00d7</button></li>').join('') + '</ul>' +
       '<div class="fm-add"><input id="tp_what" type="text" maxlength="60" autocomplete="off" placeholder="Flights" aria-label="What it was"><input id="tp_cost" class="num" type="number" inputmode="decimal" min="0" placeholder="' + esc(cash()) + '" aria-label="How much"><button class="go" data-tspentadd>Add</button></div></section></div>';
     const n = Math.min(30, tripNight(t) + 1);
+    h += roomListsHTML('travel|' + t.id, clock());
     h += '<section class="hm-card tk-days"><div class="hm-h"><h3>Day by <em>day</em></h3></div>' + Array.from({ length: n }, (_, i) => { const d = parseDay(t.start); d.setDate(d.getDate() + i); const k = dayKey(d);
       return '<div class="tk-day' + (k === dk ? ' on' : '') + '"><span><b>' + (i + 1) + '</b><small>' + SD[d.getDay()] + ' ' + d.getDate() + '</small></span><div>' + plans.filter(x => x.d === k).sort((a, b) => (a.at || '99').localeCompare(b.at || '99')).map(x =>
         '<p>' + (x.at ? '<small>' + clockOf(x.at) + '</small> ' : '') + esc(x.t) + '<button class="del" data-tplandel="' + x.id + '" aria-label="Remove ' + esc(x.t) + '">\u00d7</button></p>').join('') +
@@ -11379,18 +11387,22 @@
   // Rooms offered in a picker: not the ones that are areas already, and not ones taken off the menu.
   function roomChoices(on){
     const off = {}; menuItems().forEach(m => { off[m.id] = m.off; });
-    return PLACES.filter(r => !roomArea(r) && (!off[r] || on === 'room:' + r));
+    return PLACES.filter(r => !roomArea(r) && (!off[r] || String(on).split('|')[0] === 'room:' + r));
   }
   function placeOpts(on){
     const rooms = roomChoices(on);
     if (!rooms.length) return catOpts(on);
+    const opt = (v, label) => '<option value="' + esc(v) + '"' + (on === v ? ' selected' : '') + '>' + esc(label) + '</option>';
+    // The trips still to come, and whichever one is already chosen.
+    const today = dayKey(clock()), going = (S.trips || []).filter(t => (t.end || t.start) >= today || on === 'room:travel|' + t.id).sort((p, q) => p.start.localeCompare(q.start));
     return '<optgroup label="Areas">' + catOpts(on) + '</optgroup><optgroup label="Rooms">' + rooms.map(r =>
-      '<option value="room:' + r + '"' + (on === 'room:' + r ? ' selected' : '') + '>' + esc(roomLabel(r)) + '</option>').join('') + '</optgroup>';
+      opt('room:' + r, roomLabel(r)) + (r === 'travel' ? going.map(t => opt('room:travel|' + t.id, roomLabel(r) + ' \u203a ' + t.to)).join('') : '')).join('') + '</optgroup>';
   }
   // Puts a task where the picker says.
   function taskFile(tk, v){
-    const r = String(v || '').indexOf('room:') === 0 ? v.slice(5) : '';
-    if (PLACES.indexOf(r) < 0){ delete tk.room; Object.assign(tk, catPick(v, tk.cat)); return tk; }
+    const [r, trip] = String(v || '').indexOf('room:') === 0 ? v.slice(5).split('|') : [''];
+    if (PLACES.indexOf(r) < 0){ delete tk.room; delete tk.trip; Object.assign(tk, catPick(v, tk.cat)); return tk; }
+    if (r === 'travel' && trip) tk.trip = trip; else delete tk.trip;
     if (roomOf(tk) !== r){
       const home = roomArea('you') || (S.categories || [])[0] || {};
       tk.room = r; tk.cat = home.id; tk.sub = null;
@@ -11398,8 +11410,10 @@
     return tk;
   }
 
-  const roomTasks = (r, now) => (S.tasks || []).filter(tk => inRoom(r, tk, tk.cat) && !taskDone(tk, now) && !asleep(tk, now)).sort(taskSorter(now));
-  const roomNotes = r => notesAll().filter(n => inRoom(r, n, n.area) && !n.archived && !noteIsBlank(n))
+  // A list is a room's, or one trip's: 'travel' or 'travel|id'.
+  const inList = (key, x, cid) => { const [r, trip] = key.split('|'); return inRoom(r, x, cid) && (!trip || tripOf(x) === trip); };
+  const roomTasks = (key, now) => (S.tasks || []).filter(tk => inList(key, tk, tk.cat) && !taskDone(tk, now) && !asleep(tk, now)).sort(taskSorter(now));
+  const roomNotes = key => notesAll().filter(n => inList(key, n, n.area) && !n.archived && !noteIsBlank(n))
     .sort((p, q) => (q.pinned ? 1 : 0) - (p.pinned ? 1 : 0) || String(q.updatedAt).localeCompare(String(p.updatedAt)));
   // Which room's lists belong at the foot of this screen, if any.
   const listsFor = () => view === 'family' || view === 'meals' ? 'family'
@@ -11410,7 +11424,7 @@
   let rmAll = '';        // the room showing everything rather than the first few
 
   function roomListsHTML(r, now){
-    const tasks = roomTasks(r, now), notes = roomNotes(r), all = rmAll === r, name = roomLabel(r), head = r === 'you' ? 'Your' : name;
+    const tasks = roomTasks(r, now), notes = roomNotes(r), all = rmAll === r, trip = r.split('|')[1], name = trip ? tripName(trip) : roomLabel(r), head = r === 'you' ? 'Your' : name;
     const more = (list, what) => list.length > ROOM_SHOWS && !all ? '<button class="linkish hm-more" data-rmall="' + r + '">and ' + (list.length - ROOM_SHOWS) + ' more ' + what + '</button>' : '';
     const cut = list => all ? list : list.slice(0, ROOM_SHOWS);
     return '<div class="hm-grid rm-lists">' +
