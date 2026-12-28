@@ -4753,3 +4753,63 @@
   #soft-app .sh-big img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; }
   #soft-app .sh-link { margin: 0 0 10px; }
   #soft-app .sh-pod.art .sh-sleeve .sh-face { border-radius: 8px; }
+
+  /* shared houses */
+  #soft-app .hz-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 12px; min-height: 34px; }
+  #soft-app .hz-pill, .ath-side .hz-rail { font-family: var(--serif); font-size: 16px; color: var(--text); background: var(--raise); border: 1px solid var(--line); border-radius: 20px; padding: 6px 14px; cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #soft-app .hz-pill em, .ath-side .hz-rail em { font-style: normal; color: var(--live); font-size: 11px; }
+  .ath-side .hz-rail { display: block; width: 100%; margin: 0 0 10px; font-size: 14.5px; }
+  .ath-side .hz-rail i { font-style: normal; font-family: system-ui, sans-serif; font-size: 11px; background: var(--live); color: var(--on-live); border-radius: 9px; padding: 1px 6px; margin-left: 6px; }
+  .ath-side.slim .hz-rail { display: none; }
+  #soft-app .hz-dot { font-size: 12px; color: var(--live); }
+  #soft-app .hz { max-width: 640px; margin: 0 auto; }
+  #soft-app .hz-who { display: flex; align-items: center; gap: 10px; }
+  #soft-app .hz-faces { display: inline-flex; padding-left: 6px; flex: none; }
+  #soft-app .hz-faces .hz-av { margin-left: -6px; border: 2px solid var(--bg); }
+  #soft-app .hz-av { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; color: #fff; font-style: normal; font-size: 12.5px; flex: none; }
+  #soft-app .hz-av.big { width: 64px; height: 64px; font-size: 26px; }
+  #soft-app .hz h2 { font-family: var(--serif); font-weight: 400; font-size: 26px; line-height: 1.25; margin: 14px 0; text-wrap: balance; text-transform: none; letter-spacing: normal; color: var(--text); }
+  #soft-app .hz h2 em, #soft-app .hz h3 em { color: var(--live); }
+  #soft-app .hz h3 { font-family: var(--serif); font-weight: 400; font-size: 19px; margin: 0 0 8px; }
+  #soft-app .hz-card { background: var(--raise); border: 1px solid var(--line); border-radius: 16px; padding: 16px; margin: 0 0 12px; }
+  #soft-app .hz-card p { color: var(--dim); font-size: 14px; line-height: 1.5; margin: 0; }
+  #soft-app .hz-rooms { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; margin: 0 0 12px; }
+  #soft-app .hz-rooms > div { border-radius: 14px; padding: 12px 6px; text-align: center; background: var(--blush); }
+  #soft-app .hz-rooms > div.t1 { background: var(--butter); } #soft-app .hz-rooms > div.t2 { background: var(--lilac); } #soft-app .hz-rooms > div.t3 { background: var(--mint); }
+  #soft-app .hz-rooms svg { width: 22px; height: 22px; }
+  #soft-app .hz-rooms b { display: block; font-weight: 500; font-size: 13.5px; }
+  #soft-app .hz-rooms small { display: block; color: var(--dim); font-size: 11px; }
+  #soft-app .hz-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  #soft-app .hz-row > span { flex: 1; min-width: 120px; overflow-wrap: anywhere; }
+  #soft-app .hz-row b { display: block; font-weight: 500; font-size: 14px; }
+  #soft-app .hz-row small, #soft-app .hz-house small { display: block; color: var(--dim); font-size: 12px; }
+  #soft-app .hz-link { background: none; border: 0; padding: 4px 2px; color: var(--live); font: inherit; font-size: 13px; cursor: pointer; }
+  #soft-app .hz-go, #soft-app .hz-ghost, #soft-app .hz-danger { display: block; width: 100%; border-radius: 12px; padding: 12px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; margin: 10px 0 0; }
+  #soft-app .hz-go { background: var(--live); color: var(--on-live); border: 0; }
+  #soft-app .hz-ghost { background: transparent; color: var(--live); border: 1px dashed var(--line); }
+  #soft-app .hz-danger { background: transparent; color: var(--live); border: 1px solid var(--line); }
+  #soft-app .hz-small { color: var(--dim); font-size: 12.5px; line-height: 1.5; margin: 10px 0; }
+  #soft-app .hz-err { color: var(--warn); font-size: 13px; line-height: 1.5; margin: 10px 0 0; }
+  #soft-app .hz-note { background: var(--raise); border-radius: 12px; padding: 12px 14px; font-size: 13px; line-height: 1.5; margin: 0 0 10px; }
+  #soft-app .hz-note b { display: block; font-weight: 600; }
+  #soft-app .hz-note.mint { background: var(--mint); } #soft-app .hz-note.lilac { background: var(--lilac); }
+  #soft-app .hz-knock { text-align: center; padding-top: 28px; max-width: 420px; }
+  #soft-app .hz-knock .hz-note, #soft-app .hz-knock .fld { text-align: left; }
+  #soft-app .hz-house { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; background: transparent; color: var(--text); border: 1px solid var(--line); border-radius: 14px; padding: 12px; margin: 0 0 8px; font: inherit; cursor: pointer; }
+  #soft-app div.hz-house { cursor: default; border-style: dashed; }
+  #soft-app .hz-house > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  #soft-app .hz-house b { display: block; font-weight: 500; font-size: 15px; }
+  #soft-app .hz-house.on { border-color: var(--live); }
+  #soft-app .hz-house > em { font-style: normal; color: var(--live); }
+  #soft-app .hz-chips { display: flex; flex-wrap: wrap; gap: 7px; }
+  #soft-app .hz-chips button { font: inherit; font-size: 13px; border-radius: 20px; padding: 7px 13px; border: 1px solid var(--line); background: var(--raise); color: var(--dim); cursor: pointer; }
+  #soft-app .hz-chips button.on { background: var(--live); color: var(--on-live); border-color: var(--live); }
+  #soft-app .hz-add { display: flex; gap: 8px; align-items: flex-end; margin: 10px 0 0; }
+  #soft-app .hz-add .fld { flex: 1; margin: 0; min-width: 0; }
+  #soft-app .hz-add > button { flex: none; height: 42px; } @media (pointer: coarse) { #soft-app .hz-add > button { height: 46px; } }
+  #soft-app .hz-mail { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: var(--raise); border-radius: 20px; padding: 4px 8px 4px 14px; font-size: 13px; margin: 0 0 6px; overflow-wrap: anywhere; }
+  #soft-app .hz-send { border: 1px solid var(--line); border-radius: 14px; padding: 12px; margin: 0 0 8px; }
+  #soft-app .hz-send p { font-size: 13.5px; line-height: 1.5; margin: 0 0 8px; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+  #soft-app .hz-row > span + button { margin-left: auto; }
+  #soft-app .hz-row > button + button { margin-left: 8px; }
+  #soft-app .hz-modal .hz-add + .fld, #soft-app .hz-modal .fld + .hz-add { margin-top: 14px; }

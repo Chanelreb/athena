@@ -33,14 +33,14 @@ const A = code(app);
 
 // ---- the screen exists and is reachable ----
 ok('there is a sections view', /function areasView\(now\)/.test(A), true);
-ok('it is a room in the house', /\['areas', 'All areas'/.test(A), true);
-ok('and a row in the phone More sheet', /\['areas',\s*'All areas'/.test(A), true);
+ok('it is a room in the house', /\['areas', 'All rooms'/.test(A), true);
+ok('and a row in the phone More sheet', /\['areas',\s*'All rooms'/.test(A), true);
 /* One word for one idea. Settings used to call these Categories, so the app
    was teaching two names for the same thing and a new tab would have made
    that worse rather than better. */
-ok('settings calls them the same thing', /margin-top:8px">Areas<\/div>/.test(A), true);
-ok('and so does its note', /An area is a part of your life/.test(A), true);
-ok('and its button', /\+ Add area/.test(A), true);
+ok('settings calls them the same thing', /margin-top:8px">Rooms<\/div>/.test(A), true);
+ok('and so does its note', /A room is a part of your life/.test(A), true);
+ok('and its button', /\+ Add room/.test(A), true);
 /* But not the assistant. Its JSON schema field is `category` and one of its
    actions is `recategorise`, so describing areas to it while it answers in
    categories is how a prompt and a schema quietly stop agreeing. */

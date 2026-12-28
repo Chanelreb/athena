@@ -19,7 +19,7 @@ const S = { profile: {}, categories: [cat('p', 'Personal'), cat('w', 'Work'), ca
 ok('an ordinary menu, with their own areas among their people', shown(items(S)),
   ['home', 'day', 'calendar', 'tasks', 'you', 'family', 'area:w', 'vision', 'countdowns', 'travel', 'money', 'notes']);
 ok('an area that would repeat a heading waits under More', hidden(items(S)), ['area:p', 'area:f', 'areas']);
-ok('and is told apart by name', items(S).find(x => x.id === 'area:f').label, 'Family area');
+ok('and is told apart by name', items(S).find(x => x.id === 'area:f').label, 'Family (your own)');
 ok('a room they renamed counts as a heading too', hidden(items({ profile: {}, categories: [cat('c', 'Our crew')] }, 'Our crew')), ['area:c', 'areas']);
 
 const mine = { order: ['home', 'area:w', 'you', 'day', 'gone:x', 'calendar', 'tasks', 'family', 'vision', 'countdowns', 'notes', 'areas', 'area:p', 'area:f'], off: ['notes', 'home', 'area:p'] };
