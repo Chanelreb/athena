@@ -31,7 +31,7 @@ ok('anchored to the due week or this week', /if \(rep === 'fortnightly'\) r\.anc
 ok('and it can be read back for a dropdown', /const repWord = r => !r \? 'once' : \(r\.freq === 'weekly' && \+r\.interval === 2 \? 'fortnightly' : r\.freq\);/.test(A), true);
 // The definition plus the five makers: add form, editor, area quick add, and
 // the two ways the assistant hands a task over.
-ok('every maker goes through it', (A.match(/repeatFrom\(/g) || []).length, 6);
+ok('every maker goes through it', (A.match(/repeatFrom\(/g) || []).length, 7);
 ok('no maker still writes the object by hand', /\{ freq: rep, interval: 1,/.test(A), false);
 ok('nor the old whitelist', /\['daily','weekly','monthly'\]\.indexOf\((spec\.repeat|rep)\)/.test(A), false);
 
