@@ -1326,19 +1326,6 @@
   /* One idea per block on the spine page: what it is, whose it is, what it
      says. The name sits under the title rather than beside it, so a long
      one cannot push the credit off the line. */
-  /* ---- the real moon ---- */
-  /* The disc is the unlit part and has to read as a shape without being as
-     loud as the lit part, so it is a wash of the text colour rather than a
-     line. The ring closes it off on a pale page. */
-  /* Not decoration, so not at the motifs' three tenths. It takes the accent
-     like everything else beside the name, and the unlit half has to stay
-     visible or a crescent reads as a smear rather than a moon. */
-  #soft-app .namemotif.moon { opacity: .85; }
-  #soft-app .moonph { width: 100%; height: 100%; display: block; }
-  #soft-app .moonph .mdisc { fill: currentColor; opacity: .09; }
-  #soft-app .moonph .mlit  { fill: currentColor; opacity: .9; }
-  #soft-app .moonph .mring { fill: none; stroke: currentColor; stroke-width: 2.6; opacity: .5; }
-
   /* ---- the line that knows something ---- */
   /* Same slot and same size as the daily aphorism, so nothing moves when it
      takes over. The mark is what says this one is about you. */
@@ -4883,3 +4870,30 @@
   @media (min-width: 900px) {
     #soft-app .hz-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
   }
+
+  /* Athena wherever the moon used to be */
+  #soft-app :is(.ob-mark, .login-mark, .t-mark) .amark { display: block; width: 100%; height: 100%; }
+  #soft-app .ob-mark { width: 76px; height: 76px; opacity: 1; }
+  #soft-app .login-mark { width: 92px; height: 92px; opacity: 1; }
+  #soft-app .namemotif.mark { opacity: .9; }
+  #soft-app .namemotif .amark { display: block; width: 100%; height: 100%; }
+
+  /* A room's own colour and icon */
+  :is(#ath-house, #soft-app) .hs-mark.ico { width: 21px; height: 21px; margin: 0; background: none; color: color-mix(in srgb, var(--ac) 68%, var(--text)); }
+  :is(#ath-house, #soft-app) .hs-mark.ico svg { width: 21px; height: 21px; flex: none; color: inherit; }
+  :is(#ath-house, #soft-app) .rl-ink { color: color-mix(in srgb, var(--ac) 62%, var(--text)); }
+  #soft-app .ar-mark svg { width: 60%; height: 60%; }
+  #soft-app .rl-open { flex: 0 0 40px; width: 40px; height: 38px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 8px; background: var(--raise); cursor: pointer; }
+  #soft-app .rl-h { display: flex; align-items: center; gap: 10px; }
+  #soft-app .rl-cols { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  #soft-app .rl-cols button { width: 34px; height: 34px; padding: 0; border-radius: 50%; border: 2px solid transparent; background: var(--c); cursor: pointer; }
+  #soft-app .rl-cols button.on { border-color: var(--text); box-shadow: inset 0 0 0 2px var(--bg); }
+  #soft-app .rl-cols input[type="color"] { width: 44px; height: 34px; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--raise); cursor: pointer; }
+  #soft-app .rl-icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 6px; }
+  #soft-app .rl-icons button { height: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 10px; background: var(--raise); color: var(--dim); cursor: pointer; }
+  #soft-app .rl-icons button.on { border-color: var(--live); color: var(--text); background: color-mix(in srgb, var(--ac) 30%, var(--bg)); }
+  #soft-app .rl-icons svg { width: 21px; height: 21px; }
+  #soft-app .rl-icons b { font-size: 16px; }
+
+  /* The house switch keeps its height when the menu is long */
+  #ath-house .hz-rail { flex: 0 0 auto; }

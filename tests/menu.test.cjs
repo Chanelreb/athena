@@ -11,7 +11,7 @@ const ok = (n, got, want) => { ran++; const g = JSON.stringify(got), w = JSON.st
 const lift = name => { const at = app.indexOf('  function ' + name + '('); if (at < 0) throw new Error(name);
   return app.slice(at, app.indexOf('\n  }\n', at) + 4); };
 const rooms = app.slice(app.indexOf('  const ROOMS = ['), app.indexOf('  const GROW_ROOMS'));
-const items = new Function('S', 'nm', rooms + "const famName = () => nm || 'Family', catColor = x => x, esc = x => x, ROOM_ICON = {};" + lift('menuItems') + 'return menuItems();');
+const items = new Function('S', 'nm', rooms + "const famName = () => nm || 'Family', catColor = x => x, areaMark = () => '', esc = x => x, ROOM_ICON = {};" + lift('menuItems') + 'return menuItems();');
 const cat = (id, label) => ({ id, label, color: '#E2A9A9' });
 const shown = l => l.filter(x => !x.off).map(x => x.id), hidden = l => l.filter(x => x.off).map(x => x.id);
 const S = { profile: {}, categories: [cat('p', 'Personal'), cat('w', 'Work'), cat('f', 'Family')] };
