@@ -40,7 +40,7 @@ ok('and there it is once there is', ids(make({ profile: {}, categories: [] }, fa
 ok('an area with the same name as a block is told apart', make({ profile: {}, categories: [{ id: 'f', label: 'Family' }] }).homeBlocks()['area:f'].label, 'Family (your own)');
 
 // ---- layouts nobody would make on purpose ----
-const odd = l => make({ profile: { home: { big: l, v: { big: 2 } } }, categories: cats }).homeLayout();
+const odd = l => make({ profile: { home: { big: l, v: { big: 3 } } }, categories: cats }).homeLayout();
 ok('a deleted area leaves no hole', ids(odd([['area:gone', 1, 3], ['area:w', 1, 3]])), ['area:w']);
 ok('the same block is not drawn twice', say(odd([['needs', 2, 5], ['needs', 1, 3]])), ['needs 2x5']);
 ok('sizes are kept to what makes sense', say(odd([['needs', 9, 99], ['week', 0, 0], ['next', 'x', null]])), ['needs 4x16', 'week 2x2', 'next 1x2']);
@@ -67,14 +67,23 @@ ok('moved down the list', big.hwMoved(['a', 'b', 'c', 'd'], 0, 2), ['b', 'c', 'a
 ok('moved up it', big.hwMoved(['a', 'b', 'c', 'd'], 3, 1), ['a', 'd', 'b', 'c']);
 
 // ---- Must not miss, for a Home arranged before it was a block ----
-const older = (l, v, phone) => make({ profile: { home: { [phone ? 'small' : 'big']: l, v } }, categories: cats }, phone).homeLayout();
+// The weather card, added later the same way, is checked on its own below.
+const noSky = l => l.filter(x => x.id !== 'weather');
+const older = (l, v, phone) => noSky(make({ profile: { home: { [phone ? 'small' : 'big']: l, v } }, categories: cats }, phone).homeLayout());
 ok('it goes in just above what needs doing', say(older([['week', 2, 2], ['needs', 2, 6], ['next', 2, 3]], undefined, true)), ['week 2x2', 'hard 2x2', 'needs 2x6', 'next 2x3']);
 ok('or at the end', ids(older([['week', 4, 2]])), ['week', 'hard']);
 ok('once, and it moves nothing else', ids(older([['hard', 2, 2], ['week', 4, 2]])), ['hard', 'week']);
 ok('arranging the phone does not decide for the laptop', ids(older([['week', 4, 2]], { small: 2 })), ['week', 'hard']);
 const old = { profile: { home: { small: [['week', 2, 2], ['needs', 2, 6]] } }, categories: cats }, was = make(old, true);
 was.hwOff('hard');
-ok('put away, it stays put away', ids(was.homeLayout()), ['week', 'needs']);
+ok('put away, it stays put away', ids(noSky(was.homeLayout())), ['week', 'needs']);
+
+// ---- the weather card, for a Home arranged before there was one ----
+const sky = { profile: { home: { small: [['hello', 2, 2], ['week', 2, 2]], v: { small: 2 } } }, categories: cats }, sk = make(sky, true);
+ok('it arrives under the greeting', say(sk.homeLayout()), ['hello 2x2', 'weather 2x4', 'week 2x2']);
+ok('without saving anything', sky.profile.home.small.length, 2);
+sk.hwOff('weather');
+ok('and once put away it stays away', ids(sk.homeLayout()), ['hello', 'week']);
 ok('nobody starts with it at the top', [false, true].map(p => ids(make({ profile: {}, categories: cats }, p).homeLayout()).indexOf('hard') > 3), [true, true]);
 
 // ---- the buttons ----
@@ -131,7 +140,7 @@ ok('the corner being held is never redrawn', /render\(\)/.test(lift('hwPull')), 
 ok('a tap only picks a block while editing', /if \(homeEdit && view === 'home' && \(paned\(\) \|\| e\.pointerType === 'touch'\)/.test(app), true);
 ok('nothing moves until Edit is pressed', /if \(!homeEdit\)\{\s+if \(e\.pointerType !== 'touch'/.test(lift('hwListen')), true);
 ok('another device cannot redraw it mid drag', /\(homeEdit && view === 'home'\)/.test(lift('userBusy')), true);
-ok('Ask Athena still goes somewhere with its block put away', /getElementById\('ask_q'\)\) goRoom\('home'\);[\s\S]{0,120}getElementById\('ask_q'\)\) goRoom\('day'\)/.test(app), true);
+ok('Ask Athena has a page of its own, whatever is on Home', [/if \(t\('\[data-houseask\]'\)\)\{ freshAsk\(\); return; \}/.test(app), /goRoom\('ask'\)/.test(lift('freshAsk'))], [true, true]);
 ok('a clock on Home is redrawn when its button is pressed', /timerPaint = \(\) => \{ if \(twoPanels\(\) && view !== 'home'\) paintPanels\(\); else render\(\); \}/.test(app), true);
 ok('putting it back can itself be undone', /data-hwreset\]'\)\)\{\s+markUndo/.test(app), true);
 ok('the page and the sums agree on a row', [/HW_ROW = 40, HW_GAP = 14/.test(app), /grid-auto-rows: 40px; grid-auto-flow: row dense; gap: 14px/.test(css)], [true, true]);

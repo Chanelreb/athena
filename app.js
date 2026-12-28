@@ -17,7 +17,7 @@
   // KEEP IN STEP WITH version.json. The running copy compares itself against
   // that file on the server, so if the two drift the check either never fires
   // or fires forever. Both change together, every release.
-  const BUILD = '2026-12-28.13';
+  const BUILD = '2026-12-28.14';
 
   // --- Supabase client & auth ---------------------------------------------
   // The publishable key is public by design; row-level security is what keeps
@@ -2087,7 +2087,7 @@
 
   /* ---------- the weather ---------- */
   const WX_KEY = 'athena:wx', WX_STALE = 30 * 60 * 1000;
-  let wx = { at: 0, lat: 0, lon: 0, days: {}, busy: false, err: '' };
+  let wx = { at: 0, lat: 0, lon: 0, days: {}, now: null, busy: false, err: '' };
 
   const wxPrefs = () => Object.assign({ on: false, lat: 0, lon: 0, place: '' },
     (S.profile && S.profile.wx) || {});
@@ -2105,13 +2105,13 @@
       const p = wxPrefs();
       // A forecast for where you were last week is worse than none.
       if (Math.abs(j.lat - p.lat) > 0.05 || Math.abs(j.lon - p.lon) > 0.05) return;
-      wx.days = j.days || {}; wx.at = j.at || 0; wx.lat = j.lat; wx.lon = j.lon;
+      wx.days = j.days || {}; wx.now = j.now || null; wx.at = j.at || 0; wx.lat = j.lat; wx.lon = j.lon;
       // The day has already been painted once by now, without this on it.
       if (Object.keys(wx.days).length) render();
     } catch(_){}
   }
   const wxStash = () => lsSet(WX_KEY, JSON.stringify({
-    days: wx.days, at: wx.at, lat: wx.lat, lon: wx.lon
+    days: wx.days, now: wx.now, at: wx.at, lat: wx.lat, lon: wx.lon
   }));
 
   /* WMO weather codes, which is what Open-Meteo speaks. Grouped rather than
@@ -2148,6 +2148,7 @@
         '&longitude=' + lon +
         '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max' +
         '&hourly=weather_code,precipitation_probability,temperature_2m' +
+        '&current=temperature_2m,apparent_temperature,weather_code,is_day' +
         '&forecast_days=7&timezone=' + encodeURIComponent(appTZ());
       const r = await fetch(url);
       if (!r.ok) throw new Error('weather service said no');
@@ -2173,6 +2174,8 @@
           temp: Math.round(j.hourly.temperature_2m[i])
         };
       });
+      const c = j.current;
+      wx.now = c ? { temp: c.temperature_2m, feels: c.apparent_temperature, code: c.weather_code, day: c.is_day } : null;
       wx.days = days; wx.at = Date.now(); wx.lat = +p.lat; wx.lon = +p.lon;
       wxStash();
     } catch(e){
@@ -2229,8 +2232,8 @@
     wxFinding = 'device'; wx.err = ''; render();
     navigator.geolocation.getCurrentPosition(pos => {
       wxFinding = '';
-      setWx({ on: true, lat: pos.coords.latitude, lon: pos.coords.longitude, place: 'This device' });
-      wx.days = {}; wx.at = 0;
+      setWx({ on: true, lat: pos.coords.latitude, lon: pos.coords.longitude, place: 'Where you are' });
+      wxSetting = false; wx.days = {}; wx.now = null; wx.at = 0;
       wxFetch(true);
       render();
     }, err => {
@@ -2246,7 +2249,7 @@
      name is a good deal less revealing than sending coordinates, which is
      why this is offered first in the panel. */
   async function wxSearch(){
-    const q = ((document.getElementById('s_wxplace') || {}).value || '').trim();
+    const q = ((document.getElementById('s_wxplace') || document.getElementById('wx_home') || {}).value || '').trim();
     if (!q) return;
     wxFinding = 'search'; wx.err = ''; wxHits = []; render();
     try {
@@ -2265,8 +2268,8 @@
     const h = wxHits[i];
     if (!h) return;
     setWx({ on: true, lat: h.lat, lon: h.lon, place: h.name });
-    wxHits = []; wx.days = {}; wx.at = 0;
-    clearDraft('s_wxplace');
+    wxHits = []; wxSetting = false; wx.days = {}; wx.now = null; wx.at = 0;
+    clearDraft('s_wxplace'); clearDraft('wx_home');
     wxFetch(true); render();
   }
 
@@ -9352,7 +9355,7 @@
   const GROW_ROOMS = ['goals', 'habits', 'routines', 'commitments', 'shelf'];
   // These own the whole screen: no schedule beside them, no scratchpad, and
   // cards sitting straight on the page rather than on one big sheet.
-  const AIRY = ['home', 'family', 'meals', 'vision', 'countdowns', 'travel', 'money'];
+  const AIRY = ['home', 'family', 'meals', 'vision', 'countdowns', 'travel', 'money', 'ask'];
   const isAiry = () => AIRY.indexOf(view) >= 0 || (view === 'grow' && growMode === 'shelf');
   // On an area by way of its own heading, rather than looking across them all.
   let areaSolo = false;
@@ -9391,6 +9394,16 @@
     : view === 'blocks' ? 'calendar' : view === 'grow' ? 'you' : view === 'meals' ? 'family'
     : view === 'areas' ? (soloArea() ? 'area:' + areaCat : 'areas') : view;
 
+  // A new conversation with nothing around it.
+  function freshAsk(){
+    if (roomIn()) return;
+    askThread = []; askChanges = null; askPick = {}; askSaid = ''; askErr = '';
+    askShotDrop(); clearDraft('ask_q');
+    goRoom('ask');
+    const q = document.getElementById('ask_q');
+    // Not on a touch screen, where focus throws the keyboard over half of it.
+    if (q && !paned()) q.focus();
+  }
   function goRoom(where){
     const cut = String(where).indexOf(':');
     const id = cut < 0 ? where : where.slice(0, cut);
@@ -9566,11 +9579,11 @@
     /* Today carries three columns already. On a laptop a fourth full width one
        would squeeze all of them, so there the rail folds down to its icons and
        every other room gets the names. */
-    el.classList.toggle('slim', !out && !soloRoom() && hasSched() && window.innerWidth < 1500);
+    el.classList.toggle('slim', !out && !soloRoom() && view !== 'ask' && hasSched() && window.innerWidth < 1500);
     el.innerHTML = '<div class="hs-brand">' + HELM + '<b>' + hqName() + ' <em>HQ</em></b></div>' +
       (houseOn() ? '<button class="hz-rail" data-hz="list">My House <em>\u25be</em>' + (myInvites.length ? '<i>' + myInvites.length + '</i>' : '') + '</button>' : '') +
       // A phone has Ask under the thumb already.
-      (out ? '' : '<button class="hs-ask" data-houseask title="Ask Athena">' + HELM + '<span>Ask Athena</span></button>') +
+      (out ? '' : '<button class="hs-ask' + (view === 'ask' ? ' on' : '') + '" data-houseask title="Ask Athena">' + HELM + '<span>Ask Athena</span></button>') +
       '<div class="hs-g">' + shown.map(row).join('') + '</div>' +
       (rest.length && out ? '<div class="hs-g hs-rest"><h6>Not in your menu</h6>' + rest.map(row).join('') + '</div>' :
        rest.length ? '<div class="hs-g hs-rest"><button class="hs-r" data-mnrest aria-expanded="' + open + '" title="More">' + BB.more +
@@ -11720,6 +11733,58 @@
   const hwCols = () => paned() ? 2 : 4;
   let homeEdit = false, homePick = null, hwDrag = null, hwHold = null, hwHeld = false;
 
+  /* ---------- the weather card ----------
+     The same town and the same forecast as the line on Today, drawn properly.
+     The town can be set from here as well as from Settings. */
+  let wxSetting = false, wxAsked = 0;
+  const WX_OLD = 3 * 3600000;
+  const wxSky = c => c <= 1 ? 'clear' : c === 2 ? 'part' : c === 3 ? 'cloud' : c <= 49 ? 'fog' : c >= 95 ? 'storm' :
+    (c >= 71 && c <= 77) || c === 85 || c === 86 ? 'snow' : 'rain';
+  function wxArt(c, night){
+    const k = wxSky(c);
+    const sun = (x, y, r) => '<g><circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="#F5B942"/><g stroke="#F5B942" stroke-width="3" stroke-linecap="round">' +
+      [0, 45, 90, 135, 180, 225, 270, 315].map(a => { const s = Math.sin(a * Math.PI / 180), o = Math.cos(a * Math.PI / 180), p = n => Math.round(n * 10) / 10;
+        return '<path d="M' + p(x + s * (r + 4)) + ' ' + p(y - o * (r + 4)) + 'L' + p(x + s * (r + 9)) + ' ' + p(y - o * (r + 9)) + '"/>'; }).join('') + '</g></g>';
+    const moon = (x, y) => '<path transform="translate(' + x + ' ' + y + ')" d="M6-15a16 16 0 1 0 9 24A13 13 0 0 1 6-15z" fill="#C9C1F0"/>';
+    const cloud = (dy, fill) => '<path transform="translate(0 ' + dy + ')" d="M19 48a10 10 0 0 1-1-20 14 14 0 0 1 27-3 12 12 0 0 1 1 23z" fill="' + fill + '"/>';
+    let art;
+    if (k === 'clear') art = night ? moon(32, 34) : sun(32, 32, 12);
+    else if (k === 'part') art = (night ? moon(40, 24) : sun(42, 22, 9)) + cloud(6, '#AFC2DA');
+    else if (k === 'cloud') art = '<g opacity=".65" transform="translate(12 -8) scale(.85)">' + cloud(0, '#9DB0C9') + '</g>' + cloud(5, '#AFC2DA');
+    else if (k === 'fog') art = cloud(-4, '#AFC2DA') + '<path d="M14 50h34M20 57h30" stroke="#9DB0C9" stroke-width="3.2" stroke-linecap="round"/>';
+    else if (k === 'snow') art = cloud(-2, '#AFC2DA') + [22, 33, 44].map((x, i) => '<circle cx="' + x + '" cy="' + (i === 1 ? 58 : 53) + '" r="2.8" fill="#8FB7E3"/>').join('');
+    else if (k === 'storm') art = cloud(-4, '#8E93B8') + '<path d="M34 40l-9 13h8l-3 11 12-16h-8l4-8z" fill="#F2B632"/>';
+    else art = cloud(-2, '#9DB0C9') + [22, 32, 42].map(x => '<path d="M' + x + ' 52l-3 8" stroke="#5B93D6" stroke-width="3.2" stroke-linecap="round"/>').join('');
+    return '<svg class="wx-ico" viewBox="0 0 64 64" aria-hidden="true">' + art + '</svg>';
+  }
+  function wxSetupHTML(){
+    const changing = wxOn(), geo = typeof navigator !== 'undefined' && !!navigator.geolocation;
+    return '<div class="wx wx-part wx-set"><b>' + (changing ? 'Change the town' : 'Weather, where you are') + '</b>' +
+      '<div class="fm-add"><input id="wx_home" type="text" maxlength="60" autocomplete="off" placeholder="Town or suburb" aria-label="Town or suburb"><button class="go" data-wxfind>' + (wxFinding === 'search' ? '\u2026' : 'Find') + '</button></div>' +
+      (wxHits.length ? '<div class="wx-found">' + wxHits.map((x, i) => '<button data-wxpick="' + i + '">' + esc(x.name) + '</button>').join('') + '</div>' : '') +
+      (wx.err ? '<p>' + esc(wx.err) + '</p>' : '') +
+      '<div class="wx-foot">' + (geo ? '<button class="linkish" data-wxhere>' + (wxFinding === 'device' ? 'Asking\u2026' : 'Use where I am now') + '</button>' : '') + (changing ? '<button class="linkish" data-wxcancel>Cancel</button>' : '') + '</div>' +
+      '<small>The town, or your position rounded to about a kilometre, is sent to Open-Meteo to get the forecast.</small></div>';
+  }
+  function hwWeather(now){
+    if (!wxOn() || wxSetting) return wxSetupHTML();
+    // Asked for at most once in five minutes, or a failure would redraw and ask for ever.
+    if ((Date.now() - wx.at >= WX_STALE || !wx.now) && !wx.busy && Date.now() - wxAsked >= 5 * 60000){ wxAsked = Date.now(); setTimeout(() => wxFetch(true), 0); }
+    const today = dayKey(now), d = wx.days[today], name = String(wxPrefs().place || 'Where you are').split(',')[0];
+    const town = '<button class="linkish" data-wxchange aria-label="Change the town, now ' + esc(name) + '">' + esc(name) + '</button>';
+    if (!d) return '<div class="wx wx-cloud wx-set"><p>' + (wx.err ? 'Could not reach the forecast just now.' : 'Looking outside\u2026') + '</p><div class="wx-foot">' + town + '</div></div>';
+    // The temperature right now is only shown while it is still roughly now.
+    const c = wx.now && Date.now() - wx.at < WX_OLD ? wx.now : null;
+    const code = c ? c.code : d.code, night = !!c && !c.day, deg = n => Math.round(n) + '\u00b0';
+    const word = night && code <= 2 ? (code === 0 ? 'Clear' : 'Mostly clear') : wxWords(code).t;
+    const next = Object.keys(wx.days).filter(k => k > today).sort().slice(0, 3);
+    return '<div class="wx wx-' + (night ? 'night' : wxSky(code)) + '"><div class="wx-now">' + wxArt(code, night) +
+      '<div><b>' + deg(c ? c.temp : d.hi) + '</b><span>' + word + '</span><small>High ' + deg(d.hi) + ' \u00b7 Low ' + deg(d.lo) +
+      (d.wet != null ? ' \u00b7 Rain ' + d.wet + '%' : '') + (c && c.feels != null ? ' \u00b7 Feels ' + deg(c.feels) : '') + '</small></div></div>' +
+      '<div class="wx-days">' + next.map(k => '<span><small>' + SD[parseDay(k).getDay()] + '</small>' + wxArt(wx.days[k].code, false) + '<b>' + deg(wx.days[k].hi) + '</b><i>' + deg(wx.days[k].lo) + '</i></span>').join('') + '</div>' +
+      '<div class="wx-foot">' + town + '<a href="https://open-meteo.com" target="_blank" rel="noopener">Weather by Open-Meteo</a></div></div>';
+  }
+
   /* id: [name, least wide on a laptop, least tall, tint, what it says].
      grow is for the ones that are a sentence or a row of buttons rather than a
      list: those are never shown shorter than what is in them. */
@@ -11728,6 +11793,7 @@
       photos: { label: 'Photo strip', w: 2, h: 2, bare: 1, html: hwPhotos },
       hello: { label: 'Greeting', w: 2, h: 2, bare: 1, grow: 1, html: hwHello },
       week: { label: 'Your week', w: 2, h: 2, bare: 1, grow: 1, html: now => homeWeekHTML(now) },
+      weather: { label: 'Weather', w: 1, h: 3, bare: 1, grow: 1, html: hwWeather },
       ask: { label: 'Ask Athena', w: 2, h: 2, bare: 1, grow: 1, html: (now, w, h) => '<div class="askbig' + (h < 3 ? ' slimask' : '') + '">' + askBarHTML() + '</div>' },
       rocks: { label: 'Rocks', w: 1, h: 3, grow: !!rockEdit, html: hwRocks },
       hard: { label: 'Must not miss', w: 2, h: 2, tint: 'warn', grow: 1, html: now => hardBannerHTML(now) },
@@ -11762,9 +11828,9 @@
     // Nothing is given room for something that is not there yet.
     const pics = visFront(1).length ? 3 : 2, people = fam().people.length;
     return paned()
-      ? [['photos', 2, pics], ['hello', 2, 2], ['week', 2, 2], ['rocks', 2, 5], ['hard', 2, 2], ['needs', 2, 6], ['next', 2, 3], ['habits', 2, 6],
+      ? [['photos', 2, pics], ['hello', 2, 2], ['weather', 2, 4], ['week', 2, 2], ['rocks', 2, 5], ['hard', 2, 2], ['needs', 2, 6], ['next', 2, 3], ['habits', 2, 6],
          ['count', 2, 4], ['climb', 2, 5], ['areas', 2, 7], ['quick', 2, 2]].concat(people ? [['family', 2, 4]] : [])
-      : [['photos', 4, pics], ['hello', 4, 2], ['week', 4, 2], ['ask', 4, 3], ['rocks', 2, 5], ['next', 1, 5], ['count', 1, 5],
+      : [['photos', 4, pics], ['hello', 4, 2], ['weather', 4, 3], ['week', 4, 2], ['ask', 4, 3], ['rocks', 2, 5], ['next', 1, 5], ['count', 1, 5],
          ['hard', 4, 2], ['needs', 2, 5], ['habits', 2, 5], ['climb', 2, 5]].concat(people ? [['scratch', 1, 5], ['family', 1, 5]] : [['scratch', 2, 5]], [ ['areas', 4, 3], ['quick', 4, 1]]);
   }
 
@@ -11781,6 +11847,10 @@
       const at = kept.findIndex(x => x && x[0] === 'needs'), i = at < 0 ? kept.length : at;
       from = kept.slice(0, i).concat([['hard', cols, 2]], kept.slice(i));
     }
+    if (Array.isArray(kept) && !((S.profile.home.v || {})[hwKey()] >= 3) && !from.some(x => x && x[0] === 'weather')){
+      const i = from.findIndex(x => x && x[0] === 'hello') + 1;
+      from = from.slice(0, i).concat([['weather', cols, paned() ? 4 : 3]], from.slice(i));
+    }
     return from.filter(x => Array.isArray(x) && all[x[0]] && !seen[x[0]] && (seen[x[0]] = 1))
       .map(x => hwSized({ id: x[0], w: x[1], h: x[2] }, all, cols));
   }
@@ -11791,7 +11861,7 @@
   function homeSave(list){
     if (!S.profile) S.profile = blank().profile;
     const was = S.profile.home || {}, key = hwKey();
-    S.profile.home = Object.assign({}, was, { [key]: list.map(x => [x.id, x.w, x.h]), v: Object.assign({}, was.v, { [key]: 2 }) });
+    S.profile.home = Object.assign({}, was, { [key]: list.map(x => [x.id, x.w, x.h]), v: Object.assign({}, was.v, { [key]: 3 }) });
     save(); render();
   }
   function hwOff(id){ if (homePick === id) homePick = null; homeSave(homeLayout().filter(x => x.id !== id)); }
@@ -13177,7 +13247,7 @@
     // the whole screen to be readable or draggable at all. A section is the
     // other one: two columns of it squeezed into the middle third of the
     // screen is one column of it twice.
-    const solo = soloRoom();
+    const solo = soloRoom() || view === 'ask';
     if (shell.classList) shell.classList.toggle('solo', solo && panelsOn() && !busy);
     if (!panelsOn() || busy || solo){
       if (shell.classList) shell.classList.remove('nosched');
@@ -15294,7 +15364,7 @@
     let h = '';
 
     h += clashBar;
-    if (houseOn() && paned()) h += housePillHTML();
+    if (houseOn() && paned() && view !== 'ask') h += housePillHTML();
     // On a phone this is Today's own header rather than a lid on all four
     // tabs: the same 241 pixels, four times over, saying nothing new.
     if (view === 'day' && inPane('today') && !weekShown()){
@@ -15349,8 +15419,6 @@
     app.classList.toggle('hasbar', paned());
     app.classList.toggle('airy', isAiry());
 
-    // A week owns the whole screen, so its arrows have to be on it.
-    if (weekShown() || (paned() && inPane('grid'))) h += dateNav(vd, now);
     // Above the ask box, above the day, above everything. A deadline that is
     // filed neatly among eleven other things is a deadline you will miss.
     if (view === 'day' && inPane('today')) h += hardBannerHTML(now);
@@ -15387,6 +15455,8 @@
     else if (!paned()) h += '<div class="askbig">' + askBarHTML() + '</div>';
     else if (inPane('ask')) h += '<div class="askbig asktab">' + askBarHTML() + '</div>';
 
+    // The date and its arrows go directly on top of what they move.
+    if (weekShown() || (paned() && inPane('grid'))) h += dateNav(vd, now);
     if (view === 'day'){
       if (weekShown())      h += weekView(vd, now);
       else if (!paned())    h += dayRail(vd, now, 'page');
@@ -15398,6 +15468,7 @@
       else if (pane === 'capture') h += captureHTML(vd);
     }
     else if (view === 'home') h += homeHTML(now);
+    else if (view === 'ask') h += '<div class="askpage"><div class="askhello">' + HELM + '<h1>Ask <em>Athena</em></h1></div><div class="askbig">' + askBarHTML() + '</div></div>';
     else if (view === 'family') h += familyView(now);
     else if (view === 'meals') h += mealsView(now);
     else if (view === 'vision') h += visionView();
@@ -15435,7 +15506,7 @@
       : (cloud && session) ? 'Synced to your account. Saves as you go, on every device.'
       : 'Everything saves as you go, on this device.';
     // On every page, so "which one have you got?" can be answered from any phone.
-    h += '<footer>'+savedLine+'<span class="ver">Version '+BUILD+'</span></footer>';
+    if (view !== 'ask') h += '<footer>'+savedLine+'<span class="ver">Version '+BUILD+'</span></footer>';
 
     if (celebrate) h += '<div class="celebrate"><span>'+esc(celebrate)+'</span></div>';
     if (undoState) h += '<div class="undobar"><span>'+esc(undoState.label)+'</span><button data-undo>Undo</button></div>';
@@ -16086,7 +16157,7 @@
   // Not on the day, where the bar is already sitting in the open, and not on
   // any screen wide enough for the bar to be on every view.
   function askFabHTML(){
-    if (panelsOn() || view === 'day' || askOpen || askChanges) return '';
+    if (panelsOn() || view === 'day' || view === 'ask' || askOpen || askChanges) return '';
     return '<button class="askfab" data-askopen aria-label="Ask Athena">' +
       HELM + '<span>Ask</span></button>';
   }
@@ -18840,16 +18911,9 @@
       if (paned()) pane = 'grid';
       render(); return;
     }
-    if (t('[data-houseask]')){
-      // Whichever room this is, the box may not be in it. Home always has one.
-      if (homeEdit) hwStop();
-      if (!document.getElementById('ask_q')) goRoom('home');
-      // Unless its block has been put away. Today keeps one that cannot be.
-      if (!document.getElementById('ask_q')) goRoom('day');
-      const q = document.getElementById('ask_q');
-      if (q){ q.scrollIntoView({ block: 'center' }); q.focus(); }
-      return;
-    }
+    if (t('[data-houseask]')){ freshAsk(); return; }
+    if (t('[data-wxchange]')){ wxSetting = true; wxHits = []; wx.err = ''; clearDraft('wx_home'); render(); return; }
+    if (t('[data-wxcancel]')){ wxSetting = false; wxHits = []; wx.err = ''; clearDraft('wx_home'); render(); return; }
     if (t('[data-cdnew]')){ cdOpen(null); return; }
     if ((m = t('[data-cdart]'))){ const v = m.dataset.cdart; cdSync(); picSwap(cdEdit, ''); cdEdit.art = v; render(); return; }
     if ((m = t('[data-cdopen]'))){
@@ -19986,6 +20050,7 @@
 
   shell.addEventListener('keydown', e => {
     if (e.key === 'Escape' && houseSheet){ houseClose(); return; }
+    if (e.key === 'Enter' && e.target.id === 'wx_home'){ e.preventDefault(); wxSearch(); return; }
     if (e.key === 'Enter' && /^(hz_task|hz_note|hz_item|hz_t_title|hz_n_title|hz_tt|hz_tn)$/.test(e.target.id)){
       e.preventDefault();
       const what = { hz_task: 'addtask', hz_note: 'addnote', hz_item: 'liadd', hz_t_title: 'savetask', hz_n_title: '', hz_tt: 'triptask', hz_tn: 'tripnote' }[e.target.id];
