@@ -17,7 +17,7 @@
   // KEEP IN STEP WITH version.json. The running copy compares itself against
   // that file on the server, so if the two drift the check either never fires
   // or fires forever. Both change together, every release.
-  const BUILD = '2026-12-28.12';
+  const BUILD = '2026-12-28.13';
 
   // --- Supabase client & auth ---------------------------------------------
   // The publishable key is public by design; row-level security is what keeps
@@ -11474,7 +11474,7 @@
     return '<div class="modal-back"></div><div class="modal ml-edit"><div class="modal-h">' + (e.id ? 'Change this trip' : 'A new trip') + '</div><div class="tk-prev">' + (e.pic ? picHTML({ path: e.pic, caption: '' }) : '<img alt="" src="' + sceneURL(sc, e.to) + '">') + '</div>' +
       '<div class="fld two"><label><span>Where to</span><input id="tr_to" type="text" maxlength="60" autocomplete="off" value="' + esc(e.to) + '"></label><label><span>From</span><input id="tr_from" type="text" maxlength="40" autocomplete="off" placeholder="Home" value="' + esc(e.from) + '"></label></div>' +
       '<div class="fld two"><label><span>Leaving</span><input id="tr_start" type="date" value="' + esc(e.start) + '"></label><label><span>Coming back</span><input id="tr_end" type="date" value="' + esc(e.end) + '"></label></div>' +
-      '<div class="fld"><span>The picture</span><div class="ml-cats">' + Object.keys(SCENES).map(k => (roomIn() ? '' : '<button class="' + (!e.pic && k === sc ? 'on' : '') + '" data-trscene="' + k + '" aria-pressed="' + (!e.pic && k === sc) + '">' + SCENES[k] + '</button>').join('') + '</div><button class="ghost ml-photo" data-pictake="trip"' + (picBusy ? ' disabled' : '') + '>' + (picBusy || (e.pic ? 'Use a different photo' : 'Use my own photo')) + '</button>') + (e.pic ? ' <button class="linkish" data-picoff="trip">Back to a drawing</button>' : '') + '</div>' + (picErr ? '<p class="ai-error">' + esc(picErr) + '</p>' : '') +
+      '<div class="fld"><span>The picture</span><div class="ml-cats">' + Object.keys(SCENES).map(k => '<button class="' + (!e.pic && k === sc ? 'on' : '') + '" data-trscene="' + k + '" aria-pressed="' + (!e.pic && k === sc) + '">' + SCENES[k] + '</button>').join('') + '</div>' + (roomIn() ? '' : '<button class="ghost ml-photo" data-pictake="trip"' + (picBusy ? ' disabled' : '') + '>' + (picBusy || (e.pic ? 'Use a different photo' : 'Use my own photo')) + '</button>') + (e.pic ? ' <button class="linkish" data-picoff="trip">Back to a drawing</button>' : '') + '</div>' + (picErr ? '<p class="ai-error">' + esc(picErr) + '</p>' : '') +
       '<label class="fld"><span>Budget, if you want one</span><input id="tr_budget" type="number" inputmode="decimal" min="0" value="' + (e.budget || '') + '"></label>' + (tripErr ? '<p class="ai-error">' + esc(tripErr) + '</p>' : '') +
       '<div class="modal-actions">' + (e.id ? '<button class="del" data-trdel>Delete</button>' : '') + '<span style="flex:1"></span><button class="ghost" data-trcancel>Cancel</button><button class="go" data-trsave>Save</button></div></div>';
   }
