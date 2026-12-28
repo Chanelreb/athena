@@ -14094,7 +14094,7 @@
       });
       return;
     }
-    if (what === 'later'){ houseKeep('later', houseKept('later').split(',').concat(v).join(',')); houseKnock = ''; houseErr = ''; render(); return; }
+    if (what === 'later'){ const later = houseKept('later').split(',').concat(v); houseKeep('later', later.join(',')); houseKnock = (myInvites.find(i => later.indexOf(i.invite_id) < 0) || {}).invite_id || ''; houseErr = ''; clearDraft('hz_join'); render(); return; }
     if (what === 'decline'){ houseDo(async () => { must(await sb.rpc('decline_invite', { p_invite: v })); houseKnock = ''; }); return; }
     if (what === 'knock'){ houseKnock = v; houseSheet = null; houseErr = ''; render(); return; }
     if (!h || !sh) return;
