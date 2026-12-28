@@ -4840,3 +4840,46 @@
      phone or an unfolded one it sits above the row along the bottom. */
   #soft-app .undobar { width: max-content; max-width: calc(100vw - 24px); box-sizing: border-box; border-radius: 18px; }
   @media (max-width: 999px) { #soft-app .undobar { bottom: calc(70px + env(safe-area-inset-bottom)); } }
+  /* Shared tasks and notes */
+  #soft-app .hz-today { margin: 0 0 14px; }
+  #soft-app .hz-today h3 { font-family: var(--serif); font-weight: 400; font-size: 19px; margin: 0 0 6px; text-transform: none; letter-spacing: 0; color: var(--text); }
+  #soft-app .hz-today h3 em { color: var(--live); }
+  #soft-app .hz-card .fm-add { margin: 0 0 6px; }
+  #soft-app .hz-card .fm-add input, #soft-app .hz-modal .fm-add input { background: var(--bg); border-color: var(--line); }
+  #soft-app .hz-cols + .hz-ghost { margin-bottom: 12px; }
+  #soft-app .hz-task { display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--line); min-height: 48px; }
+  #soft-app .hz-tick { flex: none; width: 40px; height: 44px; padding: 0; border: 0; background: none; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+  #soft-app .hz-tick span { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--live); display: flex; align-items: center; justify-content: center; }
+  #soft-app .hz-tick svg { width: 14px; height: 14px; opacity: 0; }
+  #soft-app .hz-task.done .hz-tick span { background: var(--live); }
+  #soft-app .hz-task.done .hz-tick svg { opacity: 1; }
+  #soft-app .hz-tick svg path, #soft-app .hz-pick svg path { stroke: var(--on-live); }
+  #soft-app .hz-tmain { flex: 1; min-width: 0; text-align: left; background: none; border: 0; padding: 7px 0; font: inherit; color: var(--text); cursor: pointer; overflow-wrap: anywhere; }
+  #soft-app span.hz-tmain { cursor: default; }
+  #soft-app .hz-tmain b { display: block; font-weight: 500; font-size: 14.5px; }
+  #soft-app .hz-tmain small { display: block; color: var(--dim); font-size: 12px; }
+  #soft-app .hz-tmain small i { font-style: normal; }
+  #soft-app .hz-tmain small i.due-late { color: var(--warn); }
+  #soft-app .hz-task.done .hz-tmain b { text-decoration: line-through; color: var(--dim); }
+  #soft-app .hz-mine { flex: none; font: inherit; font-size: 12.5px; border-radius: 20px; min-height: 34px; padding: 4px 12px; border: 1px solid var(--line); background: var(--bg); color: var(--live); cursor: pointer; }
+  #soft-app .hz-x { flex: none; width: 40px; height: 40px; border: 0; background: none; color: var(--dim); font-size: 20px; cursor: pointer; }
+  #soft-app .hz-empty { color: var(--dim); font-size: 13.5px; margin: 8px 0; }
+  #soft-app .hz-card p.hz-empty { font-size: 13.5px; }
+  #soft-app .hz-fold { display: block; margin: 8px 0 0; }
+  #soft-app .hz-note-row { display: block; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line); padding: 10px 2px; font: inherit; color: var(--text); cursor: pointer; overflow-wrap: anywhere; }
+  #soft-app .hz-note-row b { display: block; font-weight: 500; font-size: 14.5px; }
+  #soft-app .hz-note-row small { display: block; color: var(--dim); font-size: 12px; }
+  #soft-app .hz-two { display: flex; gap: 14px; flex-wrap: wrap; margin: 10px 0 0; }
+  #soft-app .hz-modal h3 { font-family: var(--serif); font-weight: 400; font-size: 18px; margin: 12px 0 4px; text-transform: none; letter-spacing: 0; color: var(--text); }
+  #soft-app .hz-modal textarea { resize: vertical; }
+  #soft-app .hz-modal .fld.two label > span { display: block; font-size: 12.5px; color: var(--dim); margin-bottom: 5px; }
+  #soft-app .hz-pick { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line); padding: 9px 0; font: inherit; color: var(--text); cursor: pointer; overflow-wrap: anywhere; }
+  #soft-app .hz-pick > i { flex: none; width: 22px; height: 22px; border-radius: 7px; border: 2px solid var(--live); display: flex; align-items: center; justify-content: center; }
+  #soft-app .hz-pick svg { width: 14px; height: 14px; opacity: 0; }
+  #soft-app .hz-pick.on > i { background: var(--live); }
+  #soft-app .hz-pick.on svg { opacity: 1; }
+  #soft-app .hz-pick b { display: block; font-weight: 500; font-size: 14px; }
+  #soft-app .hz-pick small { display: block; color: var(--dim); font-size: 12px; }
+  @media (min-width: 900px) {
+    #soft-app .hz-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+  }

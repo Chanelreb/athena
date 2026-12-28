@@ -17,7 +17,7 @@
   // KEEP IN STEP WITH version.json. The running copy compares itself against
   // that file on the server, so if the two drift the check either never fires
   // or fires forever. Both change together, every release.
-  const BUILD = '2026-12-28.8';
+  const BUILD = '2026-12-28.9';
 
   // --- Supabase client & auth ---------------------------------------------
   // The publishable key is public by design; row-level security is what keeps
@@ -11883,7 +11883,7 @@
 
   function homeHTML(now){
     const all = homeBlocks(), list = homeLayout().slice();
-    let h = slipHTML(now) + (wrapPromptHTML(now) || sessionPromptHTML(now)) + offerHTML(now) + visNote();
+    let h = slipHTML(now) + (wrapPromptHTML(now) || sessionPromptHTML(now)) + offerHTML(now) + visNote() + (homeEdit ? '' : houseTodayHTML(now));
     // A clock that has been started is never somewhere you cannot see it, and
     // one that is paused still needs its Resume.
     if (!homeEdit && (timerRunning() || timerLeft() !== timer.mins * 60000) && !list.some(x => x.id === 'timer')) list.unshift({ id: 'timer', w: paned() ? 2 : 1, h: 3 });
@@ -14186,11 +14186,12 @@
      My House is S, as ever. A shared house lives in the database row by row
      (houses.sql) and never in S, and it draws its own screen, so nothing of
      one can turn up in the other. Stage 2: making, inviting, joining,
-     switching and leaving. Its tasks, notes and rooms come next. */
+     switching and leaving. Stage 3 is its tasks and notes, further down. Its
+     rooms come next. */
   let houseId = '';            // '' is My House
   let houses = [], houseMates = [], houseInvites = [], myInvites = [];
   let houseSheet = null;       // { kind: 'list' | 'new' | 'manage' | 'send', ... }
-  let houseBusy = false, houseErr = '', houseDown = false, houseKnock = '', houseSeen = '';
+  let houseBusy = false, houseErr = '', houseDown = false, houseKnock = '', houseSeen = '', houseMoved = '';
   const HOUSE_ROOMS = [['family', 'Family'], ['meals', 'Meals'], ['countdowns', 'Countdowns'], ['travel', 'Travel']];
   const MATE_COLOURS = ['#A25F5F', '#4F7D6B', '#6B6AA8', '#A87B3F', '#4C7A99', '#8C5A86', '#5F7F46', '#B0603F'];
   const houseKept = k => { try { return sessionStorage.getItem('athena:' + k) || ''; } catch(_){ return ''; } };
@@ -14213,18 +14214,23 @@
 
   async function housesLoad(quiet){
     if (!houseOn()) return;
+    const stamp = houseStamp;
     try {
       const got = await Promise.all([
         sb.from('houses').select('id,name,rooms,made_by,created_at'),
         sb.from('house_members').select('house_id,user_id,display_name,colour,joined_at'),
-        sb.rpc('my_invites')
+        sb.rpc('my_invites'),
+        sb.from('house_items').select('house_id,id,kind,data,updated_at').is('deleted_at', null).order('updated_at', { ascending: false }).limit(1000)
       ]);
       const list = (must(got[0]) || []).slice().sort((p, q) => String(p.created_at).localeCompare(String(q.created_at)));
       const mates = must(got[1]) || [];
       const mine = must(got[2]) || [];
+      const things = must(got[3]) || [];
       // Only the maker is allowed to see who has been asked.
       const sent = list.some(iMade) ? must(await sb.from('house_invites').select('id,house_id,email,expires_at')) || [] : [];
       houses = list; houseMates = mates; myInvites = mine; houseInvites = sent; houseDown = false;
+      // A change made since this was asked for is newer than what came back.
+      if (stamp === houseStamp && !houseWriting) houseItems = things;
       if (houseId && !houseNow()){ houseId = ''; houseKeep('house', ''); if (houseSheet && houseSheet.kind === 'manage') houseSheet = { kind: 'list', note: 'You are not in that house any more.' }; }
       else if (!houseId && houseKept('house') && houses.some(h => h.id === houseKept('house'))) houseId = houseKept('house');
     } catch (_){ houseDown = true; }
@@ -14234,7 +14240,7 @@
     const waiting = myInvites.find(i => later.indexOf(i.invite_id) < 0);
     if (!waiting) houseKnock = '';
     else if (!houseKnock && (ob || needsOnboarding() || !userBusy())) houseKnock = waiting.invite_id;
-    const seen = JSON.stringify([houses, houseMates, houseInvites, myInvites, houseDown, houseId, houseKnock]);
+    const seen = JSON.stringify([houses, houseMates, houseInvites, myInvites, houseDown, houseId, houseKnock, houseItems]);
     if (seen !== houseSeen){ houseSeen = seen; if (!quiet) render(); }
   }
   if (typeof window !== 'undefined'){
@@ -14255,12 +14261,15 @@
   function houseGo(id){
     houseId = id && houses.some(h => h.id === id) ? id : '';
     houseKeep('house', houseId);
-    houseSheet = null; houseErr = ''; moreOpen = false;
+    houseSheet = null; houseErr = ''; houseMoved = ''; moreOpen = false;
     if (typeof window !== 'undefined' && window.scrollTo) window.scrollTo(0, 0);
     render();
   }
   const HOUSE_FIELDS = ['hs_name', 'hs_me', 'hs_email', 'hz_invite', 'hz_rename', 'hz_me', 'hz_join'];
-  function houseClose(){ houseSheet = null; houseErr = ''; HOUSE_FIELDS.forEach(clearDraft); render(); }
+  function houseClose(){
+    if (houseSheet && houseSheet.kind === 'note') return noteSheetDone();
+    houseSheet = null; houseErr = ''; HOUSE_FIELDS.concat(ITEM_FIELDS).forEach(clearDraft); render();
+  }
   const fieldOf = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
   const EMAIL_OK = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   function emailFrom(id){
@@ -14299,6 +14308,7 @@
     // Anything that cannot be taken back asks once more, on the same button.
     const sure = () => { if (sh && sh.sure === what + v) return true; if (sh){ sh.sure = what + v; render(); } return false; };
     if (what === 'close') return houseClose();
+    if (itemClick(what, v)) return;
     if (what === 'list'){ houseSheet = { kind: 'list' }; houseErr = ''; render(); housesLoad(); return; }
     if (what === 'go') return houseGo(v);
     if (what === 'new'){ HOUSE_FIELDS.forEach(clearDraft); houseSheet = { kind: 'new', rooms: [], emails: [] }; houseErr = ''; render(); return; }
@@ -14389,6 +14399,371 @@
     }
   }
 
+  /* ---------- shared tasks and notes ----------
+     One row each in house_items, held in memory only. A change shows at once,
+     then is made to the newest copy in the database, one write after another,
+     so that two people ticking two things do not undo each other. */
+  let houseItems = [], houseWriting = 0, houseStamp = 0, houseQueue = Promise.resolve();
+  let houseUndo = null, houseUndoAt = 0, houseShow = { later: false, done: false };
+  const meId = () => session && session.user.id;
+  const itemsOf = (hid, kind) => houseItems.filter(x => x.house_id === hid && x.kind === kind);
+  const itemOf = (hid, id) => houseItems.find(x => x.house_id === hid && x.id === id) || null;
+  const newItemId = () => 'hi_' + uid8() + uid8();
+  const houseName = hid => (houses.find(h => h.id === hid) || {}).name || '';
+  const copyOf = v => JSON.parse(JSON.stringify(v || {}));
+
+  // A repeating task is ticked for a day, a week or a month, and by someone.
+  const houseDone = (d, now) => d.repeat ? !!(d.ticks && d.ticks[taskPeriod(d, now)]) : !!d.doneAt;
+  const houseDoneBy = (d, now) => d.repeat ? (d.ticks || {})[taskPeriod(d, now)] || '' : d.doneBy || '';
+  const houseMine = now => !houseOn() ? [] : houseItems.filter(x => x.kind === 'task' && x.data.who === meId() &&
+    houses.some(h => h.id === x.house_id) && !houseDone(x.data, now) && taskAvailableOn(x.data, now));
+  const houseSort = (list, now) => { const by = taskSorter(now); return list.sort((p, q) => by(p.data, q.data)); };
+
+  function houseWrite(work){
+    houseWriting++; houseStamp++;
+    houseQueue = houseQueue.then(work)
+      .catch(e => { houseErr = 'Not saved. ' + houseSays(e); })
+      .then(() => { houseWriting--; if (!houseWriting) return housesLoad(true); })
+      .then(() => { if (!houseWriting) render(); });
+    return houseQueue;
+  }
+  // `change` sets things, never toggles them: it is run twice, once on the copy
+  // here and once on the copy fetched just before writing.
+  function houseChange(hid, id, change){
+    const it = itemOf(hid, id); if (!it) return;
+    const next = copyOf(it.data); change(next); it.data = next;
+    houseErr = ''; render();
+    houseWrite(async () => {
+      const row = (must(await sb.from('house_items').select('data,deleted_at').eq('house_id', hid).eq('id', id)) || [])[0];
+      if (!row || row.deleted_at) return;
+      const data = row.data || {}; change(data);
+      must(await sb.from('house_items').update({ data: data }).eq('house_id', hid).eq('id', id));
+    });
+  }
+  function houseAdd(hid, kind, data, field){
+    const row = { house_id: hid, id: newItemId(), kind: kind, data: data };
+    houseItems = houseItems.concat([Object.assign({ updated_at: new Date().toISOString() }, copyOf(row))]);
+    houseErr = '';
+    houseWrite(async () => {
+      const r = await sb.from('house_items').insert(row);
+      if (r && r.error){
+        // The words go back in the box rather than vanishing.
+        houseItems = houseItems.filter(x => x.id !== row.id);
+        if (field) drafts[field] = data.title;
+        throw r.error;
+      }
+    });
+    return row.id;
+  }
+  // Marked as deleted rather than removed, so it can be brought back.
+  function houseBin(hid, id, label){
+    const it = itemOf(hid, id); if (!it) return;
+    houseItems = houseItems.filter(x => x !== it);
+    clearTimeout(houseUndoAt); houseUndo = null;
+    if (label){
+      houseUndo = { label: label, it: it };
+      houseUndoAt = setTimeout(() => { houseUndo = null; render(); }, 8000);
+    }
+    houseErr = '';
+    houseWrite(async () => { must(await sb.from('house_items').update({ deleted_at: new Date().toISOString() }).eq('house_id', hid).eq('id', id)); });
+  }
+  function houseUnbin(){
+    const u = houseUndo; if (!u) return;
+    clearTimeout(houseUndoAt); houseUndo = null;
+    houseItems = houseItems.concat([u.it]); render();
+    houseWrite(async () => { must(await sb.from('house_items').update({ deleted_at: null }).eq('house_id', u.it.house_id).eq('id', u.it.id)); });
+  }
+
+  function houseTick(hid, id){
+    const it = itemOf(hid, id); if (!it) return;
+    const now = clock(), me = meId(), want = !houseDone(it.data, now), today = dayKey(now);
+    const period = it.data.repeat ? taskPeriod(it.data, now) : '';
+    if (want){ tingPlay('task'); buzz([10, 30, 14]); }
+    houseChange(hid, id, d => {
+      if (period){
+        d.ticks = d.ticks || {};
+        if (want) d.ticks[period] = me; else delete d.ticks[period];
+        // Only the recent ones are worth carrying.
+        const keys = Object.keys(d.ticks).sort();
+        keys.slice(0, Math.max(0, keys.length - 40)).forEach(k => delete d.ticks[k]);
+      } else { d.doneAt = want ? today : null; d.doneBy = want ? me : ''; }
+    });
+  }
+
+  /* ---- the sheets for one task and one note ---- */
+  const ITEM_FIELDS = ['hz_t_title', 'hz_t_note', 'hz_t_due', 'hz_t_rep', 'hz_n_title', 'hz_n_body', 'hz_item'];
+  const typedIn = id => Object.prototype.hasOwnProperty.call(drafts, id);
+  function taskSheetOpen(hid, id){
+    const it = itemOf(hid, id); if (!it) return;
+    ITEM_FIELDS.forEach(clearDraft);
+    const rep = it.data.repeat;
+    houseSheet = { kind: 'task', hid: hid, id: id, who: it.data.who || '', rep: repWord(rep), days: ((rep && rep.days) || []).slice(), touched: {} };
+    houseErr = ''; render();
+  }
+  function noteSheetOpen(hid, id, fresh){
+    ITEM_FIELDS.forEach(clearDraft);
+    houseSheet = { kind: 'note', hid: hid, id: id, fresh: !!fresh };
+    houseErr = ''; render();
+  }
+  function taskSheetSave(){
+    const sh = houseSheet, it = sh && itemOf(sh.hid, sh.id); if (!it) return houseClose();
+    const set = {};
+    // Only what was touched is written, so that somebody saying "I'll do it"
+    // while this was open is not overwritten.
+    if (typedIn('hz_t_title')){
+      const title = fieldOf('hz_t_title');
+      if (!title){ houseErr = 'It needs a few words.'; render(); return; }
+      set.title = title.slice(0, 140);
+    }
+    if (typedIn('hz_t_note')) set.note = fieldOf('hz_t_note').slice(0, 4000);
+    if (typedIn('hz_t_due')){ set.due = fieldOf('hz_t_due') || null; set.dateType = 'by'; }
+    if (sh.touched.who) set.who = sh.who;
+    if (sh.touched.rep){
+      const due = 'due' in set ? set.due : it.data.due;
+      set.repeat = repeatFrom(sh.rep, sh.days, due ? parseDay(due).getDate() : 0, due || '');
+      set.ticks = {}; set.doneAt = null; set.doneBy = '';
+    }
+    houseSheet = null; ITEM_FIELDS.forEach(clearDraft);
+    if (Object.keys(set).length) houseChange(sh.hid, sh.id, d => Object.assign(d, copyOf(set)));
+    else render();
+  }
+  // What was typed is kept, however the sheet is put down.
+  function noteKeep(){
+    const sh = houseSheet; if (!sh || sh.kind !== 'note' || !itemOf(sh.hid, sh.id)) return;
+    const set = {};
+    if (typedIn('hz_n_title')) set.title = String(drafts.hz_n_title).trim().slice(0, 140);
+    if (typedIn('hz_n_body')) set.body = String(drafts.hz_n_body).slice(0, 20000);
+    const now = itemOf(sh.hid, sh.id).data;
+    Object.keys(set).forEach(k => { if (set[k] === (now[k] || '')) delete set[k]; });
+    clearDraft('hz_n_title'); clearDraft('hz_n_body');
+    if (Object.keys(set).length) houseChange(sh.hid, sh.id, d => Object.assign(d, set));
+  }
+  // A new note with nothing put in it was never wanted.
+  function noteSheetDone(){
+    const sh = houseSheet;
+    noteKeep();
+    const it = sh && itemOf(sh.hid, sh.id);
+    houseSheet = null; ITEM_FIELDS.forEach(clearDraft);
+    if (sh && sh.fresh && it && !it.data.title && !String(it.data.body || '').trim() && !(it.data.items || []).length) houseBin(sh.hid, sh.id);
+    render();
+  }
+  if (typeof window !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.hidden) noteKeep(); });
+
+  function listAdd(){
+    const sh = houseSheet, text = fieldOf('hz_item'); if (!sh || !text) return;
+    const it = itemOf(sh.hid, sh.id);
+    if (!it) return;
+    if ((it.data.items || []).length >= 200){ houseErr = 'That list is full.'; render(); return; }
+    const line = { id: 'ni_' + uid8(), text: text.slice(0, 200), done: false };
+    clearDraft('hz_item');
+    const el = document.getElementById('hz_item'); if (el) el.value = '';
+    houseChange(sh.hid, sh.id, d => { d.items = d.items || []; if (!d.items.some(y => y.id === line.id)) d.items.push(copyOf(line)); });
+  }
+
+  /* ---- bringing things across from My House ----
+     Moved, not copied. Nothing leaves until the house can be seen to have it. */
+  const BIG_NOTE = 60000;
+  const canBringTasks = () => (S.tasks || []).filter(tk => (tk.repeat || !tk.doneAt) && !tk.img);
+  const canBringNotes = () => notesAll().filter(n => !n.archived && !noteIsBlank(n) && !(n.images || []).length && JSON.stringify(n).length < BIG_NOTE);
+  const staysBehind = () => (S.tasks || []).filter(tk => (tk.repeat || !tk.doneAt) && tk.img).length +
+    notesAll().filter(n => !n.archived && !noteIsBlank(n) && ((n.images || []).length || JSON.stringify(n).length >= BIG_NOTE)).length;
+  function taskForHouse(tk, who, now){
+    const d = { title: String(tk.title || '').slice(0, 200), note: tk.note || '', due: tk.due || null, dateType: tk.dateType || 'by',
+      repeat: tk.repeat ? copyOf(tk.repeat) : null, priority: tk.priority || 'normal', mins: tk.mins || null, at: tk.at || null,
+      who: who, createdAt: tk.createdAt || new Date().toISOString(), doneAt: null, ticks: {} };
+    if (tk.repeat && taskDone(tk, now)) d.ticks[taskPeriod(tk, now)] = meId();
+    return d;
+  }
+  const noteForHouse = n => ({ kind: n.kind === 'list' ? 'list' : 'text', title: n.title || '', body: n.body || '',
+    items: (n.items || []).map(i => ({ id: i.id || 'ni_' + uid8(), text: i.text || '', done: !!i.done })), createdAt: n.createdAt || new Date().toISOString() });
+  function bringGo(){
+    const sh = houseSheet, h = houseNow();
+    if (!sh || sh.kind !== 'bring' || !h || !(sh.tasks.length + sh.notes.length)) return;
+    houseDo(async () => {
+      const now = clock(), who = sh.mine ? meId() : '';
+      const plan = canBringTasks().filter(x => sh.tasks.indexOf(x.id) >= 0).map(x => ({ from: x.id, kind: 'task', data: taskForHouse(x, who, now) }))
+        .concat(canBringNotes().filter(x => sh.notes.indexOf(x.id) >= 0).map(x => ({ from: x.id, kind: 'note', data: noteForHouse(x) })));
+      const moved = [];
+      let failed = null;
+      for (const p of plan){
+        try {
+          const id = newItemId();
+          must(await sb.from('house_items').insert({ house_id: h.id, id: id, kind: p.kind, data: p.data }));
+          if ((must(await sb.from('house_items').select('id').eq('house_id', h.id).eq('id', id)) || []).length) moved.push(p);
+        } catch (e){ failed = e; break; }
+      }
+      const gone = kind => moved.filter(p => p.kind === kind).map(p => p.from);
+      const t = gone('task'), n = gone('note');
+      if (t.length) S.tasks = (S.tasks || []).filter(x => t.indexOf(x.id) < 0);
+      if (n.length) S.notes = notesAll().filter(x => n.indexOf(x.id) < 0);
+      if (moved.length) save();
+      houseStamp++;
+      if (failed) throw failed;
+      houseSheet = null;
+      houseMoved = moved.length + (moved.length === 1 ? ' thing' : ' things') + ' moved into ' + h.name + '.';
+    });
+  }
+
+  /* ---- what the taps do ---- */
+  function itemClick(what, v){
+    const sh = houseSheet, h = houseNow();
+    const cut = v.split('|'), hid = cut[0], id = cut[1];
+    if (what === 'tick'){ houseTick(hid, id); return true; }
+    if (what === 'mine'){ const me = meId(); houseChange(hid, id, d => { d.who = me; }); return true; }
+    if (what === 'undo'){ houseUnbin(); return true; }
+    if (what === 'task'){
+      if (houseId !== hid) houseGo(hid);
+      taskSheetOpen(hid, id); return true;
+    }
+    if (what === 'show'){ houseShow[v] = !houseShow[v]; render(); return true; }
+    if (!h) return false;
+    if (what === 'addtask'){
+      const title = fieldOf('hz_task');
+      if (!title){ const el = document.getElementById('hz_task'); if (el) el.focus(); return true; }
+      clearDraft('hz_task');
+      const el = document.getElementById('hz_task'); if (el) el.value = '';
+      houseAdd(h.id, 'task', { title: title.slice(0, 140), note: '', due: null, dateType: 'by', repeat: null, who: '', createdAt: new Date().toISOString(), doneAt: null, ticks: {} }, 'hz_task');
+      render(); return true;
+    }
+    if (what === 'addnote' || what === 'newnote' || what === 'newlist'){
+      const title = what === 'addnote' ? fieldOf('hz_note') : '';
+      if (what === 'addnote' && !title){ const el = document.getElementById('hz_note'); if (el) el.focus(); return true; }
+      clearDraft('hz_note');
+      const el = document.getElementById('hz_note'); if (el) el.value = '';
+      const nid = houseAdd(h.id, 'note', { kind: what === 'newlist' ? 'list' : 'text', title: title.slice(0, 140), body: '', items: [], createdAt: new Date().toISOString() }, what === 'addnote' ? 'hz_note' : '');
+      if (what === 'addnote') render(); else noteSheetOpen(h.id, nid, true);
+      return true;
+    }
+    if (what === 'note'){ noteSheetOpen(h.id, v, false); return true; }
+    if (what === 'bring'){ houseSheet = { kind: 'bring', tasks: [], notes: [], mine: true }; houseErr = ''; houseMoved = ''; render(); return true; }
+    if (!sh) return false;
+    if (what === 'who'){ sh.who = v; sh.touched.who = true; render(); return true; }
+    if (what === 'day'){
+      const n = +v; sh.days = sh.days.indexOf(n) < 0 ? sh.days.concat(n) : sh.days.filter(x => x !== n);
+      sh.touched.rep = true; render(); return true;
+    }
+    if (what === 'savetask'){ taskSheetSave(); return true; }
+    if (what === 'bin'){
+      const it = itemOf(sh.hid, sh.id), said = sh.kind === 'note' ? 'Note removed' : 'Task removed';
+      houseSheet = null; ITEM_FIELDS.forEach(clearDraft);
+      if (it) houseBin(sh.hid, sh.id, said);
+      render(); return true;
+    }
+    if (what === 'li' || what === 'lix' || what === 'liclear'){
+      const it = itemOf(sh.hid, sh.id); if (!it) return true;
+      const lines = it.data.items || [];
+      if (what === 'li'){
+        const line = lines.find(y => y.id === v); if (!line) return true;
+        const want = !line.done; if (want) tingPlay('pip');
+        houseChange(sh.hid, sh.id, d => { const y = (d.items || []).find(z => z.id === v); if (y) y.done = want; });
+      } else {
+        const out = what === 'lix' ? [v] : lines.filter(y => y.done).map(y => y.id);
+        houseChange(sh.hid, sh.id, d => { d.items = (d.items || []).filter(y => out.indexOf(y.id) < 0); });
+      }
+      return true;
+    }
+    if (what === 'liadd'){ listAdd(); return true; }
+    if (what === 'pickt' || what === 'pickn'){
+      const list = what === 'pickt' ? sh.tasks : sh.notes, i = list.indexOf(v);
+      if (i < 0) list.push(v); else list.splice(i, 1);
+      render(); return true;
+    }
+    if (what === 'mineis'){ sh.mine = v === 'me'; render(); return true; }
+    if (what === 'bringgo'){ bringGo(); return true; }
+    return false;
+  }
+
+  /* ---- how they look ---- */
+  function houseTaskRow(x, now, away){
+    const d = x.data, key = x.house_id + '|' + x.id, done = houseDone(d, now);
+    const mates = matesOf(x.house_id), i = mates.findIndex(m => m.user_id === d.who), who = i >= 0 ? mates[i] : null;
+    const by = mates.find(m => m.user_id === houseDoneBy(d, now));
+    const bits = [];
+    if (away) bits.push(esc(houseName(x.house_id)));
+    if (done && by) bits.push('Done by ' + (by.user_id === meId() ? 'you' : esc(mateName(by))));
+    if (!done && d.due && !d.repeat){ const dl = dueLabel(d.due, now, d.dateType); bits.push('<i class="' + (dl.late ? 'due-late' : dl.soon ? 'due-soon' : '') + '">' + esc(dl.text) + '</i>'); }
+    if (d.at) bits.push(clockOf(d.at));
+    if (d.repeat) bits.push(esc(repeatLabel(d.repeat)));
+    if (who && !away && !done) bits.push(who.user_id === meId() ? 'Yours' : esc(mateName(who)));
+    return '<div class="hz-task' + (done ? ' done' : '') + '">' +
+      '<button class="hz-tick" data-hz="tick" data-v="' + esc(key) + '" aria-pressed="' + done + '" aria-label="' + (done ? 'Undo ' : 'Tick off ') + esc(d.title) + '"><span>' + TICK + '</span></button>' +
+      '<button class="hz-tmain" data-hz="task" data-v="' + esc(key) + '"><b>' + esc(d.title) + '</b>' + (bits.length ? '<small>' + bits.join(' · ') + '</small>' : '') + '</button>' +
+      (away || done ? '' : who ? faceHTML(who, i) : hzBtn('mine', key, 'I\u2019ll do it', 'hz-mine')) + '</div>';
+  }
+  // On Today and Home: only what was given to this person, or what they took on.
+  function houseTodayHTML(now){
+    const list = houseSort(houseMine(now), now);
+    if (!list.length) return '';
+    return '<section class="hz-card hz-today"><h3>From your <em>houses</em></h3>' + list.slice(0, 8).map(x => houseTaskRow(x, now, true)).join('') +
+      (list.length > 8 ? '<p class="hz-small">And ' + (list.length - 8) + ' more in your houses.</p>' : '') + '</section>';
+  }
+  const addRow = (id, what, holder) => '<div class="fm-add"><input id="' + id + '" type="text" maxlength="' + (id === 'hz_item' ? 200 : 140) + '" autocomplete="off" placeholder="' + holder +
+    '" aria-label="' + holder + '"><button class="go" data-hz="' + what + '">Add</button></div>';
+  function houseTasksHTML(h, now){
+    const all = itemsOf(h.id, 'task'), week = new Date(now); week.setDate(now.getDate() - 7);
+    const done = all.filter(x => houseDone(x.data, now) && (x.data.repeat || x.data.doneAt >= dayKey(week)));
+    const open = houseSort(all.filter(x => !houseDone(x.data, now) && taskAvailableOn(x.data, now)), now);
+    const later = houseSort(all.filter(x => !houseDone(x.data, now) && !taskAvailableOn(x.data, now)), now);
+    const fold = (key, label, list) => !list.length ? '' : '<button class="hz-link hz-fold" data-hz="show" data-v="' + key + '" aria-expanded="' + houseShow[key] + '">' + label + ' (' + list.length + ') ' + (houseShow[key] ? '▴' : '▾') + '</button>' +
+      (houseShow[key] ? list.map(x => houseTaskRow(x, now)).join('') : '');
+    return '<section class="hz-card"><h3>Our <em>tasks</em></h3>' + addRow('hz_task', 'addtask', 'Something to do') +
+      (open.length ? open.map(x => houseTaskRow(x, now)).join('') : '<p class="hz-empty">Nothing waiting.</p>') +
+      fold('later', 'Not today', later) + fold('done', 'Done lately', done) + '</section>';
+  }
+  function houseNotesHTML(h){
+    const list = itemsOf(h.id, 'note').slice().sort((p, q) => String(q.updated_at).localeCompare(String(p.updated_at)));
+    return '<section class="hz-card"><h3>Our <em>notes</em></h3>' + addRow('hz_note', 'addnote', 'Take a note') +
+      (list.length ? list.map(x => {
+        const d = x.data, lines = d.items || [], left = lines.filter(y => !y.done).length;
+        const under = d.kind === 'list' ? (lines.length ? left + ' of ' + lines.length + ' to go' : 'An empty list') : String(d.body || '').split('\n').map(s => s.trim()).find(Boolean) || '';
+        return '<button class="hz-note-row" data-hz="note" data-v="' + esc(x.id) + '"><b>' + esc(d.title || (d.kind === 'list' ? 'List' : under || 'Note')) + '</b>' + (under && (d.title || d.kind === 'list') ? '<small>' + esc(under.slice(0, 80)) + '</small>' : '') + '</button>';
+      }).join('') : '<p class="hz-empty">No notes yet.</p>') +
+      '<div class="hz-two">' + hzBtn('newlist', '', '+ A checklist') + hzBtn('newnote', '', '+ A longer note') + '</div></section>';
+  }
+
+  function itemSheetHTML(sh, head){
+    const it = itemOf(sh.hid, sh.id);
+    if (!it) return head + '<p class="hz-small">Someone else has removed this.</p><div class="modal-actions"><span style="flex:1"></span>' + hzBtn('close', '', 'Close', 'ghost') + '</div></div>';
+    const d = it.data;
+    if (sh.kind === 'task'){
+      const chip = (what, v, label, on) => '<button type="button" class="' + (on ? 'on' : 'off') + '" data-hz="' + what + '" data-v="' + esc(v) + '" aria-pressed="' + on + '">' + label + '</button>';
+      return head + '<div class="modal-h">Task</div>' +
+        '<label class="fld"><span>What</span><input id="hz_t_title" type="text" maxlength="140" autocomplete="off" value="' + esc(d.title) + '"></label>' +
+        '<div class="fld"><span>Who is doing it</span><div class="hz-chips">' + chip('who', '', 'Anyone', !sh.who) +
+          matesOf(sh.hid).map(m => chip('who', m.user_id, esc(m.user_id === meId() ? 'Me' : mateName(m)), sh.who === m.user_id)).join('') + '</div></div>' +
+        '<div class="fld two"><label><span>By when</span><input id="hz_t_due" type="date" value="' + esc(d.due || '') + '"></label>' +
+          '<label><span>Repeats</span><select id="hz_t_rep">' + [['once', 'No'], ['daily', 'Every day'], ['weekly', 'Weekly'], ['fortnightly', 'Fortnightly'], ['monthly', 'Monthly']]
+            .map(r => '<option value="' + r[0] + '"' + (sh.rep === r[0] ? ' selected' : '') + '>' + r[1] + '</option>').join('') + '</select></label></div>' +
+        (sh.rep === 'weekly' || sh.rep === 'fortnightly' ? '<div class="fld"><span>On which days, if it matters</span><div class="hz-chips">' +
+          [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [0, 'Sun']].map(w => chip('day', String(w[0]), w[1], sh.days.indexOf(w[0]) >= 0)).join('') + '</div></div>' : '') +
+        '<label class="fld"><span>Details</span><textarea id="hz_t_note" rows="3" maxlength="4000">' + esc(d.note || '') + '</textarea></label>' + hzErr() +
+        '<div class="modal-actions">' + hzBtn('bin', '', 'Delete', 'del') + '<span style="flex:1"></span>' + hzBtn('close', '', 'Cancel', 'ghost') + hzBtn('savetask', '', 'Save', 'go') + '</div></div>';
+    }
+    const list = d.kind === 'list', lines = d.items || [];
+    return head + '<div class="modal-h">' + (list ? 'Checklist' : 'Note') + '</div>' +
+      '<label class="fld"><span>Title</span><input id="hz_n_title" type="text" maxlength="140" autocomplete="off" placeholder="' + (list ? 'Shopping, packing' : 'What is it about') + '" value="' + esc(d.title || '') + '"></label>' +
+      (list ? lines.map(y => '<div class="hz-task' + (y.done ? ' done' : '') + '"><button class="hz-tick" data-hz="li" data-v="' + esc(y.id) + '" aria-pressed="' + !!y.done + '" aria-label="' + (y.done ? 'Undo ' : 'Tick off ') + esc(y.text) + '"><span>' + TICK + '</span></button>' +
+          '<span class="hz-tmain"><b>' + esc(y.text) + '</b></span><button class="hz-x" data-hz="lix" data-v="' + esc(y.id) + '" aria-label="Remove ' + esc(y.text) + '">\u00d7</button></div>').join('') +
+          addRow('hz_item', 'liadd', 'Add to the list') + (lines.some(y => y.done) ? hzBtn('liclear', '', 'Clear the ticked ones') : '')
+        : '<label class="fld"><span>Note</span><textarea id="hz_n_body" rows="8" maxlength="20000">' + esc(d.body || '') + '</textarea></label>') + hzErr() +
+      '<div class="modal-actions">' + hzBtn('bin', '', 'Delete', 'del') + '<span style="flex:1"></span>' + hzBtn('close', '', 'Done', 'go') + '</div></div>';
+  }
+
+  function bringSheetHTML(sh, h, head){
+    const tasks = canBringTasks(), notes = canBringNotes(), stays = staysBehind(), n = sh.tasks.length + sh.notes.length;
+    const pick = (what, id, on, title, sub) => '<button class="hz-pick' + (on ? ' on' : '') + '" data-hz="' + what + '" data-v="' + esc(id) + '" aria-pressed="' + on + '"><i>' + TICK + '</i><span><b>' + esc(title) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</span></button>';
+    const who = (v, label) => '<button type="button" class="' + (sh.mine === (v === 'me') ? 'on' : 'off') + '" data-hz="mineis" data-v="' + v + '">' + label + '</button>';
+    return head + '<div class="modal-h">Bring across from My House</div>' +
+      '<p class="hz-small">Tick what to move. It leaves My House, and everyone in ' + esc(h.name) + ' will see it.</p>' +
+      (tasks.length ? '<h3>Tasks</h3>' + tasks.map(tk => pick('pickt', tk.id, sh.tasks.indexOf(tk.id) >= 0, tk.title, catLine(tk))).join('') : '') +
+      (notes.length ? '<h3>Notes</h3>' + notes.map(x => pick('pickn', x.id, sh.notes.indexOf(x.id) >= 0, noteHeadline(x) || 'A list', x.kind === 'list' ? (x.items || []).length + ' on the list' : '')).join('') : '') +
+      (!tasks.length && !notes.length ? '<p class="hz-empty">There is nothing to bring across.</p>' : '') +
+      (stays ? '<p class="hz-small">' + stays + (stays === 1 ? ' with a photo or very long text stays' : ' with photos or very long text stay') + ' in My House for now.</p>' : '') +
+      (sh.tasks.length ? '<div class="fld"><span>Who will do the tasks</span><div class="hz-chips">' + who('me', 'Me') + who('any', 'Anyone') + '</div></div>' : '') + hzErr() +
+      '<div class="modal-actions">' + hzBtn('close', '', 'Cancel', 'ghost') + '<span style="flex:1"></span><button class="go" data-hz="bringgo"' + (n && !houseBusy ? '' : ' disabled') + '>' +
+      (houseBusy ? 'Moving…' : n ? 'Move ' + n + ' across' : 'Tick something') + '</button></div></div>';
+  }
+
   const hzBtn = (what, v, label, cls) => '<button class="' + (cls || 'hz-link') + '" data-hz="' + what + '" data-v="' + esc(v) + '"' +
     (houseBusy ? ' disabled' : '') + '>' + label + '</button>';
   const hzErr = () => houseErr ? '<p class="hz-err" role="alert">' + esc(houseErr) + '</p>' : '';
@@ -14416,18 +14791,24 @@
     let out = '<div class="hz"><div class="hz-bar"><button class="hz-pill" data-hz="list">' + esc(h.name) + ' <em>▾</em></button>' +
       '<span class="hz-who">' + facesHTML(h.id) + hzBtn('manage', '', iMade(h) ? 'Invite' : 'People') + '</span></div>';
     if (rooms.length) out += '<div class="hz-rooms">' + rooms.map((r, i) => '<div class="t' + (i % 4) + '">' + ROOM_ICON[r[0]] + '<b>' + r[1] + '</b><small>Coming</small></div>').join('') + '</div>';
-    out += '<section class="hz-card"><h3>Our <em>tasks</em> and notes</h3><p>These arrive in the next step. For now you can make the house and get everyone in.</p></section>' +
+    const now = clock();
+    out += (houseMoved ? '<p class="hz-note mint">' + esc(houseMoved) + '</p>' : '') + (houseErr && !houseSheet ? hzErr() : '') +
+      '<div class="hz-cols">' + houseTasksHTML(h, now) + houseNotesHTML(h) + '</div>' +
+      hzBtn('bring', '', 'Bring across from My House', 'hz-ghost') +
       '<section class="hz-card"><h3>Who is <em>here</em></h3>' + mates.map((m, i) => '<div class="hz-row">' + faceHTML(m, i) + '<span><b>' + esc(mateName(m)) + '</b><small>' +
         (m.user_id === h.made_by ? 'Made the house' : 'Member') + (m.user_id === session.user.id ? ' · you' : '') + '</small></span></div>').join('') +
       (iMade(h) && mates.length < 2 ? '<p class="hz-small">Nobody else has joined yet. ' + hzBtn('manage', '', 'Invite someone') + '</p>' : '') + '</section>' +
       hzBtn('go', '', 'Back to My House', 'hz-ghost') +
       '<footer>Shared with everyone in this house.<span class="ver">Version ' + BUILD + '</span></footer></div>';
+    if (houseUndo) out += '<div class="undobar"><span>' + esc(houseUndo.label) + '</span><button data-hz="undo">Undo</button></div>';
     return out + (houseSheet ? houseSheetHTML() : '');
   }
 
   function houseSheetHTML(){
     const sh = houseSheet, h = houseNow();
     let out = '<div class="modal-back" data-hz="close"></div><div class="modal hz-modal">';
+    if (sh.kind === 'task' || sh.kind === 'note') return itemSheetHTML(sh, out);
+    if (sh.kind === 'bring' && h) return bringSheetHTML(sh, h, out);
     const done = '<div class="modal-actions"><span style="flex:1"></span>' + hzBtn('close', '', 'Close', 'ghost') + '</div></div>';
     if (sh.kind === 'list'){
       const row = (id, name, sub, faces) => '<button class="hz-house' + (houseId === id ? ' on' : '') + '" data-hz="go" data-v="' + esc(id) + '">' +
@@ -14575,6 +14956,7 @@
     if (view === 'day' && inPane('today') && !weekShown() && dayKey(vd) === dayKey(now)){
       // What today is for, above what today merely contains.
       h += rocksHTML(now);
+      h += houseTodayHTML(now);
       /* One at a time. All three could be due at once, and three cards of
          being asked for something, stacked, is not three times as useful: it
          is a queue presented as a pile, and it pushes the day itself off the
@@ -19121,6 +19503,7 @@
       return;
     }
     if (tidy && e.target.dataset && e.target.dataset.tidyto){ tidy.to[e.target.dataset.tidyto] = e.target.value; render(); return; }
+    if (e.target.id === 'hz_t_rep' && houseSheet){ houseSheet.rep = e.target.value; houseSheet.touched.rep = true; render(); }
     if (e.target.id === 'tk_rep'){ addRep = e.target.value; render(); }
     // No render: nothing on the screen changes with it, and redrawing would
     // throw away the name she has already typed beside it.
@@ -19193,6 +19576,12 @@
 
   shell.addEventListener('keydown', e => {
     if (e.key === 'Escape' && houseSheet){ houseClose(); return; }
+    if (e.key === 'Enter' && /^(hz_task|hz_note|hz_item|hz_t_title|hz_n_title)$/.test(e.target.id)){
+      e.preventDefault();
+      const what = { hz_task: 'addtask', hz_note: 'addnote', hz_item: 'liadd', hz_t_title: 'savetask', hz_n_title: '' }[e.target.id];
+      if (what) itemClick(what, ''); else houseClose();
+      return;
+    }
     if (e.key === 'Enter' && /^(hs_email|hz_invite|hz_rename|hz_me|hz_join)$/.test(e.target.id)){
       e.preventDefault();
       const what = { hs_email: 'addmail', hz_invite: 'invite', hz_rename: 'rename', hz_me: 'me', hz_join: 'join' }[e.target.id];
