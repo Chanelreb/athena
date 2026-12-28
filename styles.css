@@ -4969,3 +4969,8 @@
   #soft-app .wx-found { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
   #soft-app .wx-found button { text-align: left; min-height: 42px; padding: 8px 12px; border: 1px solid rgba(120,110,140,.25); border-radius: 12px; background: #fff; color: #241E28; font: inherit; font-size: 14px; cursor: pointer; }
   @media (max-width: 999px) { #soft-app .wx-days span { flex-direction: column; gap: 2px; } }
+
+  /* a photo on a shared note */
+  #soft-app .hz-shot { position: relative; margin-bottom: 8px; }
+  #soft-app .hz-shot img { display: block; width: 100%; border-radius: 14px; }
+  #soft-app .hz-shot .hz-x { position: absolute; top: 8px; right: 8px; width: 34px; height: 34px; border-radius: 50%; background: rgba(20,16,24,.6); color: #fff; }

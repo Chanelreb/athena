@@ -39,7 +39,8 @@ function world(S, items){
     const houseWrite = work => { waiting = waiting.then(work); };
     const MEAL_SLOTS = [['b'], ['l'], ['d']], MEAL_PER = 3, goalDate = x => x, tripDates = t => t.start, catColor = () => '#111';
     const weekKey = () => '2026-12-28', tripOf = x => x.trip || '', uid8 = () => 'u' + (n++), newItemId = () => 'hi_' + (n++);
-    const canBringTasks = () => S.tasks || [], canBringNotes = () => [], notesAll = () => S.notes || [];
+    const canBringTasks = () => S.tasks || [], canBringNotes = () => S.notes || [], notesAll = () => S.notes || [];
+    const picOf = v => v === 'scene:sea' ? null : { path: 'me/' + v };
     const taskForHouse = x => ({ title: x.title }), noteForHouse = x => ({ title: x.title });
     ${src}
     return { RS, storeFrom, flatten, merge3, rowPut, houseStore, houseSync, houseUndoRooms, roomUnits, roomOffers,
@@ -105,8 +106,8 @@ const trip = () => item('tr_1', 'trip', { id: 'tr_1', to: 'Bali', pack: [{ id: '
   let S = mine();
   w = world(S, []);
   const h = { id: 'h1', rooms: ['family', 'meals', 'countdowns', 'travel'] };
-  ok('things with photos are not offered', w.roomOffers(h).map(g => [g.name, g.rows.map(r => r[0]), g.photos]),
-    [['Family', ['p:p1', 'p:p2', 'f:list'], 1], ['Countdowns', ['c:c1'], 1], ['Recipes', ['r:r1', 'r:r2'], 0], ['Trips', ['t:t1'], 0]]);
+  ok('things with photos are offered too', w.roomOffers(h).map(g => [g.name, g.rows.map(r => r[0])]),
+    [['Family', ['p:p1', 'p:p2', 'p:p3', 'f:list']], ['Countdowns', ['c:c1', 'c:c2']], ['Recipes', ['r:r1', 'r:r2']], ['Trips', ['t:t1']]]);
   ok('a house without a room is not offered its things', w.roomOffers({ id: 'h1', rooms: ['meals'] }).map(g => g.name), ['Recipes']);
   ok('nothing ticked, nothing goes', w.roomUnits(h, [], 'me', 'now').length, 0);
   const units = w.roomUnits(h, ['p:p1', 'p:p2', 'f:list', 'c:c1', 'r:r1', 't:t1'], 'me', 'now');
@@ -120,10 +121,23 @@ const trip = () => item('tr_1', 'trip', { id: 'tr_1', to: 'Bali', pack: [{ id: '
   ok('and the dish staying behind stays planned', S.meals.plan['2026-12-30'].d, ['r2']);
   ok('a trip takes its tasks', [sent.filter(r => r.kind === 'task').map(r => [r.data.title, r.data.trip]), S.tasks.map(t => t.id), S.trips.length], [[['Passports', 't1']], ['b'], 0]);
 
+  // ---- photos come too ----
+  S = mine(); S.notes = [{ id: 'n1', title: 'Tickets', trip: 't1', images: [{ id: 'i1', path: 'me/n1/i1.jpg', w: 1, h: 2 }] }];
+  w = world(S, []);
+  const pu = w.roomUnits(h, ['p:p3', 'c:c2', 't:t1'], 'me', 'now');
+  const files = pu.reduce((a, u) => a.concat(u.files || []), []), rows = pu.reduce((a, u) => a.concat(u.rows), []);
+  ok('each photo is copied from where it is', files.map(f => f[0]), ['me/x', 'me/y', 'me/n1/i1.jpg']);
+  ok('into the house folder', files.every(f => f[1].indexOf('house/h1/') === 0), true);
+  ok('and the row wears the copy', [rows.find(r => r.kind === 'fam').data.pic, rows.find(r => r.kind === 'cd').data.pic, rows.find(r => r.kind === 'note' ).data.title], [files[0][1], files[1][1], 'Tickets']);
+  ok('what is at home is not changed by looking', [S.family.people[2].pic, S.countdowns[1].pic], ['x', 'y']);
+  const loose = w.roomUnits(h, [], 'me', 'now').noteFor({ title: 'Loose', images: [{ id: 'i2', path: 'me/n2/i2.jpg' }] });
+  ok('a loose note takes its photos', [loose.files[0][0], loose.data.images[0].path === loose.files[0][1]], ['me/n2/i2.jpg', true]);
+
   // ---- the screens ----
   ok('the offline copy is not part of My House', /S\.\w+\s*=\s*[^\n;]*houseStore/.test(app), false);
-  ok('no photo buttons in a house', [/function ownPicHTML\(label, kind, e, attr\)\{\n\s*if \(roomIn\(\)\) return '';/.test(app.replace(/\r/g, '')),
-    /\(roomIn\(\) \? '' : '<button class="ghost ml-photo" data-pictake="meal"/.test(app)], [true, true]);
+  ok('a photo taken in a house goes in its folder', /path = \(roomIn\(\) \? 'house\/' \+ houseId : session\.user\.id/.test(app), true);
+  { const src2 = app.replace(/\r/g, ''), a = src2.indexOf('  const picUsed = '), used = new Function('S', 'houseItems', src2.slice(a, src2.indexOf('\n', a)) + ' return picUsed;')({ a: 'me/1.jpg' }, [{ data: { pic: 'house/h1/2.jpg' } }]);
+    ok('a file still worn at home or in a house stays', [used('me/1.jpg'), used('house/h1/2.jpg'), used('house/h1/3.jpg')], [true, true, false]); }
   ok('Ask Athena is not offered in a house', /function famAskHTML\(\)\{\s*if \(roomIn\(\)\) return '';/.test(app), true);
 
   if (bad){ console.log(bad + ' FAILED'); process.exit(1); }

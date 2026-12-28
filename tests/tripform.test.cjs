@@ -11,7 +11,7 @@ for (const house of [false, true]){
   try { html = draw(() => house, { pic: '' }, 'beach', { beach: 'Beach', city: 'City' }, '', '', x => x); } catch (e){ console.log(e.message); }
   const where = house ? 'in a house' : 'at home';
   ok('the scenes are offered ' + where, (html.match(/data-trscene=/g) || []).length === 2);
-  ok('the photo button ' + (house ? 'is not offered ' : 'is offered ') + where, html.includes('data-pictake="trip"') === !house);
+  ok('the photo button is offered ' + where, html.includes('data-pictake="trip"'));
 }
 if (bad){ console.log(bad + ' FAILED'); process.exit(1); }
 console.log(ran + ' trip form tests pass');

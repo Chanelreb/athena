@@ -17,7 +17,7 @@
   // KEEP IN STEP WITH version.json. The running copy compares itself against
   // that file on the server, so if the two drift the check either never fires
   // or fires forever. Both change together, every release.
-  const BUILD = '2026-12-28.14';
+  const BUILD = '2026-12-28.15';
 
   // --- Supabase client & auth ---------------------------------------------
   // The publishable key is public by design; row-level security is what keeps
@@ -9863,11 +9863,11 @@
     if (roomIn() || !houseOn()) return [];
     return houses.reduce((all, h) => {
       const st = houseStore(h.id), at = (kind, id) => ({ id: 'hs|' + h.id + '|' + kind + '|' + id, house: h.id, from: h.name });
-      if (houseHas(h, 'countdowns')) st.countdowns.forEach(c => all.push(Object.assign({}, c, at('cd', c.id), { col: c.col || '#7FA5D2', pic: '' })));
+      if (houseHas(h, 'countdowns')) st.countdowns.forEach(c => all.push(Object.assign({}, c, at('cd', c.id), { col: c.col || '#7FA5D2', pic: c.pic || '' })));
       if (houseHas(h, 'family')) st.family.people.filter(p => p.bday).forEach(p => all.push(Object.assign(at('fb', p.id), {
         person: p.id, title: p.name + '\u2019s birthday', yearly: true, noYear: !p.bday.y,
-        date: (p.bday.y || 2000) + '-' + pad(p.bday.m) + '-' + pad(p.bday.d), col: tint(p.color) })));
-      if (houseHas(h, 'travel')) st.trips.forEach(t => all.push(Object.assign(at('tr', t.id), { title: t.to, date: t.start, yearly: false, col: '#7FA5D2', scene: t.scene || sceneFor(t.to) })));
+        date: (p.bday.y || 2000) + '-' + pad(p.bday.m) + '-' + pad(p.bday.d), col: tint(p.color), pic: p.pic || '' })));
+      if (houseHas(h, 'travel')) st.trips.forEach(t => all.push(Object.assign(at('tr', t.id), { title: t.to, date: t.start, yearly: false, col: '#7FA5D2', scene: t.scene || sceneFor(t.to), pic: t.pic || '' })));
       return all;
     }, []);
   }
@@ -9999,8 +9999,8 @@
   // Waits out the undo bar, and keeps the file if anything is still wearing it.
   const picLet = v => { if (ownPic(v)) picDrop(v, () => picWorn(v)); };
   function ownPicHTML(label, kind, e, attr){
-    if (roomIn()) return '';
-    const pics = visPics(), own = ownPic(e.pic);
+    // In a house there is no board to pick from, only a new photo.
+    const pics = roomIn() ? [] : visPics(), own = ownPic(e.pic);
     const tile = (on, v, say, inner) => '<button class="cd-pic' + (v ? '' : ' none') + (on ? ' on' : '') + '" ' + attr + '="' + esc(v) + '"' +
       (say ? ' aria-label="' + esc(say) + '"' : '') + '>' + inner + '</button>';
     return '<div class="fld"><span>' + label + '</span>' +
@@ -10009,6 +10009,7 @@
         pics.map(p => tile(e.pic === p.id, p.id, p.caption || 'A photo from your board', picHTML(p))).join('') + '</div>' : '') +
       '<button class="ghost ml-photo" data-pictake="' + kind + '"' + (picBusy ? ' disabled' : '') + '>' +
         (picBusy || (own ? 'Use a different photo' : 'Take or choose a photo')) + '</button>' +
+      (roomIn() ? '<p class="hz-small">Everyone in this house will see it.</p>' : '') +
       (picErr ? '<p class="ai-error">' + esc(picErr) + '</p>' : '') + '</div>';
   }
   // Picking another one lets go of a photo that was added and never saved.
@@ -10316,6 +10317,33 @@
     // Capped, so a very full family cannot crowd out her own week.
     const s = L.join('\n');
     return [s.length > 3800 ? s.slice(0, 3800) + '\n  (there is more than this)' : s];
+  }
+  /* A shared house is only spoken of if this person has switched it on, and
+     only its tasks and dates. Its notes and photos are never sent. */
+  const askHouseOn = hid => !!(S.profile && S.profile.askHouses && S.profile.askHouses[hid]);
+  function houseBrief(now){
+    if (!houseOn()) return [];
+    const L = [];
+    houses.filter(h => askHouseOn(h.id)).forEach(h => {
+      const mates = matesOf(h.id);
+      const who = id => !id ? 'anyone' : id === meId() ? 'them' : mateName(mates.find(m => m.user_id === id) || {}) || 'someone who has left';
+      L.push('', 'Shared house "' + h.name + '" (read only, you cannot change any of it). People: ' + mates.map(m => m.user_id === meId() ? 'them' : mateName(m)).join(', ') + '.');
+      const open = houseSort(itemsOf(h.id, 'task').filter(x => !houseDone(x.data, now)), now).slice(0, 30);
+      L.push(open.length ? 'Its tasks not done yet:' : 'No open tasks in it.');
+      open.forEach(x => { const d = x.data; L.push('  ' + d.title + ' [for ' + who(d.who) + (d.due ? ', due by ' + d.due : '') + (d.repeat ? ', repeats ' + repWord(d.repeat) : '') + ']'); });
+      sharedDays().filter(c => c.house === h.id && cdDays(c, now) >= 0 && cdDays(c, now) <= 60).sort((a, b) => cdDays(a, now) - cdDays(b, now)).slice(0, 12)
+        .forEach(c => L.push('  ' + c.title + ' on ' + cdNext(c, now)));
+    });
+    if (!L.length) return [];
+    const s = L.join('\n');
+    return [s.length > 3000 ? s.slice(0, 3000) + '\n  (there is more than this)' : s];
+  }
+  function houseAskHTML(h){
+    const on = askHouseOn(h.id);
+    return '<section class="hz-card"><label class="fld chk"><input type="checkbox" data-askhouse="' + esc(h.id) + '"' + (on ? ' checked' : '') + '>' +
+      '<span><b>Let my Ask Athena see this house</b></span></label><p class="hz-small">' + (on
+        ? 'When you ask something in My House, the open tasks here, who has them, and the shared dates go with your question to the AI that answers it. Notes and photos are never sent. It can read this house, not change it.'
+        : 'Off, so Ask Athena knows nothing about this house. The choice is yours alone, and everyone here makes their own.') + '</p></section>';
   }
   function famAskHTML(){
     if (roomIn()) return '';
@@ -10892,7 +10920,7 @@
       '<div class="ml-top"><div class="ml-pick">' + plateHTML(Object.assign({}, e, { art: art })) + '</div><div><label class="fld"><span>What is it called</span><input id="mr_name" type="text" maxlength="80" autocomplete="off" value="' + esc(e.name) + '"></label>' +
       '<label class="fld"><span>Minutes to make</span><input id="mr_mins" type="number" inputmode="numeric" min="0" max="1440" value="' + (e.mins || '') + '"></label></div></div>' +
       '<div class="fld"><span>The picture</span><div class="ml-arts">' + Object.keys(FOOD).map(k => '<button class="' + (!e.pic && k === art ? 'on' : '') + '" data-mart="' + k + '" aria-label="' + FOOD[k][0] + '" title="' + FOOD[k][0] + '"><img alt="" src="' + plateURL(k) + '"></button>').join('') + '</div>' +
-        (roomIn() ? '' : '<button class="ghost ml-photo" data-pictake="meal"' + (picBusy ? ' disabled' : '') + '>' + (picBusy || (e.pic ? 'Use a different photo' : 'Use my own photo')) + '</button>') + (e.pic ? ' <button class="linkish" data-picoff="meal">Back to a drawing</button>' : '') + '</div>' + (picErr ? '<p class="ai-error">' + esc(picErr) + '</p>' : '') +
+        '<button class="ghost ml-photo" data-pictake="meal"' + (picBusy ? ' disabled' : '') + '>' + (picBusy || (e.pic ? 'Use a different photo' : 'Use my own photo')) + '</button>' + (e.pic ? ' <button class="linkish" data-picoff="meal">Back to a drawing</button>' : '') + '</div>' + (picErr ? '<p class="ai-error">' + esc(picErr) + '</p>' : '') +
       '<div class="fld"><span>Categories</span><div class="ml-cats">' + mealCats().map(c => '<button class="' + (e.cats.indexOf(c[0]) >= 0 ? 'on' : '') + '" data-mrcat="' + esc(c[0]) + '" aria-pressed="' + (e.cats.indexOf(c[0]) >= 0) + '">' + esc(c[1]) + '</button>').join('') + '</div>' +
         '<div class="ml-newcat"><input id="mr_cat" type="text" maxlength="24" autocomplete="off" placeholder="Your own, like slow cooker" aria-label="A category of your own"><button class="ghost" data-mrcatadd>Add</button></div></div>' +
       '<label class="fld"><span>What it needs, one to a line</span><textarea id="mr_ing" rows="5">' + esc(e.ing.join('\n')) + '</textarea></label>' +
@@ -10996,12 +11024,13 @@
     picFor === 'countdown' ? cdEdit : picFor === 'person' && famEdit && famEdit.kind === 'person' ? famEdit : null;
   const picSync = kind => kind === 'meal' ? mealSync() : kind === 'trip' ? tripSync() : kind === 'countdown' ? cdSync() : kind === 'person' ? famSync() : shelfSync();
   async function picTake(file){
+    if (picFor === 'hnote') return houseShot(file);
     const kind = picFor, e = picHome(); if (!file || !e) return;
     picSync(kind);
     if (!cloud || !session){ picErr = 'Not signed in on this device, so there is nowhere safe to put a photo.'; render(); return; }
     picErr = ''; picBusy = 'Putting it up\u2026'; render();
     try {
-      const small = await shrinkImage(file), path = session.user.id + '/' + kind + '/pc_' + uid8() + '.jpg';
+      const small = await shrinkImage(file), path = (roomIn() ? 'house/' + houseId : session.user.id + '/' + kind) + '/pc_' + uid8() + '.jpg';
       const { error } = await sb.storage.from('note-images').upload(path, small.blob, { contentType: 'image/jpeg', upsert: false });
       if (error) throw error;
       // Closed while it was on its way: nothing to hang it on.
@@ -11011,10 +11040,12 @@
     picBusy = ''; clearModalDrafts(); render();
   }
   // Waits out the undo bar, and asks again whether anything still wears it.
+  // Worn by something, at home or in a house: the file stays.
+  const picUsed = path => JSON.stringify(S).indexOf(path) >= 0 || houseItems.some(x => JSON.stringify(x.data).indexOf(path) >= 0);
   function picDrop(path, wanted){
     if (String(path || '').indexOf('/') < 0) return;      // a board photo is not ours to bin
     setTimeout(() => {
-      if (wanted && wanted()) return;
+      if ((wanted && wanted()) || picUsed(path)) return;
       if (cloud && session) sb.storage.from('note-images').remove([path]).catch(() => {});
     }, wanted ? 12000 : 0);
   }
@@ -11487,7 +11518,7 @@
     return '<div class="modal-back"></div><div class="modal ml-edit"><div class="modal-h">' + (e.id ? 'Change this trip' : 'A new trip') + '</div><div class="tk-prev">' + (e.pic ? picHTML({ path: e.pic, caption: '' }) : '<img alt="" src="' + sceneURL(sc, e.to) + '">') + '</div>' +
       '<div class="fld two"><label><span>Where to</span><input id="tr_to" type="text" maxlength="60" autocomplete="off" value="' + esc(e.to) + '"></label><label><span>From</span><input id="tr_from" type="text" maxlength="40" autocomplete="off" placeholder="Home" value="' + esc(e.from) + '"></label></div>' +
       '<div class="fld two"><label><span>Leaving</span><input id="tr_start" type="date" value="' + esc(e.start) + '"></label><label><span>Coming back</span><input id="tr_end" type="date" value="' + esc(e.end) + '"></label></div>' +
-      '<div class="fld"><span>The picture</span><div class="ml-cats">' + Object.keys(SCENES).map(k => '<button class="' + (!e.pic && k === sc ? 'on' : '') + '" data-trscene="' + k + '" aria-pressed="' + (!e.pic && k === sc) + '">' + SCENES[k] + '</button>').join('') + '</div>' + (roomIn() ? '' : '<button class="ghost ml-photo" data-pictake="trip"' + (picBusy ? ' disabled' : '') + '>' + (picBusy || (e.pic ? 'Use a different photo' : 'Use my own photo')) + '</button>') + (e.pic ? ' <button class="linkish" data-picoff="trip">Back to a drawing</button>' : '') + '</div>' + (picErr ? '<p class="ai-error">' + esc(picErr) + '</p>' : '') +
+      '<div class="fld"><span>The picture</span><div class="ml-cats">' + Object.keys(SCENES).map(k => '<button class="' + (!e.pic && k === sc ? 'on' : '') + '" data-trscene="' + k + '" aria-pressed="' + (!e.pic && k === sc) + '">' + SCENES[k] + '</button>').join('') + '</div>' + '<button class="ghost ml-photo" data-pictake="trip"' + (picBusy ? ' disabled' : '') + '>' + (picBusy || (e.pic ? 'Use a different photo' : 'Use my own photo')) + '</button>' + (e.pic ? ' <button class="linkish" data-picoff="trip">Back to a drawing</button>' : '') + '</div>' + (picErr ? '<p class="ai-error">' + esc(picErr) + '</p>' : '') +
       '<label class="fld"><span>Budget, if you want one</span><input id="tr_budget" type="number" inputmode="decimal" min="0" value="' + (e.budget || '') + '"></label>' + (tripErr ? '<p class="ai-error">' + esc(tripErr) + '</p>' : '') +
       '<div class="modal-actions">' + (e.id ? '<button class="del" data-trdel>Delete</button>' : '') + '<span style="flex:1"></span><button class="ghost" data-trcancel>Cancel</button><button class="go" data-trsave>Save</button></div></div>';
   }
@@ -14504,6 +14535,18 @@
     render();
   }
 
+  // The photos first: once the house is gone, nobody is allowed to reach them.
+  async function houseSweep(hid){
+    try {
+      const box = sb.storage.from('note-images');
+      for (let i = 0; i < 20; i++){
+        const got = await box.list('house/' + hid, { limit: 100 });
+        const names = (got.data || []).map(f => 'house/' + hid + '/' + f.name);
+        if (!names.length || (await box.remove(names)).error) return;
+      }
+    } catch (_){}
+  }
+
   function houseClick(el){
     const what = el.dataset.hz, v = el.dataset.v || '';
     const sh = houseSheet, h = houseNow();
@@ -14595,6 +14638,7 @@
     }
     if (what === 'shut'){
       if (sure()) houseDo(async () => {
+        await houseSweep(h.id);
         must(await sb.from('houses').delete().eq('id', h.id));
         houseId = ''; houseKeep('house', ''); houseSheet = { kind: 'list', note: h.name + ' is closed.' };
       });
@@ -14703,7 +14747,7 @@
     houseErr = ''; render();
   }
   function noteSheetOpen(hid, id, fresh){
-    ITEM_FIELDS.forEach(clearDraft);
+    ITEM_FIELDS.forEach(clearDraft); picErr = '';
     houseSheet = { kind: 'note', hid: hid, id: id, fresh: !!fresh };
     houseErr = ''; render();
   }
@@ -14746,10 +14790,35 @@
     noteKeep();
     const it = sh && itemOf(sh.hid, sh.id);
     houseSheet = null; ITEM_FIELDS.forEach(clearDraft);
-    if (sh && sh.fresh && it && !it.data.title && !String(it.data.body || '').trim() && !(it.data.items || []).length) houseBin(sh.hid, sh.id);
+    if (sh && sh.fresh && it && !it.data.title && !String(it.data.body || '').trim() && !(it.data.items || []).length &&
+        !(it.data.images || []).length && !(picBusy && picFor === 'hnote')) houseBin(sh.hid, sh.id);
     render();
   }
   if (typeof window !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.hidden) noteKeep(); });
+
+  async function houseShot(file){
+    const sh = houseSheet; if (!file || !sh || sh.kind !== 'note' || picBusy) return;
+    const hid = sh.hid, id = sh.id;
+    if (!cloud || !session){ picErr = 'Not signed in on this device, so there is nowhere safe to put a photo.'; render(); return; }
+    picErr = ''; picBusy = 'Putting it up\u2026'; render();
+    try {
+      const small = await shrinkImage(file), iid = 'im_' + uid8(), path = 'house/' + hid + '/' + iid + '.jpg';
+      const { error } = await sb.storage.from('note-images').upload(path, small.blob, { contentType: 'image/jpeg', upsert: false });
+      if (error) throw error;
+      const img = { id: iid, path: path, w: small.w, h: small.h };
+      // The note may have been removed while it was on its way.
+      if (!itemOf(hid, id)) picDrop(path);
+      else houseChange(hid, id, d => { d.images = d.images || []; if (!d.images.some(x => x.id === iid)) d.images.push(Object.assign({}, img)); });
+    } catch (err){ const p = photoProblem(err); picErr = p.plain || p.raw; }
+    picBusy = ''; render();
+  }
+  function houseShotsHTML(d){
+    const shots = d.images || [];
+    return '<div class="fld"><span>Photos</span>' + shots.map(i => '<div class="hz-shot"><img data-imgpath="' + esc(i.path) + '" alt="A photo on this note">' +
+        '<button class="hz-x" data-hz="shotx" data-v="' + esc(i.id) + '" aria-label="Remove this photo">\u00d7</button></div>').join('') +
+      (shots.length < IMG_PER_NOTE ? '<button class="ghost ml-photo" data-pictake="hnote"' + (picBusy ? ' disabled' : '') + '>' + (picBusy || (shots.length ? 'Add another photo' : 'Add a photo')) + '</button>' : '') +
+      (picErr ? '<p class="ai-error">' + esc(picErr) + '</p>' : '') + '<p class="hz-small">Everyone in this house will see them.</p></div>';
+  }
 
   function listAdd(){
     const sh = houseSheet, text = fieldOf('hz_item'); if (!sh || !text) return;
@@ -14766,9 +14835,9 @@
      Moved, not copied. Nothing leaves until the house can be seen to have it. */
   const BIG_NOTE = 60000;
   const canBringTasks = () => (S.tasks || []).filter(tk => (tk.repeat || !tk.doneAt) && !tk.img);
-  const canBringNotes = () => notesAll().filter(n => !n.archived && !noteIsBlank(n) && !(n.images || []).length && JSON.stringify(n).length < BIG_NOTE);
+  const canBringNotes = () => notesAll().filter(n => !n.archived && !noteIsBlank(n) && JSON.stringify(n).length < BIG_NOTE);
   const staysBehind = () => (S.tasks || []).filter(tk => (tk.repeat || !tk.doneAt) && tk.img).length +
-    notesAll().filter(n => !n.archived && !noteIsBlank(n) && ((n.images || []).length || JSON.stringify(n).length >= BIG_NOTE)).length;
+    notesAll().filter(n => !n.archived && !noteIsBlank(n) && JSON.stringify(n).length >= BIG_NOTE).length;
   function taskForHouse(tk, who, now){
     const d = { title: String(tk.title || '').slice(0, 200), note: tk.note || '', due: tk.due || null, dateType: tk.dateType || 'by',
       repeat: tk.repeat ? copyOf(tk.repeat) : null, priority: tk.priority || 'normal', mins: tk.mins || null, at: tk.at || null,
@@ -14785,13 +14854,17 @@
       const now = clock(), who = sh.mine ? meId() : '';
       const rooms = roomUnits(h, sh.room, who, now), taken = new Set(rooms.map(u => u.from).filter(Boolean));
       const plain = (kind, list, picked, shape, remove) => list.filter(x => picked.indexOf(x.id) >= 0 && !taken.has(x.id))
-        .map(x => ({ rows: [{ kind: kind, id: newItemId(), data: shape(x) }], remove: () => remove(x.id) }));
+        .map(x => { const got = shape(x); return { files: got.files, rows: [{ kind: kind, id: newItemId(), data: got.data }], remove: () => remove(x.id) }; });
       const units = rooms
-        .concat(plain('task', canBringTasks(), sh.tasks, x => taskForHouse(x, who, now), id => { S.tasks = S.tasks.filter(y => y.id !== id); }))
-        .concat(plain('note', canBringNotes(), sh.notes, noteForHouse, id => { S.notes = notesAll().filter(y => y.id !== id); }));
+        .concat(plain('task', canBringTasks(), sh.tasks, x => ({ data: taskForHouse(x, who, now) }), id => { S.tasks = S.tasks.filter(y => y.id !== id); }))
+        .concat(plain('note', canBringNotes(), sh.notes, rooms.noteFor, id => { S.notes = notesAll().filter(y => y.id !== id); }));
       let moved = 0, failed = null;
       for (const u of units){
         try {
+          for (const f of u.files || []){
+            const c = await sb.storage.from('note-images').copy(f[0], f[1]);
+            if (c.error) throw { code: 'P0001', message: 'A photo could not be copied across, so that one stayed in My House.' };
+          }
           for (const r of u.rows) await rowPut(h.id, r.id, r, null);
           const seen = must(await sb.from('house_items').select('id').eq('house_id', h.id)) || [];
           if (!u.rows.every(r => seen.some(s => s.id === r.id))) break;
@@ -14859,8 +14932,16 @@
     if (what === 'bin'){
       const it = itemOf(sh.hid, sh.id), said = sh.kind === 'note' ? 'Note removed' : 'Task removed';
       houseSheet = null; ITEM_FIELDS.forEach(clearDraft);
+      // Its photos go once Undo has had its chance.
+      if (it) ((sh.kind === 'note' && it.data.images) || []).forEach(i => picDrop(i.path, () => false));
       if (it) houseBin(sh.hid, sh.id, said);
       render(); return true;
+    }
+    if (what === 'shotx'){
+      const it = itemOf(sh.hid, sh.id), img = it && (it.data.images || []).find(x => x.id === v);
+      if (!img) return true;
+      houseChange(sh.hid, sh.id, d => { d.images = (d.images || []).filter(x => x.id !== v); });
+      picDrop(img.path, () => false); return true;
     }
     if (what === 'li' || what === 'lix' || what === 'liclear'){
       const it = itemOf(sh.hid, sh.id); if (!it) return true;
@@ -14936,7 +15017,8 @@
   function noteRowHTML(x){
       const d = x.data, lines = d.items || [], left = lines.filter(y => !y.done).length;
       const under = d.kind === 'list' ? (lines.length ? left + ' of ' + lines.length + ' to go' : 'An empty list') : String(d.body || '').split('\n').map(s => s.trim()).find(Boolean) || '';
-      return '<button class="hz-note-row" data-hz="note" data-v="' + esc(x.id) + '"><b>' + esc(d.title || (d.kind === 'list' ? 'List' : under || 'Note')) + '</b>' + (under && (d.title || d.kind === 'list') ? '<small>' + esc(under.slice(0, 80)) + '</small>' : '') + '</button>';
+      const pics = (d.images || []).length, sub = [under && (d.title || d.kind === 'list') ? under.slice(0, 80) : '', pics ? pics + (pics === 1 ? ' photo' : ' photos') : ''].filter(Boolean).join(' \u00b7 ');
+      return '<button class="hz-note-row" data-hz="note" data-v="' + esc(x.id) + '"><b>' + esc(d.title || (d.kind === 'list' ? 'List' : under || (pics ? 'Photo' : 'Note'))) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</button>';
   }
   function houseNotesHTML(h){
     const list = itemsOf(h.id, 'note').slice().sort((p, q) => String(q.updated_at).localeCompare(String(p.updated_at)));
@@ -14969,7 +15051,7 @@
       (list ? lines.map(y => '<div class="hz-task' + (y.done ? ' done' : '') + '"><button class="hz-tick" data-hz="li" data-v="' + esc(y.id) + '" aria-pressed="' + !!y.done + '" aria-label="' + (y.done ? 'Undo ' : 'Tick off ') + esc(y.text) + '"><span>' + TICK + '</span></button>' +
           '<span class="hz-tmain"><b>' + esc(y.text) + '</b></span><button class="hz-x" data-hz="lix" data-v="' + esc(y.id) + '" aria-label="Remove ' + esc(y.text) + '">\u00d7</button></div>').join('') +
           addRow('hz_item', 'liadd', 'Add to the list') + (lines.some(y => y.done) ? hzBtn('liclear', '', 'Clear the ticked ones') : '')
-        : '<label class="fld"><span>Note</span><textarea id="hz_n_body" rows="8" maxlength="20000">' + esc(d.body || '') + '</textarea></label>') + hzErr() +
+        : '<label class="fld"><span>Note</span><textarea id="hz_n_body" rows="8" maxlength="20000">' + esc(d.body || '') + '</textarea></label>') + houseShotsHTML(d) + hzErr() +
       '<div class="modal-actions">' + hzBtn('bin', '', 'Delete', 'del') + '<span style="flex:1"></span>' + hzBtn('close', '', 'Done', 'go') + '</div></div>';
   }
 
@@ -14980,14 +15062,13 @@
     const pick = (what, id, on, title, sub) => '<button class="hz-pick' + (on ? ' on' : '') + '" data-hz="' + what + '" data-v="' + esc(id) + '" aria-pressed="' + on + '"><i>' + TICK + '</i><span><b>' + esc(title) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</span></button>';
     const who = (v, label) => '<button type="button" class="' + (sh.mine === (v === 'me') ? 'on' : 'off') + '" data-hz="mineis" data-v="' + v + '">' + label + '</button>';
     return head + '<div class="modal-h">Bring across from My House</div>' +
-      '<p class="hz-small">Tick what to move. It leaves My House, and everyone in ' + esc(h.name) + ' will see it.</p>' +
+      '<p class="hz-small">Tick what to move. It leaves My House, and everyone in ' + esc(h.name) + ' will see it, photos too.</p>' +
       (tasks.length ? '<h3>Tasks</h3>' + tasks.map(tk => pick('pickt', tk.id, sh.tasks.indexOf(tk.id) >= 0, tk.title, catLine(tk))).join('') : '') +
       (notes.length ? '<h3>Notes</h3>' + notes.map(x => pick('pickn', x.id, sh.notes.indexOf(x.id) >= 0, noteHeadline(x) || 'A list', x.kind === 'list' ? (x.items || []).length + ' on the list' : '')).join('') : '') +
-      rooms.map(g => (g.rows.length || g.photos ? '<h3>' + g.name + '</h3>' : '') +
-        g.rows.map(r => pick('pickr', r[0], sh.room.indexOf(r[0]) >= 0, r[1], r[2] + (r[0].indexOf('t:') === 0 ? ', with its tasks and notes' : ''))).join('') +
-        (g.photos ? '<p class="hz-small">' + g.photos + (g.photos === 1 ? ' with a photo stays' : ' with photos stay') + ' in My House until photos can be shared.</p>' : '')).join('') +
+      rooms.map(g => (g.rows.length ? '<h3>' + g.name + '</h3>' : '') +
+        g.rows.map(r => pick('pickr', r[0], sh.room.indexOf(r[0]) >= 0, r[1], r[2] + (r[0].indexOf('t:') === 0 ? ', with its tasks and notes' : ''))).join('')).join('') +
       (!tasks.length && !notes.length && !rooms.some(g => g.rows.length) ? '<p class="hz-empty">There is nothing to bring across.</p>' : '') +
-      (stays ? '<p class="hz-small">' + stays + (stays === 1 ? ' with a photo or very long text stays' : ' with photos or very long text stay') + ' in My House for now.</p>' : '') +
+      (stays ? '<p class="hz-small">' + stays + (stays === 1 ? ' task with a photo, or very long note, stays' : ' tasks with photos, or very long notes, stay') + ' in My House for now.</p>' : '') +
       (sh.tasks.length ? '<div class="fld"><span>Who will do the tasks</span><div class="hz-chips">' + who('me', 'Me') + who('any', 'Anyone') + '</div></div>' : '') + hzErr() +
       '<div class="modal-actions">' + hzBtn('close', '', 'Cancel', 'ghost') + '<span style="flex:1"></span><button class="go" data-hz="bringgo"' + (n && !houseBusy ? '' : ' disabled') + '>' +
       (houseBusy ? 'Moving…' : n ? 'Move ' + n + ' across' : 'Tick something') + '</button></div></div>';
@@ -15147,21 +15228,20 @@
 
   /* ---- bringing a room's things across ----
      Each unit is written, seen to be there, and only then taken out of My House. */
-  const noPhoto = x => !x.pic;
   const myFam = () => S.family || {}, myMeals = () => S.meals || {};
   const openList = () => (myFam().list || []).filter(x => !x.doneAt);
   const everyonePlans = () => (myFam().plans || []).filter(p => !(p.who || []).length);
   function roomOffers(h){
     const out = [];
     if (houseHas(h, 'family')){
-      const rows = (myFam().people || []).filter(noPhoto).map(p => ['p:' + p.id, p.name, 'With their birthday and plans']);
+      const rows = (myFam().people || []).map(p => ['p:' + p.id, p.name, 'With their birthday and plans']);
       if (openList().length) rows.push(['f:list', 'The family list', openList().length + ' on it']);
       if (everyonePlans().length) rows.push(['f:everyone', 'Plans for everyone', everyonePlans().length + (everyonePlans().length === 1 ? ' plan' : ' plans')]);
-      out.push({ name: 'Family', rows: rows, photos: (myFam().people || []).filter(p => p.pic).length });
+      out.push({ name: 'Family', rows: rows });
     }
-    if (houseHas(h, 'countdowns')) out.push({ name: 'Countdowns', rows: (S.countdowns || []).filter(noPhoto).map(c => ['c:' + c.id, c.title, goalDate(c.date)]), photos: (S.countdowns || []).filter(c => c.pic).length });
-    if (houseHas(h, 'meals')) out.push({ name: 'Recipes', rows: (myMeals().recipes || []).filter(noPhoto).map(r => ['r:' + r.id, r.name, '']), photos: (myMeals().recipes || []).filter(r => r.pic).length });
-    if (houseHas(h, 'travel')) out.push({ name: 'Trips', rows: (S.trips || []).filter(noPhoto).map(t => ['t:' + t.id, t.to, tripDates(t)]), photos: (S.trips || []).filter(t => t.pic).length });
+    if (houseHas(h, 'countdowns')) out.push({ name: 'Countdowns', rows: (S.countdowns || []).map(c => ['c:' + c.id, c.title, goalDate(c.date)]) });
+    if (houseHas(h, 'meals')) out.push({ name: 'Recipes', rows: (myMeals().recipes || []).map(r => ['r:' + r.id, r.name, '']) });
+    if (houseHas(h, 'travel')) out.push({ name: 'Trips', rows: (S.trips || []).map(t => ['t:' + t.id, t.to, tripDates(t)]) });
     return out;
   }
   function roomUnits(h, picks, who, now){
@@ -15169,14 +15249,19 @@
     let n = Date.now();
     const row = (kind, id, data) => ({ kind: kind, id: id, data: Object.assign(copyOf(data), kind === 'mday' ? {} : { _c: n++ }) });
     const f = myFam(), there = houseStore(h.id);
-    const going = (f.people || []).filter(p => has('p:' + p.id) && !p.pic).map(p => p.id);
+    // A photo goes too: a copy is made in the house's folder, and yours is left where it is.
+    const inHouseFolder = (files, path, tag) => { const to = 'house/' + h.id + '/' + tag + uid8() + uid8() + '.jpg'; files.push([path, to]); return to; };
+    const worn = (files, x) => { const p = x.pic && picOf(x.pic); return p && p.path ? Object.assign({}, x, { pic: inHouseFolder(files, p.path, 'pc_') }) : x; };
+    const shots = (files, x, data) => (x.images || []).length ? Object.assign(data, { images: x.images.map(i => ({ id: i.id, path: inHouseFolder(files, i.path, 'im_'), w: i.w, h: i.h })) }) : data;
+    const going = (f.people || []).filter(p => has('p:' + p.id)).map(p => p.id);
     const known = going.concat(there.family.people.map(p => p.id));
     // A plan goes with the last of the people in it.
     const sent = {};
     going.forEach(pid => {
       const plans = (f.plans || []).filter(pl => !sent[pl.id] && (pl.who || []).indexOf(pid) >= 0 && pl.who.every(id => known.indexOf(id) >= 0));
       plans.forEach(pl => { sent[pl.id] = 1; });
-      units.push({ rows: [row('fam', pid, f.people.find(p => p.id === pid))].concat(plans.map(pl => row('fplan', pl.id, pl))), remove: () => {
+      const files = [];
+      units.push({ files: files, rows: [row('fam', pid, worn(files, f.people.find(p => p.id === pid)))].concat(plans.map(pl => row('fplan', pl.id, pl))), remove: () => {
         f.people = f.people.filter(p => p.id !== pid);
         const ids = plans.map(pl => pl.id);
         f.plans = (f.plans || []).filter(pl => ids.indexOf(pl.id) < 0);
@@ -15185,14 +15270,14 @@
     });
     if (has('f:list')) openList().forEach(x => units.push({ rows: [row('flist', x.id, x)], remove: () => { f.list = f.list.filter(y => y.id !== x.id); } }));
     if (has('f:everyone')) everyonePlans().forEach(pl => units.push({ rows: [row('fplan', pl.id, pl)], remove: () => { f.plans = f.plans.filter(y => y.id !== pl.id); } }));
-    (S.countdowns || []).filter(c => has('c:' + c.id) && !c.pic).forEach(c => units.push({
-      rows: [row('cd', c.id, Object.assign({}, c, { cat: '', col: c.col || catColor(c.cat) }))],
-      remove: () => { S.countdowns = S.countdowns.filter(y => y.id !== c.id); } }));
+    (S.countdowns || []).filter(c => has('c:' + c.id)).forEach(c => { const files = []; units.push({ files: files,
+      rows: [row('cd', c.id, Object.assign({}, worn(files, c), { cat: '', col: c.col || catColor(c.cat) }))],
+      remove: () => { S.countdowns = S.countdowns.filter(y => y.id !== c.id); } }); });
     // Recipes take the days they are planned for, from this week on.
     const m = myMeals(), from = weekKey(now);
     const days = {};
-    (m.recipes || []).filter(r => has('r:' + r.id) && !r.pic).forEach(r => {
-      const rows = [row('recipe', r.id, r)];
+    (m.recipes || []).filter(r => has('r:' + r.id)).forEach(r => {
+      const files = [], rows = [row('recipe', r.id, worn(files, r))];
       (m.cats || []).filter(c => (r.cats || []).indexOf(c.id) >= 0 && !there.meals.cats.some(y => y.id === c.id)).forEach(c => rows.push(row('mcat', c.id, c)));
       Object.keys(m.plan || {}).filter(dk => dk >= from).forEach(dk => MEAL_SLOTS.forEach(s => {
         if (((m.plan[dk] || {})[s[0]] || []).indexOf(r.id) < 0) return;
@@ -15200,7 +15285,7 @@
         const on = day[s[0]] || [];
         if (on.indexOf(r.id) < 0 && on.length < MEAL_PER){ day[s[0]] = on.concat(r.id); rows.push(row('mday', 'md_' + dk, day)); }
       }));
-      units.push({ rows: rows, remove: () => {
+      units.push({ files: files, rows: rows, remove: () => {
         m.recipes = m.recipes.filter(y => y.id !== r.id);
         Object.keys(m.plan || {}).forEach(dk => MEAL_SLOTS.forEach(s => {
           const on = (m.plan[dk] || {})[s[0]];
@@ -15208,16 +15293,19 @@
         }));
       } });
     });
-    // A trip takes its tasks and notes with it, apart from any with photos.
-    (S.trips || []).filter(t => has('t:' + t.id) && !t.pic).forEach(t => {
-      units.push({ rows: [row('trip', t.id, t)], remove: () => { S.trips = S.trips.filter(y => y.id !== t.id); } });
+    // A trip takes its tasks and notes with it.
+    (S.trips || []).filter(t => has('t:' + t.id)).forEach(t => {
+      const files = [];
+      units.push({ files: files, rows: [row('trip', t.id, worn(files, t))], remove: () => { S.trips = S.trips.filter(y => y.id !== t.id); } });
       canBringTasks().filter(tk => tripOf(tk) === t.id).forEach(tk => units.push({ from: tk.id,
         rows: [{ kind: 'task', id: newItemId(), data: Object.assign(taskForHouse(tk, who, now), { trip: t.id }) }],
         remove: () => { S.tasks = S.tasks.filter(y => y.id !== tk.id); } }));
-      canBringNotes().filter(x => tripOf(x) === t.id).forEach(x => units.push({ from: x.id,
-        rows: [{ kind: 'note', id: newItemId(), data: Object.assign(noteForHouse(x), { trip: t.id }) }],
-        remove: () => { S.notes = notesAll().filter(y => y.id !== x.id); } }));
+      canBringNotes().filter(x => tripOf(x) === t.id).forEach(x => { const pics = []; units.push({ from: x.id, files: pics,
+        rows: [{ kind: 'note', id: newItemId(), data: shots(pics, x, Object.assign(noteForHouse(x), { trip: t.id })) }],
+        remove: () => { S.notes = notesAll().filter(y => y.id !== x.id); } }); });
     });
+    // The loose notes are made by whoever asked; their photos are lined up here.
+    units.noteFor = x => { const files = []; return { files: files, data: shots(files, x, noteForHouse(x)) }; };
     return units;
   }
 
@@ -15272,10 +15360,10 @@
       '<section class="hz-card"><h3>Who is <em>here</em></h3>' + mates.map((m, i) => '<div class="hz-row">' + faceHTML(m, i) + '<span><b>' + esc(mateName(m)) + '</b><small>' +
         (m.user_id === h.made_by ? 'Made the house' : 'Member') + (m.user_id === session.user.id ? ' · you' : '') + '</small></span></div>').join('') +
       (iMade(h) && mates.length < 2 ? '<p class="hz-small">Nobody else has joined yet. ' + hzBtn('manage', '', 'Invite someone') + '</p>' : '') + '</section>' +
-      hzBtn('go', '', 'Back to My House', 'hz-ghost') +
+      houseAskHTML(h) + hzBtn('go', '', 'Back to My House', 'hz-ghost') +
       '<footer>Shared with everyone in this house.<span class="ver">Version ' + BUILD + '</span></footer></div>';
     if (houseUndo) out += '<div class="undobar"><span>' + esc(houseUndo.label) + '</span><button data-hz="undo">Undo</button></div>';
-    return out + (houseSheet ? houseSheetHTML() : '');
+    return out + (houseSheet ? houseSheetHTML() : '') + '<input id="picfile" type="file" accept="image/*" hidden>';
   }
 
   function houseSheetHTML(){
@@ -15782,6 +15870,7 @@
     /* Not the family room, unless its own switch says so. Everything it is
        allowed to say comes from famBrief and nowhere else. */
     famBrief(now).forEach(x => L.push(x));
+    houseBrief(now).forEach(x => L.push(x));
     const counting = cdAhead(now).filter(c => !c.person && !c.house);
     if (counting.length){
       L.push('');
@@ -16293,7 +16382,7 @@
     timer: true, blocks: true, lead: 5, deadlines: true,
     morning: true, morningAt: '07:00',
     evening: true, eveningAt: '20:00',
-    quietFrom: '22:00', quietTo: '06:30'
+    quietFrom: '22:00', quietTo: '06:30', house: true
   });
   const nudges = () => Object.assign(nudgeDefaults(), (S.profile && S.profile.nudges) || {});
   function setNudge(k, v){
@@ -16493,6 +16582,8 @@
   }
   async function queueWrite(force){
     if (qBusy || pushState !== 'on' || !cloud || !session) return;
+    // The database needs to know her clock to hold a shared task's notice through quiet hours.
+    if (houses.length && S.profile && S.profile.zone !== appTZ()){ S.profile.zone = appTZ(); save(); }
     let moments;
     try { moments = nudgeMoments(); } catch(_){ return; }
     const rows = moments.map(m => ({
@@ -16513,7 +16604,7 @@
       // running right now, not to the shape of the week.
       await sb.from('push_queue').delete()
         .eq('user_id', session.user.id).is('sent_at', null)
-        .neq('kind', 'timer').gt('fire_at', new Date().toISOString());
+        .neq('kind', 'timer').neq('kind', 'house').gt('fire_at', new Date().toISOString());
       if (rows.length){
         let r = await sb.from('push_queue').insert(rows);
         // The urgent column arrives with a later line of SQL. Until it has
@@ -17311,6 +17402,7 @@
     const chk = (k, label) => '<label class="fld chk"><input type="checkbox" data-nudge="'+k+'"'+(n[k] ? ' checked' : '')+'>'+
       '<span>'+label+'</span></label>';
     h += chk('deadlines', 'Must not miss, chased through the day');
+    if (houses.length) h += chk('house', 'Someone in a house gives you a task');
     h += chk('timer', 'Focus timer finished');
     h += chk('blocks', 'A block is about to start');
     if (n.blocks)
@@ -18926,6 +19018,11 @@
     if ((m = t('[data-fmplan]'))){ famOpenPlan(m.dataset.fmplan); return; }
     if ((m = t('[data-fmnew]'))){ famOpenPlan(m.dataset.fmnew); return; }
     if (t('[data-fmroom]')){ famOpen({ kind: 'room', id: '', name: fam().name || '' }); return; }
+    if ((m = t('[data-askhouse]'))){
+      if (!S.profile) S.profile = blank().profile;
+      S.profile.askHouses = Object.assign({}, S.profile.askHouses, { [m.dataset.askhouse]: !!m.checked });
+      save(); render(); return;
+    }
     if ((m = t('[data-fmask]'))){
       if (!S.profile) S.profile = blank().profile;
       S.profile.famAsk = !!m.checked;
