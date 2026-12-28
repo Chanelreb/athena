@@ -31,7 +31,7 @@ ok('a one-off is one day', ['2027-01-01', '2027-01-02'].map(d => on({ date: '202
 
 // Removing somebody, run on a small family.
 const remove = new Function('f', 'famEdit',
-  'const fam = () => f, markUndo = () => {}, save = () => {}, famClose = () => {};' + lift('famRemove') + 'famRemove(); return f;');
+  'const fam = () => f, markUndo = () => {}, save = () => {}, famClose = () => {}, picLet = () => {};' + lift('famRemove') + 'famRemove(); return f;');
 const after = remove({ people: [{ id: 'a' }, { id: 'b' }], plans: [{ id: 1, who: ['a'] }, { id: 2, who: ['a', 'b'] }, { id: 3, who: [] }] },
   { kind: 'person', id: 'a', name: 'A' });
 ok('their own plans go, shared ones stay without them, everyone\'s stay', after.plans, [{ id: 2, who: ['b'] }, { id: 3, who: [] }]);

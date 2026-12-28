@@ -4735,3 +4735,21 @@
   #soft-app .rm-notes small { display: block; font-size: 13px; color: var(--dim); overflow-wrap: anywhere; }
   #soft-app:not(.airy) .rm-lists .hm-card { border: 1px solid var(--line); }
   #soft-app .tk-two + .rm-lists { margin: 0 0 18px; }
+
+  /* Removing a block */
+  #soft-app .rm-block .rm-way { display: block; width: 100%; margin: 0 0 10px; min-height: 46px; }
+  #soft-app .rm-span { border: 1px solid var(--line, rgba(128,120,130,.25)); border-radius: 14px; padding: 12px 12px 2px; margin: 4px 0 14px; }
+  #soft-app .rm-span > b { display: block; font-size: 13.5px; margin-bottom: 10px; color: var(--text); }
+  /* The shelf: pictures kept with a thing, and articles */
+  #soft-app .rm-lists.one { grid-template-columns: 1fr; }
+  #soft-app .sh-page { overflow-y: auto; }
+  #soft-app .sh-shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 10px; }
+  #soft-app .sh-shot { position: relative; }
+  #soft-app .sh-shot > button:first-child { display: block; width: 100%; height: 104px; padding: 0; border: 0; border-radius: 12px; overflow: hidden; background: rgba(128,120,130,.14); cursor: pointer; }
+  #soft-app .sh-shot img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  #soft-app .sh-shotx { position: absolute; top: 4px; right: 4px; width: 30px; height: 30px; border: 0; border-radius: 50%; background: rgba(30,24,32,.66); color: #fff; font-size: 18px; line-height: 1; cursor: pointer; }
+  #soft-app .sh-shotadd { height: 104px; border: 1px dashed rgba(128,120,130,.5); border-radius: 12px; background: none; color: var(--text); font: inherit; cursor: pointer; }
+  #soft-app .sh-big { position: fixed; inset: 0; z-index: 90; border: 0; padding: 16px; background: rgba(20,16,22,.92); display: flex; align-items: center; justify-content: center; cursor: zoom-out; }
+  #soft-app .sh-big img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; }
+  #soft-app .sh-link { margin: 0 0 10px; }
+  #soft-app .sh-pod.art .sh-sleeve .sh-face { border-radius: 8px; }

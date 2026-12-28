@@ -17,7 +17,7 @@
   // KEEP IN STEP WITH version.json. The running copy compares itself against
   // that file on the server, so if the two drift the check either never fires
   // or fires forever. Both change together, every release.
-  const BUILD = '2026-12-28.4';
+  const BUILD = '2026-12-28.6';
 
   // --- Supabase client & auth ---------------------------------------------
   // The publishable key is public by design; row-level security is what keeps
@@ -3358,7 +3358,8 @@
       h += '<button class="taskchip later'+(open?' on':'')+'" data-blocklater="'+key(b)+'">+'+later.length+' later<em>'+(open?'▴':'▾')+'</em></button>';
       if (open) h += '<div class="tlist inblock">'+later.map(tk => taskRow(tk, vd, true)).join('')+'</div>';
     }
-    let act = '<div class="ddet-act"><button class="linkish" data-editinst="'+b.id+'|'+dk+'">Edit this block</button>';
+    let act = '<div class="ddet-act"><button class="linkish" data-editinst="'+b.id+'|'+dk+'">Edit this block</button>'+
+      '<button class="linkish" data-rmblock="'+b.id+'|'+dk+'">Remove</button>';
     if (cal.accounts.length && !b.step && !b.task && !b.routine){
       const evt = findEvent(b.id);
       if (mirrorId(evt, dk))
@@ -9726,7 +9727,7 @@
 
   function cdCardHTML(c, now, big){
     const n = cdDays(c, now), on = cdNext(c, now), d = parseDay(on), yrs = cdYears(c, now);
-    const pic = c.pic && visFind(c.pic);
+    const pic = picOf(c.pic);
     return '<button class="cdn' + (big ? ' big' : '') + (pic ? ' haspic' : '') + (n === 0 ? ' now' : '') +
       '" data-cdopen="' + c.id + '" style="--ac:' + (c.col || catColor(c.cat)) + '">' +
       (pic ? picHTML(pic) : '') +
@@ -9756,13 +9757,14 @@
   }
 
   function cdOpen(c){
-    cdErr = ''; ['cd_title', 'cd_date', 'cd_yearly', 'cd_cat'].forEach(clearDraft);
-    cdEdit = c ? Object.assign({}, c)
-      : { id: '', title: '', date: '', yearly: false, cat: (S.categories[0] || {}).id, pic: '' };
+    cdErr = ''; picErr = ''; ['cd_title', 'cd_date', 'cd_yearly', 'cd_cat'].forEach(clearDraft);
+    cdEdit = c ? Object.assign({}, c, { was: c.pic || '' })
+      : { id: '', title: '', date: '', yearly: false, cat: (S.categories[0] || {}).id, pic: '', was: '' };
     render();
   }
   function cdClose(){
-    cdEdit = null; cdErr = ''; ['cd_title', 'cd_date', 'cd_yearly', 'cd_cat'].forEach(clearDraft); render();
+    if (cdEdit && cdEdit.pic !== cdEdit.was) picLet(cdEdit.pic);
+    picErr = ''; cdEdit = null; cdErr = ''; ['cd_title', 'cd_date', 'cd_yearly', 'cd_cat'].forEach(clearDraft); render();
   }
   // What is on the form goes into the copy before anything redraws it.
   function cdSync(){
@@ -9780,15 +9782,18 @@
       cat: cdEdit.cat, pic: cdEdit.pic || '', createdAt: cdEdit.createdAt || new Date().toISOString() };
     const at = cdAll().findIndex(c => c.id === rec.id);
     if (at >= 0) S.countdowns[at] = rec; else S.countdowns.push(rec);
+    if (cdEdit.was !== rec.pic) picLet(cdEdit.was);
     save(); cdClose();
   }
   function cdDelete(id){
+    const gone = cdAll().find(c => c.id === id);
     markUndo('Countdown removed');
+    if (gone) picLet(gone.pic);
     S.countdowns = cdAll().filter(c => c.id !== id);
     save(); cdClose();
   }
   function countdownEditorHTML(){
-    const e = cdEdit, pics = visPics();
+    const e = cdEdit;
     return '<div class="modal-back" data-cdclose></div><div class="modal"><div class="modal-h">' +
       (e.id ? 'Change the countdown' : 'Counting down to') + '</div>' +
       '<label class="fld"><span>What is it</span><input id="cd_title" type="text" autocomplete="off" maxlength="80" ' +
@@ -9799,11 +9804,7 @@
         '</select></label></div>' +
       '<label class="fld chk"><input id="cd_yearly" type="checkbox"' + (e.yearly ? ' checked' : '') + '>' +
         '<span>Comes round every year, like a birthday</span></label>' +
-      (pics.length ? '<div class="fld"><span>A picture for it</span><div class="cd-pics">' +
-        '<button class="cd-pic none' + (e.pic ? '' : ' on') + '" data-cdpic="">None</button>' +
-        pics.map(p => '<button class="cd-pic' + (e.pic === p.id ? ' on' : '') + '" data-cdpic="' + p.id + '" ' +
-          'aria-label="' + esc(p.caption || 'A photo from your board') + '">' + picHTML(p) + '</button>').join('') +
-        '</div></div>' : '') +
+      ownPicHTML('A picture for it', 'countdown', e, 'data-cdpic') +
       (cdErr ? '<p class="ai-error">' + esc(cdErr) + '</p>' : '') +
       '<div class="modal-actions">' +
         (e.id ? '<button class="ghost danger" data-cddel="' + e.id + '">Remove</button>' : '') +
@@ -9822,6 +9823,28 @@
   const visAll = () => (S.vision || (S.vision = []));
   const visFind = id => visAll().find(p => p.id === id);
   const visPics = () => visAll().filter(p => !p.kind);
+
+  // A picture is one off the board, held by its id, or one added just for this,
+  // held by its own path in the photo store.
+  const ownPic = v => String(v || '').indexOf('/') >= 0;
+  const picOf = v => !v ? null : ownPic(v) ? { path: v, caption: '' } : visFind(v) || null;
+  const picWorn = v => ((S.family && S.family.people) || []).some(p => p.pic === v) || (S.countdowns || []).some(c => c.pic === v);
+  // Waits out the undo bar, and keeps the file if anything is still wearing it.
+  const picLet = v => { if (ownPic(v)) picDrop(v, () => picWorn(v)); };
+  function ownPicHTML(label, kind, e, attr){
+    const pics = visPics(), own = ownPic(e.pic);
+    const tile = (on, v, say, inner) => '<button class="cd-pic' + (v ? '' : ' none') + (on ? ' on' : '') + '" ' + attr + '="' + esc(v) + '"' +
+      (say ? ' aria-label="' + esc(say) + '"' : '') + '>' + inner + '</button>';
+    return '<div class="fld"><span>' + label + '</span>' +
+      (own || pics.length ? '<div class="cd-pics">' + tile(!e.pic, '', '', 'None') +
+        (own ? tile(true, e.pic, 'The photo you added', picHTML({ path: e.pic })) : '') +
+        pics.map(p => tile(e.pic === p.id, p.id, p.caption || 'A photo from your board', picHTML(p))).join('') + '</div>' : '') +
+      '<button class="ghost ml-photo" data-pictake="' + kind + '"' + (picBusy ? ' disabled' : '') + '>' +
+        (picBusy || (own ? 'Use a different photo' : 'Take or choose a photo')) + '</button>' +
+      (picErr ? '<p class="ai-error">' + esc(picErr) + '</p>' : '') + '</div>';
+  }
+  // Picking another one lets go of a photo that was added and never saved.
+  const picSwap = (e, v) => { if (ownPic(e.pic) && e.pic !== v && e.pic !== e.was) picDrop(e.pic); e.pic = v; };
   let visEdit = null, visBusy = '', visErr = '';
   const visSweep = {};
 
@@ -10037,7 +10060,7 @@
     date: (p.bday.y || 2000) + '-' + pad(p.bday.m) + '-' + pad(p.bday.d), col: tint(p.color), pic: p.pic || '' }));
 
   const famFace = p => {
-    const pic = p.pic && visFind(p.pic);
+    const pic = picOf(p.pic);
     return '<span class="fm-face" style="--ac:' + tint(p.color) + '">' +
       (pic ? picHTML(pic) : esc(p.name.trim().charAt(0).toUpperCase())) + '</span>';
   };
@@ -10166,12 +10189,17 @@
 
   /* ---- editing ---- */
   const famClear = () => Object.keys(drafts).filter(k => k.indexOf('fm_') === 0).forEach(clearDraft);
-  function famOpen(e){ famErr = ''; famClear(); famEdit = e; render(); }
+  function famOpen(e){
+    const old = famEdit;
+    famErr = ''; picErr = ''; famClear(); famEdit = e;
+    if (old && old !== e && old.kind === 'person' && old.pic !== old.was) picLet(old.pic);
+    render();
+  }
   const famClose = () => famOpen(null);
   function famOpenPerson(id){
     const p = id && famPerson(id), n = fam().people.length;
-    famOpen(p ? Object.assign({ kind: 'person' }, JSON.parse(JSON.stringify(p)))
-      : { kind: 'person', id: '', name: '', color: FAM_COLORS[n % FAM_COLORS.length], pic: '', bday: null, facts: [] });
+    famOpen(p ? Object.assign({ kind: 'person' }, JSON.parse(JSON.stringify(p)), { was: p.pic || '' })
+      : { kind: 'person', id: '', name: '', color: FAM_COLORS[n % FAM_COLORS.length], pic: '', was: '', bday: null, facts: [] });
   }
   function famOpenPlan(spec){
     const cut = spec.split('|'), pl = famPlan(cut[0]);
@@ -10219,6 +10247,7 @@
         facts: e.facts.filter(x => x.k.trim() || x.v.trim()) };
       const at = f.people.findIndex(p => p.id === rec.id);
       if (at >= 0) f.people[at] = rec; else f.people.push(rec);
+      if (e.was !== rec.pic) picLet(e.was);
       save(); famClose(); return;
     }
     if (!e.title) return famFail('What is it called?');
@@ -10242,6 +10271,7 @@
     const e = famEdit, f = fam();
     if (e.kind === 'person'){
       markUndo(e.name + ' removed');
+      picLet(e.was);
       f.people = f.people.filter(p => p.id !== e.id);
       // A plan that was only theirs goes too. Left behind it would name nobody,
       // and naming nobody means everybody.
@@ -10275,7 +10305,7 @@
       h += 'What do you call this room?</div><label class="fld"><span>Family, Household, My people, a surname</span>' +
         '<input id="fm_name" type="text" maxlength="24" autocomplete="off" placeholder="Family" value="' + esc(e.name) + '"></label>';
     } else if (e.kind === 'person'){
-      const b = e.bday || {}, pics = visPics();
+      const b = e.bday || {};
       h += (e.id ? esc(famPerson(e.id).name) : 'Add someone') + '</div>' +
         '<label class="fld"><span>Name</span><input id="fm_name" type="text" maxlength="60" autocomplete="off" placeholder="What you call them" value="' + esc(e.name) + '"></label>' +
         '<div class="fld"><span>Their colour</span><div class="fm-cols">' + FAM_COLORS.map((c, i) => '<button class="' + (c === e.color ? 'on' : '') +
@@ -10284,8 +10314,7 @@
           '<select id="fm_bd" aria-label="Day">' + opt('', 'Day', !b.d) + Array.from({ length: 31 }, (_, i) => opt(i + 1, i + 1, b.d === i + 1)).join('') + '</select>' +
           '<select id="fm_bm" aria-label="Month">' + opt('', 'Month', !b.m) + MON.map((m, i) => opt(i + 1, m, b.m === i + 1)).join('') + '</select>' +
           '<input id="fm_by" type="number" inputmode="numeric" placeholder="Year" aria-label="Year, optional" value="' + (b.y || '') + '"></div></div>' +
-        (pics.length ? '<div class="fld"><span>A photo from your board</span><div class="cd-pics"><button class="cd-pic' + (e.pic ? '' : ' on') + '" data-fmpic="">None</button>' +
-          pics.map(p => '<button class="cd-pic' + (e.pic === p.id ? ' on' : '') + '" data-fmpic="' + p.id + '" aria-label="' + esc(p.caption || 'A photo') + '">' + picHTML(p) + '</button>').join('') + '</div></div>' : '') +
+        ownPicHTML('Their photo', 'person', e, 'data-fmpic') +
         '<div class="fld"><span>Things you always have to look up</span>' + e.facts.map((x, i) => '<div class="fm-fact">' +
           '<input id="fm_k' + i + '" type="text" maxlength="40" autocomplete="off" placeholder="What" aria-label="What" value="' + esc(x.k) + '">' +
           '<input id="fm_v' + i + '" type="text" maxlength="200" autocomplete="off" placeholder="The answer" aria-label="The answer" value="' + esc(x.v) + '">' +
@@ -10792,8 +10821,9 @@
      A recipe's plate or a book's jacket. Kept in the same private store as the
      vision board, under a folder of its own. */
   let picFor = '', picBusy = '', picErr = '';
-  const picHome = () => picFor === 'meal' ? mealEdit : picFor === 'shelf' ? shelfEdit : picFor === 'trip' ? tripEdit : null;
-  const picSync = kind => kind === 'meal' ? mealSync() : kind === 'trip' ? tripSync() : shelfSync();
+  const picHome = () => picFor === 'meal' ? mealEdit : picFor === 'shelf' ? shelfEdit : picFor === 'trip' ? tripEdit :
+    picFor === 'countdown' ? cdEdit : picFor === 'person' && famEdit && famEdit.kind === 'person' ? famEdit : null;
+  const picSync = kind => kind === 'meal' ? mealSync() : kind === 'trip' ? tripSync() : kind === 'countdown' ? cdSync() : kind === 'person' ? famSync() : shelfSync();
   async function picTake(file){
     const kind = picFor, e = picHome(); if (!file || !e) return;
     picSync(kind);
@@ -10811,6 +10841,7 @@
   }
   // Waits out the undo bar, and asks again whether anything still wears it.
   function picDrop(path, wanted){
+    if (String(path || '').indexOf('/') < 0) return;      // a board photo is not ours to bin
     setTimeout(() => {
       if (wanted && wanted()) return;
       if (cloud && session) sb.storage.from('note-images').remove([path]).catch(() => {});
@@ -10819,13 +10850,18 @@
 
   /* ==========================================================================
      The shelf: books and podcasts
-     S.shelf = [{ id, kind:'book'|'pod', title, by, state:'want'|'now'|'done',
-                  pages, at, stars, note, color, pic, addedAt, doneAt }]
+     S.shelf = [{ id, kind:'book'|'pod'|'art', title, by, state:'want'|'now'|'done',
+                  pages, at, stars, note, color, pic, link, shots, addedAt, doneAt }]
+     shots are pictures and screenshots kept with it: [{ id, path, w, h }]
      A book is its spine until it is touched. Then it comes off the shelf, turns
      to face you, and the cover opens on whatever was worth remembering.
      ========================================================================== */
   const SHELF_STATES = [['now', 'On the go'], ['want', 'Next up'], ['done', 'Finished']];
-  const SHELF_MAX = 400;
+  const SHELF_MAX = 400, SHOTS_MAX = 12, SHELF_NOTE = 8000;
+  let shotBusy = '', shotErr = '';
+  const shelfWord = k => k === 'pod' ? 'Podcast' : k === 'art' ? 'Article' : 'Book';
+  const shotWorn = path => shelfAll().some(y => (y.shots || []).some(s => s.path === path));
+  const linkOf = v => { const s = String(v || '').trim(); return !s ? '' : /^https?:\/\//i.test(s) ? s : /^[\w-]+(\.[\w-]+)+([\/?#].*)?$/.test(s) ? 'https://' + s : ''; };
   let shelfShow = '', shelfOpen = null, shelfEdit = null, shelfErr = '';
   const shelfAll = () => (S.shelf || (S.shelf = []));
   const shelfFind = id => shelfAll().find(x => x.id === id);
@@ -10842,14 +10878,14 @@
     ? '<button class="' + (n <= (x.stars || 0) ? 'on' : '') + '" data-shstar="' + x.id + '|' + n + '" aria-label="' + n + ' out of 5">\u2605</button>' : '<i class="' + (n <= (x.stars || 0) ? 'on' : '') + '">\u2605</i>').join('') + '</span>';
 
   function shelfView(now){
-    const all = shelfAll(), books = all.filter(x => x.kind === 'book'), pods = all.filter(x => x.kind === 'pod'), year = String(now.getFullYear());
+    const all = shelfAll(), books = all.filter(x => x.kind === 'book'), pods = all.filter(x => x.kind === 'pod'), arts = all.filter(x => x.kind === 'art'), year = String(now.getFullYear());
     const going = all.filter(x => x.state === 'now'), done = all.filter(x => x.state === 'done' && String(x.doneAt || '').slice(0, 4) === year);
-    let h = '<div class="rm-head"><div><h1>On my <em>shelf</em></h1><p>' + (all.length ? [going.length ? going.length + ' on the go' : '', done.length ? done.length + ' finished this year' : '', all.filter(x => x.state === 'want').length ? all.filter(x => x.state === 'want').length + ' next up' : ''].filter(Boolean).join(', ') || 'Books and podcasts' : 'Books and podcasts, somewhere you can see them.') + '</p></div>' +
+    let h = '<div class="rm-head"><div><h1>On my <em>shelf</em></h1><p>' + (all.length ? [going.length ? going.length + ' on the go' : '', done.length ? done.length + ' finished this year' : '', all.filter(x => x.state === 'want').length ? all.filter(x => x.state === 'want').length + ' next up' : ''].filter(Boolean).join(', ') || 'Books, podcasts and articles' : 'Books, podcasts and articles, somewhere you can see them.') + '</p></div>' +
       '<button class="go" data-shnew="book">Add a book</button></div>';
     if (!all.length) return h + '<section class="hm-card lilac sh-first"><div class="sh-row ghost">' + [['North of Here', 300], ['Small Rooms', 180], ['Lanterns', 420], ['Wild Honey', 240], ['Orchard Road', 340], ['Quiet Houses', 210]].map((b, i) => {
         const x = { title: b[0], by: '', pages: b[1] }, s = spineOf(x); return '<i class="sh-book" style="--c:' + jacketOf(x)[0] + ';--w:' + s.w + 'px;--h:' + s.h + 'px;--i:' + i + '"></i>'; }).join('') + '</div>' +
       '<h3>Nothing on it <em>yet</em></h3><p>Add what you are reading or listening to. Every book gets a spine and a jacket drawn from its title, or you can use a photo of the real one.</p>' +
-      '<div class="ml-acts"><button class="go" data-shnew="book">Add a book</button><button class="ghost" data-shnew="pod">Add a podcast</button></div></section>';
+      '<div class="ml-acts"><button class="go" data-shnew="book">Add a book</button><button class="ghost" data-shnew="pod">Add a podcast</button><button class="ghost" data-shnew="art">Add an article</button></div></section>';
 
     const show = SHELF_STATES.some(s => s[0] === shelfShow) ? shelfShow : '', row = shelfOrder(books.filter(x => !show || x.state === show));
     h += '<section class="hm-card sh-card"><div class="hm-h"><h3>The <em>shelf</em></h3><small>' + (books.length ? 'Touch one to take it down' : '') + '</small></div>';
@@ -10872,26 +10908,35 @@
     h += '<section class="hm-card sh-pods"><div class="hm-h"><h3>In my <em>ears</em></h3><button class="linkish" data-shnew="pod">+ Add a podcast</button></div>' + (pods.length ? '<div class="sh-tiles">' + shelfOrder(pods).map(x =>
       '<button class="sh-pod ' + x.state + '" data-shopen="' + x.id + '" style="--c:' + jacketOf(x)[0] + '"><span class="sh-sleeve"><i class="sh-disc"></i>' + coverHTML(x) + (x.state === 'now' ? '<i class="sh-eq"><u></u><u></u><u></u><u></u></i>' : '') + '</span><b>' + esc(x.title) + '</b><small>' + esc(x.by || (SHELF_STATES.find(s => s[0] === x.state) || [])[1]) + '</small></button>').join('') + '</div>'
       : '<p class="hm-calm">Shows you love, and the ones people keep telling you about.</p>') + '</section>';
+    h += '<section class="hm-card sh-pods sh-arts"><div class="hm-h"><h3>Worth <em>reading</em></h3><button class="linkish" data-shnew="art">+ Add an article</button></div>' + (arts.length ? '<div class="sh-tiles">' + shelfOrder(arts).map(x =>
+      '<button class="sh-pod art ' + x.state + '" data-shopen="' + x.id + '" style="--c:' + jacketOf(x)[0] + '"><span class="sh-sleeve">' + coverHTML(x) + '</span><b>' + esc(x.title) + '</b><small>' + esc(x.by || (SHELF_STATES.find(s => s[0] === x.state) || [])[1]) + '</small></button>').join('') + '</div>'
+      : '<p class="hm-calm">Pieces you want to keep, with your notes beside them.</p>') + '</section>';
     return h;
   }
 
   /* ---- taking one down ---- */
   function shelfOpenHTML(){
     const x = shelfFind(shelfOpen.id); if (!x) return '';
-    const j = jacketOf(x), pod = x.kind === 'pod';
+    const j = jacketOf(x), pod = x.kind === 'pod', art = x.kind === 'art', shots = x.shots || [];
+    const big = shots.find(s => s.id === shelfOpen.big);
     return '<div class="modal-back" data-shclose></div><div class="modal sh-modal"><button class="ddet-x" data-shclose aria-label="Close">\u00d7</button>' +
-      '<div class="sh-stage" style="--c:' + j[0] + ';--k:' + j[1] + '"><div class="sh-vol ' + x.kind + (shelfOpen.flip ? ' open' : '') + '" data-shflip role="button" tabindex="0" aria-label="' + (pod ? 'Play the record' : shelfOpen.flip ? 'Close the cover' : 'Open the cover') + '">' + (pod ? '<i class="sh-disc"></i>' : '<div class="sh-page"><small>' + (x.note ? 'Worth remembering' : 'What stayed with you goes here') + '</small><p>' + esc(x.note || '') + '</p></div>') +
+      '<div class="sh-stage" style="--c:' + j[0] + ';--k:' + j[1] + '"><div class="sh-vol ' + x.kind + (shelfOpen.flip ? ' open' : '') + '"' + (art ? '' : ' data-shflip role="button" tabindex="0" aria-label="' + (pod ? 'Play the record' : shelfOpen.flip ? 'Close the cover' : 'Open the cover') + '"') + '>' + (art ? '' : pod ? '<i class="sh-disc"></i>' : '<div class="sh-page"><small>' + (x.note ? 'Worth remembering' : 'What stayed with you goes here') + '</small><p>' + esc(x.note || '') + '</p></div>') +
         '<div class="sh-cover">' + coverHTML(x) + '</div></div></div>' +
       '<h2>' + esc(x.title) + '</h2>' + (x.by ? '<p class="ml-meta">' + esc(x.by) + '</p>' : '') +
+      (linkOf(x.link) ? '<p class="sh-link"><a class="linkish" href="' + esc(linkOf(x.link)) + '" target="_blank" rel="noopener noreferrer">Open ' + (art ? 'the article' : 'the link') + '</a></p>' : '') +
       '<div class="seg sub ml-seg">' + SHELF_STATES.map(s => '<button data-shset="' + x.id + '|' + s[0] + '"' + (s[0] === x.state ? ' class="on"' : '') + '>' + s[1] + '</button>').join('') + '</div>' +
       (x.state === 'done' ? '<div class="sh-rate">' + starsHTML(x, 1) + '</div>' : '') +
-      '<label class="fld"><span>What stayed with you</span><textarea id="sh_note" rows="3" maxlength="1200" placeholder="A line, an idea, who to lend it to">' + esc(x.note || '') + '</textarea></label>' +
+      '<label class="fld"><span>Your notes</span><textarea id="sh_note" rows="4" maxlength="' + SHELF_NOTE + '" placeholder="A line, an idea, who to lend it to">' + esc(x.note || '') + '</textarea></label>' +
+      '<div class="fld"><span>Pictures and screenshots</span><div class="sh-shots">' + shots.map(s => '<div class="sh-shot"><button data-shbig="' + s.id + '" aria-label="See this picture">' + picHTML({ path: s.path }) + '</button><button class="sh-shotx" data-shshotx="' + s.id + '" aria-label="Remove this picture">\u00d7</button></div>').join('') +
+        (shots.length < SHOTS_MAX ? '<button class="sh-shotadd" data-shshot' + (shotBusy ? ' disabled' : '') + '>' + (shotBusy || '+ Add') + '</button>' : '') + '</div>' +
+        (shotErr ? '<p class="ai-error">' + esc(shotErr) + '</p>' : '') + '</div>' +
+      (big ? '<button class="sh-big" data-shbig="" aria-label="Close the picture">' + picHTML({ path: big.path }) + '</button>' : '') +
       '<div class="modal-actions"><button class="ghost" data-shedit="' + x.id + '">Change it</button><span style="flex:1"></span><button class="go" data-shclose>Put it back</button></div></div>';
   }
   function shelfTake(id, el){
     const x = shelfFind(id); if (!x) return;
     const from = el && el.getBoundingClientRect();
-    clearDraft('sh_note'); shelfOpen = { id: id, flip: false }; render();
+    clearDraft('sh_note'); shotErr = ''; shelfOpen = { id: id, flip: false }; render();
     const v = app.querySelector('.sh-vol'); if (!v || !from || hwStill() || !v.animate) return;
     const to = v.getBoundingClientRect(), dx = from.left + from.width / 2 - to.left - to.width / 2, dy = from.top + from.height / 2 - to.top - to.height / 2, k = from.height / to.height;
     v.animate(x.kind === 'pod'
@@ -10903,7 +10948,7 @@
   // Whatever was typed is kept, however the book is put down.
   function shelfNote(stay){
     const x = shelfOpen && shelfFind(shelfOpen.id), el = document.getElementById('sh_note');
-    if (x && el && el.value.trim() !== (x.note || '')){ x.note = el.value.trim().slice(0, 1200); save(); }
+    if (x && el && el.value.trim() !== (x.note || '')){ x.note = el.value.trim().slice(0, SHELF_NOTE); save(); }
     // Clearing a draft empties the box as well. With the box staying on the
     // screen, the next save would read that as the note having been rubbed out.
     if (!stay) clearDraft('sh_note');
@@ -10917,6 +10962,35 @@
     if (p && x){ p.querySelector('small').textContent = x.note ? 'Worth remembering' : 'What stayed with you goes here'; p.querySelector('p').textContent = x.note || ''; }
   }
   function shelfPut(){ shelfNote(); shelfOpen = null; render(); }
+  // Pictures kept with a book, a show or an article.
+  async function shelfShots(files){
+    const id = shelfOpen && shelfOpen.id; if (!id || shotBusy) return;
+    const list = (files || []).filter(f => /^image\//.test(f.type || '') || /\.(jpe?g|png|gif|webp|heic|heif|avif|bmp)$/i.test(f.name || ''));
+    if (!list.length) return;
+    shelfNote(true); shotErr = '';
+    if (!cloud || !session){ shotErr = 'Not signed in on this device, so there is nowhere safe to put a photo.'; render(); return; }
+    const x = shelfFind(id), room = SHOTS_MAX - ((x && x.shots) || []).length, take = list.slice(0, Math.max(0, room));
+    for (let i = 0; i < take.length; i++){
+      shotBusy = take.length > 1 ? (i + 1) + ' of ' + take.length + '\u2026' : 'Adding\u2026'; render();
+      try {
+        const small = await shrinkImage(take[i]), pid = 'sh_' + uid8(), path = session.user.id + '/shelf/' + pid + '.jpg';
+        const { error } = await sb.storage.from('note-images').upload(path, small.blob, { contentType: 'image/jpeg', upsert: false });
+        if (error) throw error;
+        // Looked up again: a sync can have replaced it while this was on its way.
+        const live = shelfFind(id);
+        if (!live){ picDrop(path); break; }
+        live.shots = (live.shots || []).concat([{ id: pid, path: path, w: small.w, h: small.h }]); save();
+      } catch (err){ const p = photoProblem(err); shotErr = p.plain || p.raw; break; }
+    }
+    if (!shotErr && list.length > take.length) shotErr = 'It holds ' + SHOTS_MAX + ' pictures.';
+    shotBusy = ''; render();
+  }
+  function shelfShotDrop(shotId){
+    const x = shelfOpen && shelfFind(shelfOpen.id), s = x && (x.shots || []).find(y => y.id === shotId); if (!s) return;
+    shelfNote(true); markUndo('Picture removed');
+    x.shots = x.shots.filter(y => y.id !== shotId); save(); render();
+    picDrop(s.path, () => shotWorn(s.path));
+  }
   function shelfSet(id, state){
     const x = shelfFind(id); if (!x) return;
     if (shelfOpen) shelfNote();
@@ -10934,25 +11008,27 @@
   function shelfEditOpen(x, kind){
     if (shelfOpen) shelfNote();
     clearModalDrafts(); shelfErr = ''; picErr = ''; shelfOpen = null;
-    shelfEdit = x ? Object.assign(JSON.parse(JSON.stringify(x)), { was: x.pic || '' }) : { id: '', kind: kind || 'book', title: '', by: '', state: 'now', pages: 0, at: 0, stars: 0, note: '', color: -1, pic: '', was: '' };
+    shelfEdit = x ? Object.assign(JSON.parse(JSON.stringify(x)), { was: x.pic || '' }) : { id: '', kind: kind || 'book', title: '', by: '', state: kind === 'art' ? 'want' : 'now', pages: 0, at: 0, stars: 0, note: '', color: -1, pic: '', link: '', was: '' };
     render();
   }
   function shelfSync(){
     const e = shelfEdit; if (!e) return;
     e.title = String(fieldVal('sh_title', e.title)).slice(0, 120); e.by = String(fieldVal('sh_by', e.by)).slice(0, 80);
+    e.link = String(fieldVal('sh_link', e.link || '')).slice(0, 500);
     const n = (id, was) => Math.max(0, Math.min(20000, Math.round(+fieldVal(id, was) || 0)));
     e.pages = n('sh_pages', e.pages); e.at = Math.min(e.pages || 0, n('sh_at', e.at));
   }
   function shelfEditHTML(){
-    const e = shelfEdit, pod = e.kind === 'pod', x = Object.assign({}, e, { title: e.title || (pod ? 'Your podcast' : 'Your book') });
-    return '<div class="modal-back"></div><div class="modal ml-edit"><div class="modal-h">' + (e.id ? 'Change this one' : pod ? 'A podcast' : 'A book') + '</div>' +
+    const e = shelfEdit, pod = e.kind === 'pod', art = e.kind === 'art', x = Object.assign({}, e, { title: e.title || 'Your ' + shelfWord(e.kind).toLowerCase() });
+    return '<div class="modal-back"></div><div class="modal ml-edit"><div class="modal-h">' + (e.id ? 'Change this one' : pod ? 'A podcast' : art ? 'An article' : 'A book') + '</div>' +
       '<div class="ml-top"><div class="sh-mini big ' + e.kind + '">' + coverHTML(x) + '</div><div><label class="fld"><span>Title</span><input id="sh_title" type="text" maxlength="120" autocomplete="off" value="' + esc(e.title) + '"></label>' +
-      '<label class="fld"><span>' + (pod ? 'Who makes it' : 'Who wrote it') + '</span><input id="sh_by" type="text" maxlength="80" autocomplete="off" value="' + esc(e.by) + '"></label></div></div>' +
-      '<div class="fld"><span>' + (pod ? 'Its colour' : 'Its jacket') + '</span><div class="sh-cols">' + JACKETS.map((j, i) => '<button class="' + (jacketOf(x) === j ? 'on' : '') + '" data-shcol="' + i + '" style="background:' + j[0] + '" aria-label="Colour ' + (i + 1) + '"></button>').join('') + '</div>' +
-        '<button class="ghost ml-photo" data-pictake="shelf"' + (picBusy ? ' disabled' : '') + '>' + (picBusy || (e.pic ? 'Use a different photo' : 'Use a photo of the cover')) + '</button>' + (e.pic ? ' <button class="linkish" data-picoff="shelf">Back to a drawing</button>' : '') + '</div>' + (picErr ? '<p class="ai-error">' + esc(picErr) + '</p>' : '') +
+      '<label class="fld"><span>' + (pod ? 'Who makes it' : art ? 'Who wrote it, or where it is from' : 'Who wrote it') + '</span><input id="sh_by" type="text" maxlength="80" autocomplete="off" value="' + esc(e.by) + '"></label></div></div>' +
+      (art || pod ? '<label class="fld"><span>Link, if there is one</span><input id="sh_link" type="url" inputmode="url" maxlength="500" autocomplete="off" placeholder="Paste it here" value="' + esc(e.link || '') + '"></label>' : '') +
+      '<div class="fld"><span>' + (pod || art ? 'Its colour' : 'Its jacket') + '</span><div class="sh-cols">' + JACKETS.map((j, i) => '<button class="' + (jacketOf(x) === j ? 'on' : '') + '" data-shcol="' + i + '" style="background:' + j[0] + '" aria-label="Colour ' + (i + 1) + '"></button>').join('') + '</div>' +
+        '<button class="ghost ml-photo" data-pictake="shelf"' + (picBusy ? ' disabled' : '') + '>' + (picBusy || (e.pic ? 'Use a different photo' : art ? 'Use a picture for it' : 'Use a photo of the cover')) + '</button>' + (e.pic ? ' <button class="linkish" data-picoff="shelf">Back to a drawing</button>' : '') + '</div>' + (picErr ? '<p class="ai-error">' + esc(picErr) + '</p>' : '') +
       '<div class="fld"><span>Where is it up to</span><div class="seg sub ml-seg">' + SHELF_STATES.map(s => '<button data-shstate="' + s[0] + '"' + (s[0] === e.state ? ' class="on"' : '') + '>' + s[1] + '</button>').join('') + '</div></div>' +
-      '<div class="fld two"><label><span>' + (pod ? 'Episodes, if you are counting' : 'Pages') + '</span><input id="sh_pages" type="number" inputmode="numeric" min="0" max="20000" value="' + (e.pages || '') + '"></label>' +
-      (e.state === 'now' ? '<label><span>' + (pod ? 'Up to episode' : 'Up to page') + '</span><input id="sh_at" type="number" inputmode="numeric" min="0" max="20000" value="' + (e.at || '') + '"></label>' : '') + '</div>' +
+      (art ? '' : '<div class="fld two"><label><span>' + (pod ? 'Episodes, if you are counting' : 'Pages') + '</span><input id="sh_pages" type="number" inputmode="numeric" min="0" max="20000" value="' + (e.pages || '') + '"></label>' +
+      (e.state === 'now' ? '<label><span>' + (pod ? 'Up to episode' : 'Up to page') + '</span><input id="sh_at" type="number" inputmode="numeric" min="0" max="20000" value="' + (e.at || '') + '"></label>' : '') + '</div>') +
       (shelfErr ? '<p class="ai-error">' + esc(shelfErr) + '</p>' : '') +
       '<div class="modal-actions">' + (e.id ? '<button class="del" data-shdel>Delete</button>' : '') + '<span style="flex:1"></span><button class="ghost" data-shcancel>Cancel</button><button class="go" data-shsave>' + (e.id ? 'Save' : 'Put it on the shelf') + '</button></div></div>';
   }
@@ -10965,7 +11041,7 @@
     if (!e.title.trim()){ shelfErr = 'It needs a title.'; render(); return; }
     if (!was && shelfAll().length >= SHELF_MAX){ shelfErr = 'The shelf holds ' + SHELF_MAX + ' and it is full.'; render(); return; }
     const done = e.state === 'done', x = { id: e.id || 'sh_' + uid8(), kind: e.kind, title: e.title.trim(), by: e.by.trim(), state: e.state, pages: e.pages, at: done ? e.pages : e.state === 'now' ? e.at : 0,
-      stars: e.stars || 0, note: e.note || '', color: e.color, pic: e.pic || '', addedAt: e.addedAt || dayKey(clock()), doneAt: done ? (e.doneAt || dayKey(clock())) : null };
+      stars: e.stars || 0, note: e.note || '', color: e.color, pic: e.pic || '', link: linkOf(e.link), shots: (was && was.shots) || [], addedAt: e.addedAt || dayKey(clock()), doneAt: done ? (e.doneAt || dayKey(clock())) : null };
     if (was) S.shelf[S.shelf.indexOf(was)] = x; else shelfAll().push(x);
     if (e.was && e.was !== x.pic) picDrop(e.was);
     shelfEdit = null; clearModalDrafts(); save(); render();
@@ -10976,6 +11052,7 @@
     const x = shelfFind(shelfEdit.id); if (!x) return;
     if (shelfEdit.pic && shelfEdit.pic !== x.pic) picDrop(shelfEdit.pic);
     markUndo(x.title + ' taken off the shelf');
+    (x.shots || []).forEach(s => picDrop(s.path, () => shotWorn(s.path)));
     S.shelf = shelfAll().filter(y => y.id !== x.id);
     shelfEdit = null; clearModalDrafts(); save(); render();
     if (x.pic) picDrop(x.pic, () => shelfAll().some(y => y.pic === x.pic));
@@ -11427,12 +11504,13 @@
     const tasks = roomTasks(r, now), notes = roomNotes(r), all = rmAll === r, trip = r.split('|')[1], name = trip ? tripName(trip) : roomLabel(r), head = r === 'you' ? 'Your' : name;
     const more = (list, what) => list.length > ROOM_SHOWS && !all ? '<button class="linkish hm-more" data-rmall="' + r + '">and ' + (list.length - ROOM_SHOWS) + ' more ' + what + '</button>' : '';
     const cut = list => all ? list : list.slice(0, ROOM_SHOWS);
-    return '<div class="hm-grid rm-lists">' +
+    const shelfOnly = view === 'grow' && growMode === 'shelf';
+    return '<div class="hm-grid rm-lists' + (shelfOnly ? ' one' : '') + '">' + (shelfOnly ? '' :
       '<section class="hm-card">' + hmHead(esc(head), 'tasks', '', tasks.length || '') +
       '<div class="fm-add"><input id="rt_t_' + r + '" type="text" maxlength="140" autocomplete="off" placeholder="Something to do" aria-label="Add a task to ' + esc(name) + '">' +
       '<button class="go" data-rtadd="' + r + '">Add</button></div>' +
       (tasks.length ? '<div class="tlist">' + cut(tasks).map(tk => taskRow(tk, now)).join('') + '</div>' : '<p class="hm-calm">Nothing to do here.</p>') +
-      more(tasks, 'to do') + '</section>' +
+      more(tasks, 'to do') + '</section>') +
       '<section class="hm-card">' + hmHead(esc(head), 'notes', '', notes.length || '') +
       '<div class="fm-add"><input id="rt_n_' + r + '" type="text" maxlength="140" autocomplete="off" placeholder="Take a note" aria-label="Add a note to ' + esc(name) + '">' +
       '<button class="go" data-rnadd="' + r + '">Add</button></div>' +
@@ -12791,12 +12869,12 @@
      and gives the top of the screen back to the thing you came to look at. */
   const snapBtn = cls => '<button class="' + cls + '" data-snap>Snap a bill</button>';
   const snapInputHTML = () =>
-    '<input id="snapfile" type="file" accept="image/*" capture="environment" hidden>' +
-    // No capture on this one. A bill is in front of you and an invitation is
-    // already on your phone, so this one should open the roll, not the lens.
+    '<input id="snapfile" type="file" accept="image/*" hidden>' +
+    // No capture on any of these, so a phone offers the camera and the roll.
     '<input id="askfile" type="file" accept="image/*" hidden>' +
     '<input id="visionfile" type="file" accept="image/*" multiple hidden>' +
-    '<input id="picfile" type="file" accept="image/*" hidden>';
+    '<input id="picfile" type="file" accept="image/*" hidden>' +
+    '<input id="shotfile" type="file" accept="image/*" multiple hidden>';
 
   function bottomBarHTML(){
     if (!paned()) return '';
@@ -13125,12 +13203,106 @@
     }
     render();
   }
+  /* ---- taking a block off ----
+     Something comes up this afternoon, or there are two weeks away. Neither
+     should cost every week the block has ever had, or ever will. */
+  const RM_MAX = 366;
+  const longDay = dk => { const d = parseDay(dk); return DAYS[d.getDay()] + ' ' + d.getDate() + ' ' + SHORT[d.getMonth()]; };
+  function removeOpen(){
+    const e = editing && findEvent(editing.id); if (!e) return;
+    if (!e.rrule){ removeBlocks(e.id, editing.date, 'one'); return; }
+    syncEditor();
+    const to = parseDay(editing.date); to.setDate(to.getDate() + 6);
+    editing.rm = { from: editing.date, to: dayKey(to), all: false, err: '' };
+    render();
+  }
+  function removeHTML(ed){
+    const r = ed.rm, e = findEvent(ed.id), name = esc((e && e.title) || 'this block');
+    return '<div class="modal rm-block"><div class="modal-h">Remove ' + name + '</div>' +
+      '<button class="ghost rm-way" data-rmdo="one">Just ' + longDay(ed.date) + '</button>' +
+      '<div class="rm-span"><b>A stretch of days, like a holiday</b>' +
+        '<div class="fld two"><label><span>First day</span><input id="rm_from" type="date" value="' + esc(r.from) + '"></label>' +
+        '<label><span>Last day</span><input id="rm_to" type="date" value="' + esc(r.to) + '"></label></div>' +
+        '<label class="fld chk"><input id="rm_all" type="checkbox"' + (r.all ? ' checked' : '') + '><span>All my repeating blocks, not only this one</span></label>' +
+        (r.err ? '<p class="ai-error">' + esc(r.err) + '</p>' : '') +
+        '<button class="ghost rm-way" data-rmdo="span">Clear those days</button></div>' +
+      '<button class="ghost rm-way danger" data-rmdo="after">' + longDay(ed.date) + ' and every one after</button>' +
+      '<div class="modal-actions"><span style="flex:1"></span><button class="ghost" data-rmback>Back</button></div></div>';
+  }
+  function removeSync(){
+    const r = editing && editing.rm; if (!r) return;
+    r.from = fieldVal('rm_from', r.from); r.to = fieldVal('rm_to', r.to);
+    const all = document.getElementById('rm_all'); if (all) r.all = all.checked;
+  }
+  function removeBlocks(id, dk, how){
+    const ev = findEvent(id); if (!ev) return;
+    removeSync();
+    const span = editing && editing.rm, off = [];       // [block, day] for single days coming off
+    let whole = false, label = 'Block removed';
+    if (how === 'span'){
+      const day = /^\d{4}-\d{2}-\d{2}$/;
+      if (!day.test(span.from) || !day.test(span.to) || span.to < span.from){ span.err = 'The last day has to be the same as the first, or after it.'; render(); return; }
+      if (daysBetween(span.from, span.to) >= RM_MAX){ span.err = 'A year at a time is the most.'; render(); return; }
+      const which = span.all ? (S.events || []).filter(e => e.rrule) : [ev];
+      for (let d = parseDay(span.from); dayKey(d) <= span.to; d.setDate(d.getDate() + 1))
+        which.forEach(e => { if (occursOn(e, d)) off.push([e, dayKey(d)]); });
+      if (!off.length){ span.err = (span.all ? 'No blocks fall' : 'This block does not fall') + ' on those days.'; render(); return; }
+      label = off.length + (off.length === 1 ? ' block removed' : ' blocks removed');
+    } else if (how === 'after' && ev.rrule){
+      const last = parseDay(dk); last.setDate(last.getDate() - 1);
+      const until = dayKey(last);
+      // Anything left before today's cut? If not, the whole block goes.
+      let left = false;
+      const shut = Object.assign({}, ev, { rrule: Object.assign({}, ev.rrule, { until: until }) });
+      for (let d = parseDay(ev.rrule.from); !left && dayKey(d) <= until; d.setDate(d.getDate() + 1)) left = occursOn(shut, d);
+      whole = !left;
+      label = (ev.title || 'Block') + ' stops here';
+    } else if (ev.rrule) off.push([ev, dk]);
+    else whole = true;
+
+    markUndo(label);
+    const gone = (bid, day) => how === 'after' && ev.rrule ? bid === ev.id && day >= dk
+      : whole ? bid === ev.id : off.some(o => o[0].id === bid && o[1] === day);
+    // Copies that were put into Outlook on the days coming off.
+    const copies = [];
+    (S.events || []).forEach(e => Object.keys(e.ms || {}).forEach(day => { if (gone(e.id, day)) copies.push({ id: e.id, dk: day, msId: e.ms[day] }); }));
+    const moving = (S.tasks || []).filter(tk => !tk.doneAt && tk.pin && gone(tk.pin.b, tk.pin.d));
+    if (whole) S.events = (S.events || []).filter(x => x.id !== ev.id);
+    else if (how === 'after') ev.rrule = Object.assign({}, ev.rrule, { until: (() => { const d = parseDay(dk); d.setDate(d.getDate() - 1); return dayKey(d); })() });
+    else off.forEach(o => { if ((o[0].skip || []).indexOf(o[1]) === -1) o[0].skip = (o[0].skip || []).concat([o[1]]); });
+    // Every day is off before anything is moved, or a task would be put
+    // straight back into a day that is about to be cleared.
+    if (moving.length){
+      const first = moving.map(tk => tk.pin.d).sort()[0];
+      moving.forEach(tk => { tk.pin = null; });
+      placeByCapacity(moving, parseDay(first));
+      announce(label + ', ' + moving.length + (moving.length === 1 ? ' task' : ' tasks') + ' moved on');
+    }
+    outlookDrop(copies);
+    editing = null; clearModalDrafts(); ['rm_from', 'rm_to', 'rm_all'].forEach(clearDraft);
+    save(); render();
+  }
+  // After the undo bar has gone, and only for what is still off.
+  function outlookDrop(copies){
+    if (!copies.length || !cloud || !session) return;
+    setTimeout(() => {
+      const acct = writeAccount();
+      copies.forEach(c => {
+        const e = findEvent(c.id);
+        if (e && occursOn(e, parseDay(c.dk))) return;
+        msPost({ action: 'drop', account: acct ? acct.id : '', msId: c.msId })
+          .then(out => { if (out.ok){ setMirror(findEvent(c.id), c.dk, ''); save(); } }).catch(() => {});
+      });
+    }, 12000);
+  }
+
   function editorHTML(){
     const ed = editing;
     const CATOPTS = catOpts(ed.cat);
     const REPEATS = [['once','Once'],['daily','Every day'],['weekdays','Weekdays'],['weekly','Weekly'],['fortnightly','Fortnightly'],['monthly','Monthly']];
     const WD = [[1,'M'],[2,'T'],[3,'W'],[4,'T'],[5,'F'],[6,'S'],[0,'S']];
     let h = '<div class="modal-back" data-closeeditor></div>';
+    if (ed.rm) return h + removeHTML(ed);
     h += '<div class="modal"><div class="modal-h">'+(ed.id?'Edit event':'New event')+'</div>';
     h += '<label class="fld"><span>What</span><input id="e_title" type="text" placeholder="Name it" value="'+esc(ed.title)+'" autocomplete="off"></label>';
     h += '<label class="fld"><span>Note</span><input id="e_note" type="text" placeholder="Optional detail" value="'+esc(ed.note)+'" autocomplete="off"></label>';
@@ -13153,7 +13325,7 @@
       h += '<label class="fld"><span>Day of month</span><input id="e_monthday" type="number" min="1" max="31" value="'+ed.monthday+'"></label>';
     }
     h += '<div class="modal-actions">';
-    if (ed.id) h += '<button class="del" data-delevent="'+ed.id+'">Delete</button>';
+    if (ed.id) h += '<button class="del" data-evremove>Remove</button>';
     h += '<span style="flex:1"></span><button class="ghost" data-closeeditor>Cancel</button>'+
       '<button class="go" data-saveevent>Save</button></div>';
     h += '</div>';
@@ -13251,6 +13423,12 @@
     });
 
     shell.addEventListener('change', e => {
+      if (e.target && e.target.id === 'shotfile'){
+        const picked = Array.prototype.slice.call(e.target.files || []);
+        e.target.value = '';
+        shelfShots(picked);
+        return;
+      }
       if (e.target && e.target.id === 'picfile'){
         const f = e.target.files && e.target.files[0];
         e.target.value = '';
@@ -13736,7 +13914,7 @@
   const MODAL_IDS = ['e_title','e_note','e_cat','e_allday','e_start','e_end','e_repeat','e_date','e_monthday','s_name',
     'te_title','te_note','te_cat','te_prio','te_rep','te_due','te_when','te_mins','te_at','te_monthday','tk_when','tk_mins',
     'ne_title','ne_body','ne_area','he_cat','ne_tag','ne_newfolder','ne_newin','ne_newitem','rk_edit','wr_head','s_tz','s_voicename','s_wxplace',
-    'mr_name','mr_mins','mr_cat','mr_ing','mr_how','sh_title','sh_by','sh_pages','sh_at','sh_note',
+    'mr_name','mr_mins','mr_cat','mr_ing','mr_how','sh_title','sh_by','sh_link','sh_pages','sh_at','sh_note',
     'tr_to','tr_from','tr_start','tr_end','tr_budget','ml_t','ml_n','ml_every','ml_next','ml_have','ml_goal'];
   const clearModalDrafts = () => { MODAL_IDS.forEach(clearDraft); tagDraft = ''; newFolder = null; };
 
@@ -13977,7 +14155,8 @@
     app.classList.toggle('hasbar', paned());
     app.classList.toggle('airy', isAiry());
 
-    if (paned() && inPane('grid')) h += dateNav(vd, now);
+    // A week owns the whole screen, so its arrows have to be on it.
+    if (weekShown() || (paned() && inPane('grid'))) h += dateNav(vd, now);
     // Above the ask box, above the day, above everything. A deadline that is
     // filed neatly among eleven other things is a deadline you will miss.
     if (view === 'day' && inPane('today')) h += hardBannerHTML(now);
@@ -15968,7 +16147,7 @@
     }));
     add('Recipes', meals().recipes.filter(r => hit(r.name, (r.ing || []).join(' '), r.cats.map(mealCatName).join(' '))).map(r => ({ act: 'meal:' + r.id, c: '', t: r.name, sub: '', meta: r.cats.map(mealCatName).join(' \u00b7 ') })));
     add('Travel', trips().filter(x => hit(x.to, (x.plans || []).map(p => p.t).join(' '))).map(x => ({ act: 'trip:' + x.id, c: '', t: x.to, sub: '', meta: tripDates(x) })));
-    add('Shelf', shelfAll().filter(x => hit(x.title, x.by, x.note)).map(x => ({ act: 'shelf:' + x.id, c: '', t: x.title, sub: x.by || '', meta: x.kind === 'pod' ? 'Podcast' : 'Book' })));
+    add('Shelf', shelfAll().filter(x => hit(x.title, x.by, x.note)).map(x => ({ act: 'shelf:' + x.id, c: '', t: x.title, sub: x.by || '', meta: shelfWord(x.kind) })));
     add('Countdowns', cdAll().filter(c => hit(c.title)).map(c => ({ act: 'countdown:' + c.id, c: c.cat, t: c.title,
       sub: '', meta: goalDate(cdNext(c, clock())) })));
 
@@ -17218,6 +17397,10 @@
       const i = document.getElementById('tk_title'); if (i) i.focus();   // keep dumping
       return;
     }
+    if (t('[data-evremove]')){ removeOpen(); return; }
+    if ((m = t('[data-rmdo]'))){ if (editing) removeBlocks(editing.id, editing.date, m.dataset.rmdo); return; }
+    if (t('[data-rmback]')){ if (editing) editing.rm = null; ['rm_from', 'rm_to', 'rm_all'].forEach(clearDraft); render(); return; }
+    if ((m = t('[data-rmblock]'))){ const [id, dk] = m.dataset.rmblock.split('|'); openEditor({ id, date: dk }); removeOpen(); return; }
     if ((m = t('[data-delevent]'))){ markUndo('Event deleted'); S.events = S.events.filter(x => x.id !== m.dataset.delevent); editing = null; clearModalDrafts(); save(); render(); return; }
     if ((m = t('[data-wd]'))){ syncEditor(); const d = +m.dataset.wd; const i = editing.weekdays.indexOf(d); if (i===-1) editing.weekdays.push(d); else editing.weekdays.splice(i,1); render(); return; }
     if ((m = t('[data-setlook]'))){ commitSettings(); S.profile.look = m.dataset.setlook; applyTheme(); save(); render(); return; }
@@ -17599,6 +17782,9 @@
     if ((m = t('[data-shnew]'))){ shelfEditOpen(null, m.dataset.shnew); return; }
     if ((m = t('[data-shopen]'))){ shelfTake(m.dataset.shopen, m); return; }
     if (t('[data-shflip]')){ shelfFlip(); return; }
+    if ((m = t('[data-shbig]'))){ if (shelfOpen){ shelfNote(true); shelfOpen.big = m.dataset.shbig; render(); } return; }
+    if ((m = t('[data-shshotx]'))){ shelfShotDrop(m.dataset.shshotx); return; }
+    if (t('[data-shshot]')){ const f = document.getElementById('shotfile'); if (f && !shotBusy){ f.value = ''; f.click(); } return; }
     if (t('[data-shclose]')){ shelfPut(); return; }
     if ((m = t('[data-shset]'))){ const p = m.dataset.shset.split('|'); shelfSet(p[0], p[1]); return; }
     if ((m = t('[data-shstep]'))){ const p = m.dataset.shstep.split('|'); shelfStep(p[0], +p[1]); return; }
@@ -17616,7 +17802,7 @@
     if (t('[data-fmskip]')){ famSkip(); return; }
     if (t('[data-fmtoday]')){ famToDay(); return; }
     if ((m = t('[data-fmcol]'))){ famSync(); famEdit.color = m.dataset.fmcol; render(); return; }
-    if ((m = t('[data-fmpic]'))){ famSync(); famEdit.pic = m.dataset.fmpic; render(); return; }
+    if ((m = t('[data-fmpic]'))){ famSync(); picSwap(famEdit, m.dataset.fmpic); render(); return; }
     if ((m = t('[data-fmfact]'))){
       famSync(); famEdit.facts.push({ k: m.dataset.fmfact, v: '' }); render();
       const el = document.getElementById((m.dataset.fmfact ? 'fm_v' : 'fm_k') + (famEdit.facts.length - 1)); if (el) el.focus();
@@ -17649,7 +17835,7 @@
     }
     if ((m = t('[data-fmlistdel]'))){ markUndo('Taken off the list'); fam().list = fam().list.filter(i => i.id !== m.dataset.fmlistdel); save(); render(); return; }
     if (t('[data-fmlistclear]')){ markUndo('Ticked things cleared'); fam().list = fam().list.filter(i => !i.doneAt); save(); render(); return; }
-    if ((m = t('[data-cdpic]'))){ cdSync(); cdEdit.pic = m.dataset.cdpic; render(); return; }
+    if ((m = t('[data-cdpic]'))){ cdSync(); picSwap(cdEdit, m.dataset.cdpic); render(); return; }
     if ((m = t('[data-cddel]'))){ cdDelete(m.dataset.cddel); return; }
     if (t('[data-cdsave]')){ cdSave(); return; }
     if (t('[data-cdclose]')){ cdClose(); return; }
@@ -18638,7 +18824,7 @@
     if (e.key === 'Escape' && tripEdit){ tripEditClose(); return; }
     if (e.key === 'Escape' && mnEdit){ mnClose(); return; }
     if (e.key === 'Escape' && lwEdit){ lwEdit = null; lwClear(); render(); return; }
-    if (e.key === 'Escape' && shelfOpen){ shelfPut(); return; }
+    if (e.key === 'Escape' && shelfOpen){ if (shelfOpen.big){ shelfOpen.big = ''; render(); } else shelfPut(); return; }
     if (e.key === 'Escape' && napFor){ napFor = null; napErr = ''; render(); return; }
     if (e.key === 'Escape' && tidy){ tidy = null; render(); return; }
     if (e.key === 'Escape' && areaMove){ areaMove = null; render(); return; }
