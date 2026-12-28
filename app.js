@@ -17,7 +17,7 @@
   // KEEP IN STEP WITH version.json. The running copy compares itself against
   // that file on the server, so if the two drift the check either never fires
   // or fires forever. Both change together, every release.
-  const BUILD = '2026-12-28.10';
+  const BUILD = '2026-12-28.11';
 
   // --- Supabase client & auth ---------------------------------------------
   // The publishable key is public by design; row-level security is what keeps
@@ -184,46 +184,8 @@
     /* mountain */ SVG0 + '<path d="M8 48 26 20l10 15 6-8 14 21Z"/><path d="M22 27l4 4 4-6"/></svg>',
     /* cup */    SVG0 + '<path d="M16 26h28v12a10 10 0 0 1-10 10H26a10 10 0 0 1-10-10Z"/><path d="M44 30h5a5 5 0 0 1 0 10h-5"/><path d="M24 14c-2 3 2 5 0 8M32 12c-2 3 2 5 0 8"/></svg>'
   ];
-  const MOON = SVG0 + '<path d="M44 38A14 14 0 1 1 30 24A11 11 0 1 0 44 38Z"/><path d="M13 17v6M10 20h6M50 12v5M47.5 14.5h5M17 47v5M14.5 49.5h5"/></svg>';
-  /* The phase from the mean synodic month against a known new moon. A few
-     hours out at worst, and nobody is navigating by this. */
-  const SYNODIC = 29.530588853;
-  function moonPhase(d){
-    const ref = Date.UTC(2000, 0, 6, 18, 14);
-    let age = ((d.getTime() - ref) / 86400000) % SYNODIC;
-    if (age < 0) age += SYNODIC;
-    return age / SYNODIC;            // 0 new, .25 first quarter, .5 full
-  }
-  const MOON_NAMES = ['New moon','Waxing crescent','First quarter','Waxing gibbous',
-                      'Full moon','Waning gibbous','Last quarter','Waning crescent'];
-  const moonName = p => MOON_NAMES[Math.round(p * 8) % 8];
-  // Full and new are worth showing in daylight. About two days a month each,
-  // which is rare enough to still feel like something.
-  const moonNotable = p => p < 0.02 || p > 0.98 || Math.abs(p - 0.5) < 0.02;
-  const SOUTH_TZ = /^(Australia\/|Antarctica\/|Indian\/|Pacific\/(Auckland|Chatham|Fiji|Norfolk|Noumea|Port_Moresby|Tongatapu|Apia|Guadalcanal|Efate)|America\/(Argentina\/|Sao_Paulo|Santiago|Montevideo|Asuncion|La_Paz|Lima|Punta_Arenas|Recife|Bahia|Fortaleza|Campo_Grande|Cuiaba)|Africa\/(Johannesburg|Windhoek|Harare|Maputo|Lusaka|Gaborone|Luanda|Dar_es_Salaam|Antananarivo|Blantyre|Mbabane|Maseru))/;
-  function southernSky(){
-    try { return SOUTH_TZ.test(Intl.DateTimeFormat().resolvedOptions().timeZone || ''); }
-    catch(_){ return false; }
-  }
-  function moonSVG(p){
-    const r = 19, cx = 32, cy = 32;
-    const limb = p < 0.5 ? 1 : 0;                      // waxing lights the right
-    const cres = p < 0.25 || p >= 0.75;
-    const term = cres ? 1 - limb : limb;
-    const rx = Math.max(0.01, Math.abs(Math.cos(2 * Math.PI * p)) * r);
-    const lit = 'M' + cx + ' ' + (cy - r) +
-      'A' + r + ' ' + r + ' 0 0 ' + limb + ' ' + cx + ' ' + (cy + r) +
-      'A' + rx.toFixed(2) + ' ' + r + ' 0 0 ' + term + ' ' + cx + ' ' + (cy - r) + 'Z';
-    const said = moonName(p);
-    // Mirrored about the centre of the disc below the equator, which is the
-    // whole difference between the two skies.
-    const flip = southernSky() ? ' transform="translate(64,0) scale(-1,1)"' : '';
-    return '<svg class="moonph" viewBox="0 0 64 64" fill="none" role="img" aria-label="' +
-      esc(said) + '"><title>' + esc(said) + '</title>' +
-      '<circle class="mdisc" cx="' + cx + '" cy="' + cy + '" r="' + r + '"/>' +
-      '<path class="mlit" d="' + lit + '"' + flip + '/>' +
-      '<circle class="mring" cx="' + cx + '" cy="' + cy + '" r="' + r + '"/></svg>';
-  }
+  // Athena herself: the file gives the shape and the theme gives the colour.
+  const MARK = '<i class="amark" aria-hidden="true"></i>';
 
   const NOTE_ON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" ' +
     'stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V6l10-2v12"/>' +
@@ -1099,7 +1061,7 @@
   function onboardingHTML(){
     if (!ob) ob = { step:0, rerun:false, name:(S.profile && S.profile.name) || '', cats:[], plan:{},
                     custom:[], newcat:'', start:'07:00', end:'21:00', changes:[], skip:{} };
-    let h = '<div class="ob"><div class="ob-mark">' + MOON + '</div>';
+    let h = '<div class="ob"><div class="ob-mark">' + MARK + '</div>';
     if (ob.step === 0){
       h += '<h1>'+(ob.rerun ? 'Let\'s reshape your week' : 'Welcome to Athena')+'</h1>';
       h += '<p class="ob-sub">'+(ob.rerun
@@ -9142,7 +9104,7 @@
     const head = t => '<div class="modal-back" data-afclose></div><div class="modal af-modal"><div class="modal-h">' + t + '</div>';
     if (!areaMove.to)
       return head('Put ' + esc(c.label) + ' inside') + '<div class="af-list">' + S.categories.filter(x => x !== c).map(x =>
-        '<button data-afto="' + esc(x.id) + '"><i class="hs-mark" style="--ac:' + catColor(x.id) + '">' + esc((x.label || '?').trim().charAt(0).toUpperCase()) + '</i>' + esc(x.label) + '</button>').join('') +
+        '<button data-afto="' + esc(x.id) + '">' + areaMark(x) + esc(x.label) + '</button>').join('') +
         '</div><div class="modal-actions"><span style="flex:1"></span><button class="ghost" data-afclose>Cancel</button></div></div>';
     const n = (l, k) => (l || []).filter(x => x && x[k] === c.id && !x.doneAt && !x.archived).length, d = areaName(areaMove.to);
     const has = [[n(S.tasks, 'cat'), 'task'], [n(S.habits, 'cat'), 'habit'], [n(S.goals, 'cat'), 'goal'], [n(S.notes, 'area'), 'note'], [n(S.events, 'cat'), 'calendar block'], [n(S.routines, 'cat'), 'routine'], [n(S.countdowns, 'cat'), 'countdown']]
@@ -9276,7 +9238,7 @@
     let h = soloArea() ? '' : '<div class="ar-cards">' + cats.map(c =>
       '<button class="ar-card' + (c.id === cid ? ' on' : '') + '" data-area="' + esc(c.id) + '"' +
       ' style="--ac:' + catColor(c.id) + '">' +
-      '<span class="ar-mark">' + esc(String(c.label || '?').trim().charAt(0).toUpperCase()) + '</span>' +
+      '<span class="ar-mark">' + (areaIcon(c) ? RI(areaIcon(c)[2]) : esc(areaInitial(c))) + '</span>' +
       '<span class="ar-cn">' + esc(c.label) + '</span>' +
       '<span class="ar-cs">' + esc(areaPulse(c.id, now)) + '</span></button>').join('') + '</div>';
 
@@ -9410,7 +9372,7 @@
     ROOMS.forEach(r => {
       if (r[0] === 'vision') (S.categories || []).forEach(c => all.push({ id: 'area:' + c.id,
         label: heads.indexOf(plain(c.label)) >= 0 ? c.label + ' (your own)' : c.label || 'Unnamed',
-        icon: '<i class="hs-mark" style="--ac:' + catColor(c.id) + '">' + esc((c.label || '?').trim().charAt(0).toUpperCase()) + '</i>',
+        icon: areaMark(c), ink: c.tintName ? catColor(c.id) : '',
         off: twice.indexOf(plain(c.label)) >= 0 }));
       all.push({ id: r[0], label: r[0] === 'family' ? famName() : r[1], icon: ROOM_ICON[r[0]], off: r[0] === 'areas' });
     });
@@ -9459,6 +9421,84 @@
 
   const RI = d => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" ' +
     'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
+  /* A room's own icon, drawn like the rest of the menu. c.icon is one of
+     these, 'letter' for its initial, or nothing yet, and then the name is
+     guessed from. */
+  const AREA_ICONS = [
+    ['briefcase', 'Briefcase', '<rect x="3.5" y="7.5" width="17" height="12" rx="2.5"/><path d="M8.5 7.5V6a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v1.5M3.5 13h17"/>'],
+    ['heart', 'Heart', '<path d="M12 20 5 13.2a4.3 4.3 0 0 1 6.1-6l.9.9.9-.9a4.3 4.3 0 0 1 6.1 6z"/>'],
+    ['clipboard', 'Clipboard', '<rect x="5" y="5" width="14" height="15" rx="2.5"/><path d="M9 5V4h6v1M8.5 11h7M8.5 15h5"/>'],
+    ['folder', 'Folder', '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>'],
+    ['megaphone', 'Megaphone', '<path d="M4 10v4a1 1 0 0 0 1 1h2l8 4V5L7 9H5a1 1 0 0 0-1 1zM18.5 9.5a4 4 0 0 1 0 5M8 15l1 5h2"/>'],
+    ['chart', 'Chart', '<path d="M4 4v16h16M8 16v-4M12 16V8M16 16v-6"/>'],
+    ['laptop', 'Laptop', '<rect x="5" y="5" width="14" height="10" rx="1.5"/><path d="M3 19h18"/>'],
+    ['phone', 'Phone', '<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/>'],
+    ['mail', 'Envelope', '<rect x="3.5" y="5.5" width="17" height="13" rx="3"/><path d="m4.5 8 7.5 5.5L19.5 8"/>'],
+    ['pencil', 'Pencil', '<path d="m4 20 1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19zM14.5 6.5l3 3"/>'],
+    ['wrench', 'Spanner', '<path d="M14.5 4.5a4.5 4.5 0 0 0-4.3 5.8l-6 6a2.1 2.1 0 0 0 3 3l6-6a4.5 4.5 0 0 0 6-5.6l-3 3-3-1-1-3z"/>'],
+    ['shield', 'Shield', '<path d="M12 3.5 19 6v5.5c0 4.500-3 7.500-7 9-4-1.500-7-4.500-7-9V6z"/>'],
+    ['coin', 'Coin', '<circle cx="12" cy="12" r="8.5"/><path d="M14.5 9.2c-.6-.8-1.5-1.2-2.5-1.2-1.4 0-2.5.8-2.5 2s1.1 1.7 2.5 2 2.5.8 2.5 2-1.1 2-2.5 2c-1.1 0-2-.4-2.6-1.2M12 6.5V8M12 16v1.5"/>'],
+    ['cart', 'Trolley', '<path d="M3 4h2.5l2 11h10l2-8H6"/><circle cx="9" cy="19" r="1.4"/><circle cx="17" cy="19" r="1.4"/>'],
+    ['home', 'House', '<path d="M4 11.2 12 4.5l8 6.7"/><path d="M6 9.8V19h12V9.8"/><path d="M10 19v-5h4v5"/>'],
+    ['people', 'People', '<circle cx="8.5" cy="8.5" r="3"/><circle cx="16.5" cy="10" r="2.3"/><path d="M3 19c0-3.300 2.300-5.500 5.500-5.500S14 15.700 14 19M15.500 14.700c3-.4 5.200 1.300 5.500 4.300"/>'],
+    ['paw', 'Paw', '<circle cx="6" cy="11" r="1.8"/><circle cx="9.5" cy="6.5" r="1.8"/><circle cx="14.5" cy="6.5" r="1.8"/><circle cx="18" cy="11" r="1.8"/><path d="M12 11.5c-2.5 0-5 3.2-5 5.5s2.5 2.5 5 2 5 .3 5-2-2.5-5.5-5-5.5z"/>'],
+    ['car', 'Car', '<path d="M4 17v-5l2-5h12l2 5v5zM4 12h16M7 17v2.5M17 17v2.5"/>'],
+    ['plane', 'Plane', '<path d="M20.500 4.500c-1-1-2.600-.8-3.600.2L13.500 8 5.500 5.800 4 7.300l6.300 3.900-3.200 3.300-2.600-.4L3.300 15.300l3.6 1.800 1.8 3.6 1.2-1.2-.4-2.600 3.300-3.200 3.900 6.300 1.500-1.500L16 10.500l3.400-3.4c1-1 2.100-1.600 1.1-2.600z"/>'],
+    ['globe', 'Globe', '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c5 5 5 12 0 17-5-5-5-12 0-17z"/>'],
+    ['book', 'Book', '<path d="M12 6c-2-1.5-4.5-2-8-2v14c3.5 0 6 .5 8 2 2-1.5 4.5-2 8-2V4c-3.5 0-6 .5-8 2zM12 6v14"/>'],
+    ['cap', 'Mortarboard', '<path d="M2.5 9 12 4.5 21.5 9 12 13.5zM6.5 11v5c3 2.5 8 2.5 11 0v-5M21.5 9v5"/>'],
+    ['dumbbell', 'Weights', '<path d="M3 10v4M6 7.5v9M18 7.5v9M21 10v4M6 12h12"/>'],
+    ['apple', 'Apple', '<path d="M12 8c-1.5-1.5-5-1.5-6.5 1s-.5 7 2 9.5c1.5 1.5 3 1 4.5.5 1.5.5 3 1 4.5-.5 2.5-2.5 3.5-7 2-9.5S13.5 6.5 12 8zM12 8c0-2.5 1-4 3-4.5"/>'],
+    ['leaf', 'Leaf', '<path d="M5 19C5 9 11 5 20 4c-1 9-5 15-15 15zM5 19l8-8"/>'],
+    ['cup', 'Cup', '<path d="M5 9h11v5a5.5 5.5 0 0 1-11 0zM16 10.5h1.5a2.5 2.5 0 0 1 0 5H16M8 3.5V6M12 3.5V6"/>'],
+    ['music', 'Music', '<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>'],
+    ['camera', 'Camera', '<path d="M4 8h3.5L9 5.5h6L16.5 8H20v11H4z"/><circle cx="12" cy="13.2" r="3.3"/>'],
+    ['palette', 'Palette', '<path d="M12 3.5a8.5 8.5 0 1 0 0 17c1.5 0 2-1 1.5-2.2-.6-1.5.3-2.8 2-2.8h2c2 0 3-1.3 3-3 0-5-3.8-9-8.5-9z"/><path d="M8 11.5h.01M10.5 7.5h.01M15 8h.01"/>'],
+    ['gift', 'Present', '<rect x="4" y="9" width="16" height="11" rx="1.5"/><path d="M4 13h16M12 9v11M12 9c-5 0-5-5-2-5 1.5 0 2 2.5 2 5 0-2.500.5-5 2-5 3 0 3 5-2 5"/>'],
+    ['flag', 'Flag', '<path d="M6 21V4M6 4.5h11l-2 4 2 4H6"/>'],
+    ['star', 'Star', '<path d="m12 3.5 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/>'],
+    ['spark', 'Sparkle', '<path d="M12 3c.8 5 3.5 7.7 8.5 8.5-5 .8-7.7 3.5-8.5 8.500-.8-5-3.5-7.7-8.5-8.5C8.5 10.700 11.200 8 12 3z"/>']
+  ];
+  const AREA_GUESS = [['briefcase', /work|job|office|business/], ['heart', /health|fitness|well|gym|exercise/],
+    ['clipboard', /admin|paperwork|errand/], ['megaphone', /market|social|content/], ['coin', /money|finance|budget/],
+    ['cap', /study|school|uni\b|course|learn/], ['home', /home|house/], ['people', /kid|child|friend/], ['paw', /pet|dog|cat\b/],
+    ['car', /\bcar\b/], ['music', /music/], ['palette', /art\b|creative|design/], ['leaf', /garden/]];
+  function areaIcon(c){
+    const key = c.icon || (AREA_GUESS.find(g => g[1].test(String(c.label || '').toLowerCase())) || [])[0];
+    return AREA_ICONS.find(i => i[0] === key) || null;
+  }
+  const areaInitial = c => String(c.label || '?').trim().charAt(0).toUpperCase();
+  function areaMark(c){
+    const i = areaIcon(c);
+    return '<i class="hs-mark' + (i ? ' ico' : '') + '" style="--ac:' + catColor(c.id) + '">' + (i ? RI(i[2]) : esc(areaInitial(c))) + '</i>';
+  }
+
+  let roomLook = null;       // the room whose name, colour and icon are open
+  const ROOM_COLOURS = ['#C4A8CE', '#8DA9C4', '#9CC0A9', '#E0B673', '#D99A9A', '#C98BA8', '#9A9CD1', '#7FB5B5', '#B7A58E', '#A9B37C'];
+  function roomLookHTML(){
+    const c = areaById(roomLook); if (!c) return '';
+    const cur = areaIcon(c), col = String(c.color || '').toUpperCase();
+    const tile = (key, say, inner, on) => '<button class="' + (on ? 'on' : '') + '" data-rlicon="' + key + '" aria-label="' + say + '" aria-pressed="' + on + '" title="' + say + '">' + inner + '</button>';
+    return '<div class="modal-back" data-rlclose></div><div class="modal rl-modal" style="--ac:' + catColor(c.id) + '">' +
+      '<div class="modal-h rl-h">' + areaMark(c) + 'Name, colour and icon</div>' +
+      '<label class="fld"><span>Name</span><input id="rl_name" type="text" maxlength="30" autocomplete="off" value="' + esc(c.label) + '"></label>' +
+      '<div class="fld"><span>Colour</span><div class="rl-cols">' + ROOM_COLOURS.map(v => '<button style="--c:' + tint(v) + '" class="' + (v === col ? 'on' : '') + '" data-rlcol="' + v + '" aria-label="Colour ' + v + '" aria-pressed="' + (v === col) + '"></button>').join('') +
+      '<input type="color" data-rlcolor value="' + esc(c.color || '#C4A8CE') + '" aria-label="Any other colour" title="Any other colour"></div></div>' +
+      '<div class="fld"><span>Icon</span><div class="rl-icons">' + tile('letter', 'Its first letter', '<b>' + esc(areaInitial(c)) + '</b>', !cur) +
+      AREA_ICONS.map(i => tile(i[0], i[1], RI(i[2]), !!cur && cur[0] === i[0])).join('') + '</div></div>' +
+      '<label class="fld chk"><input type="checkbox" data-rltint' + (c.tintName ? ' checked' : '') + '><span>Colour its name in the menu too</span></label>' +
+      '<div class="modal-actions"><span style="flex:1"></span><button class="go" data-rlclose>Done</button></div></div>';
+  }
+  // The typed name is taken before anything redraws the box it is in.
+  function rlKeep(){
+    const c = areaById(roomLook), el = document.getElementById('rl_name');
+    if (c && el && el.value.trim()) c.label = el.value.trim().slice(0, 30);
+    clearDraft('rl_name');
+    return c;
+  }
+  function rlSet(change){ const c = rlKeep(); if (!c) return; change(c); save(); render(); }
+  function rlShut(){ rlKeep(); roomLook = null; save(); render(); }
+
   const NAP_ICON = RI('<circle cx="12" cy="13" r="6.800"/><path d="M12 9.200V13l2.600 1.700M3.800 7.200 7 4.500M20.200 7.200 17 4.500M7.300 18 5.600 20M16.700 18l1.700 2"/>');
   const ROOM_ICON = {
     home: RI('<path d="M4 11.2 12 4.5l8 6.7"/><path d="M6 9.8V19h12V9.8"/><path d="M10 19v-5h4v5"/>'),
@@ -9522,7 +9562,7 @@
     // Standing in a hidden room, the menu opens far enough to say so.
     const open = menuRest || rest.some(x => x.id === here);
     const row = x => '<button class="hs-r' + (here === x.id ? ' on' : '') + '" data-room="' + esc(x.id) + '" title="' + esc(x.label) + '"' +
-      (here === x.id ? ' aria-current="page"' : '') + '>' + x.icon + '<span>' + esc(x.label) + '</span></button>' + parts(x);
+      (here === x.id ? ' aria-current="page"' : '') + '>' + x.icon + '<span' + (x.ink ? ' class="rl-ink" style="--ac:' + x.ink + '"' : '') + '>' + esc(x.label) + '</span></button>' + parts(x);
     /* Today carries three columns already. On a laptop a fourth full width one
        would squeeze all of them, so there the rail folds down to its icons and
        every other room gets the names. */
@@ -9729,8 +9769,9 @@
     vision: ['Vision', 'board'], countdowns: ['How many', 'sleeps']
   };
   function roomHeadHTML(sub, extra){
-    const mine = view === 'areas' && soloArea();
-    if (mine) return '<div class="rm-head"><div><h1><em>' + esc(mine.label) + '</em></h1></div></div>';
+    const mine = !roomIn() && view === 'areas' && soloArea();
+    if (mine) return '<div class="rm-head"><div><h1><em>' + esc(mine.label) + '</em></h1></div>' +
+      '<button class="ghost" data-rlopen="' + esc(mine.id) + '">Change name, colour and icon</button></div>';
     const t = ROOM_HEAD[roomIn() ? houseRoom : view === 'grow' ? growMode : view === 'blocks' ? 'blocks' : roomNow()];
     if (!t) return '';
     return '<div class="rm-head"><div><h1>' + t[0] + ' <em>' + t[1] + '</em></h1>' +
@@ -10845,6 +10886,7 @@
     mealPut(d.rid, to[0], to[1], at);
   }
   function mdListen(){
+    shell.addEventListener('change', e => { if (e.target.matches && e.target.matches('[data-rlcolor]')){ const v = e.target.value; rlSet(c => { c.color = v; }); } });
     shell.addEventListener('pointerdown', e => {
       if (e.button || md || (roomIn() ? houseRoom : view) !== 'meals') return;
       const el = e.target.closest && e.target.closest('.ml-plate[data-mrec], .ml-on[data-mpl]'); if (!el) return;
@@ -14133,7 +14175,7 @@
   }
 
   function loadFailedHTML(){
-    return '<div class="ob"><div class="ob-mark">' + MOON + '</div>'+
+    return '<div class="ob"><div class="ob-mark">' + MARK + '</div>'+
       '<h1>'+(bootBroken ? 'Athena did not load properly' : 'Could not reach your data')+'</h1>'+
       '<p class="ob-sub">'+(bootBroken
         ? 'Part of Athena is missing on this device, so it cannot reach your account. This is almost always a bad copy cached here, and getting the latest version fixes it. Nothing has been changed or lost.'
@@ -15187,10 +15229,8 @@
     // settings control is a cog that looks like what it does.
     h += '<div class="greet"><div class="gtxt"><h1>'+greet+name+
       (function(){
-        const ph = moonPhase(now);
-        return (hr >= 20 || hr < 5 || moonNotable(ph))
-          ? '<span class="namemotif moon">' + moonSVG(ph) + '</span>'
-          : '<span class="namemotif" aria-hidden="true">' + MOTIFS[doy % MOTIFS.length] + '</span>';
+        return '<span class="namemotif' + (hr >= 20 || hr < 5 ? ' mark' : '') + '" aria-hidden="true">' +
+          (hr >= 20 || hr < 5 ? MARK : MOTIFS[doy % MOTIFS.length]) + '</span>';
       })()+'</h1>'+
       '<p>'+DAYS[now.getDay()]+' '+now.getDate()+' '+MON[now.getMonth()]+' · '+
       clockOf(pad(now.getHours())+':'+pad(now.getMinutes()))+'</p></div>'+
@@ -15353,6 +15393,7 @@
     if (tomorrowOpen) h += tomorrowHTML();
     if (searchOpen) h += searchHTML();
     if (settingsOpen) h += settingsHTML();
+    if (roomLook) h += roomLookHTML();
     if (aiOpen) h += aiHTML();
     if (goalAI) h += goalAIHTML();
     // Last of the overlays on purpose. It is always opened from Settings, and
@@ -16719,7 +16760,7 @@
         '<span>' + esc(r[0]) + '</span><em>' + esc(r[1].label) + '</em></div>').join('') + '</div>';
   }
 
-  function artMark(){ return '<div class="t-mark">' + MOON + '</div>'; }
+  function artMark(){ return '<div class="t-mark">' + MARK + '</div>'; }
 
   /* --- what it says --- */
   /* caption is what is on screen and carries the scene alone. say is what is
@@ -17662,12 +17703,12 @@
     h += '<div class="fld"><span>Colour</span><div class="looks">' + LOOKS.map(l => '<button class="' + (l[0] === lookChoice() ? 'on' : '') + '" data-setlook="' + l[0] + '" aria-pressed="' + (l[0] === lookChoice()) + '" style="--a:' + l[2] + ';--b:' + l[3] + '"><i></i>' + l[1] + '</button>').join('') + '</div></div>';
     h += '<label class="fld chk"><input type="checkbox" data-moodon' + (moodWanted() ? ' checked' : '') + '><span>Ask how I am each day. Only you see the answers, and they never go to Ask Athena.</span></label>';
     h += '<div class="modal-h" style="margin-top:8px">Rooms</div>';
-    h += '<p class="setnote">A room is a part of your life. Everything in Athena carries one: blocks, tasks, habits, goals and routines. '+
+    h += '<p class="setnote">Tap the square beside a room to choose its colour and icon. A room is a part of your life. Everything in Athena carries one: blocks, tasks, habits, goals and routines. '+
       'It is also what does the matching, because a task has no time of its own and turns up in whichever blocks share its room.</p>';
     h += '<div class="catlist">';
     S.categories.forEach(c => {
       h += '<div class="catrow">'+
-        '<input type="color" data-catcolor="'+c.id+'" value="'+c.color+'">'+
+        '<button class="rl-open" data-rlopen="'+c.id+'" aria-label="Colour and icon for '+esc(c.label)+'" title="Colour and icon">'+areaMark(c)+'</button>'+
         '<input type="text" data-catlabel="'+c.id+'" value="'+esc(c.label)+'" autocomplete="off">'+
         (S.categories.length > 1 ? '<button class="del" data-delcat="'+c.id+'" aria-label="Remove">×</button>' : '<span style="width:22px"></span>')+
         '</div><div class="subrow">' + (c.subs || []).map(s => '<span><input type="text" data-sublabel="' + c.id + '|' + s.id + '" value="' + esc(s.label) + '" maxlength="' + SUB_MAX + '" autocomplete="off" aria-label="Sub room of ' + esc(c.label) + '">' +
@@ -18488,6 +18529,11 @@
     if ((m = t('[data-delevent]'))){ markUndo('Event deleted'); S.events = S.events.filter(x => x.id !== m.dataset.delevent); editing = null; clearModalDrafts(); save(); render(); return; }
     if ((m = t('[data-wd]'))){ syncEditor(); const d = +m.dataset.wd; const i = editing.weekdays.indexOf(d); if (i===-1) editing.weekdays.push(d); else editing.weekdays.splice(i,1); render(); return; }
     if ((m = t('[data-setlook]'))){ commitSettings(); S.profile.look = m.dataset.setlook; applyTheme(); save(); render(); return; }
+    if ((m = t('[data-rlopen]'))){ if (settingsOpen) commitSettings(); roomLook = m.dataset.rlopen; clearDraft('rl_name'); moreOpen = false; render(); return; }
+    if (t('[data-rlclose]')){ rlShut(); return; }
+    if ((m = t('[data-rlicon]'))){ const v = m.dataset.rlicon; rlSet(c => { c.icon = v; }); return; }
+    if ((m = t('[data-rlcol]'))){ const v = m.dataset.rlcol; rlSet(c => { c.color = v; }); return; }
+    if ((m = t('[data-rltint]'))){ const on = m.checked; rlSet(c => { if (on) c.tintName = true; else delete c.tintName; }); return; }
     if ((m = t('[data-moodon]'))){ commitSettings(); S.profile.moodOff = !m.checked; save(); render(); return; }
     if ((m = t('[data-settheme]'))){ commitSettings(); S.profile.theme = m.dataset.settheme; applyTheme(); save(); render(); return; }
     if (t('[data-mopen]')){ openMorning(now); return; }
@@ -19935,6 +19981,7 @@
     if (e.key === 'Escape' && point){ pointClose(); return; }
     if (e.key === 'Escape' && tour){ tourClose(); return; }
     if (e.key === 'Escape' && whyOpen){ whyOpen = ''; render(); return; }
+    if (roomLook && (e.key === 'Escape' || (e.key === 'Enter' && e.target.id === 'rl_name'))){ e.preventDefault(); rlShut(); return; }
     if (e.key === 'Escape' && folderEdit){ folderEdit = null; clearDraft('fd_name'); render(); return; }
     if (e.key === 'Enter' && e.target.id === 'tg_name'){ e.preventDefault(); const b = app.querySelector('[data-tagsave]'); if (b) b.click(); return; }
     if (e.key === 'Escape' && tagEdit){ tagEdit = null; clearDraft('tg_name'); render(); return; }
@@ -20010,7 +20057,7 @@
 
   function loginHTML(){
     let h = '<div class="login">';
-    h += '<div class="login-mark">' + MOON + '</div>';
+    h += '<div class="login-mark">' + MARK + '</div>';
     if (authStep === 'code'){
       h += '<h1>Check your email</h1>';
       h += '<p class="login-sub">We sent a code to <b>'+esc(authEmail)+'</b>. Enter it below to finish signing in.</p>';
@@ -20178,7 +20225,7 @@
 
   function userBusy(){
     const ae = document.activeElement;
-    return !!(houseSheet || houseKnock || (homeEdit && view === 'home') || md || mealEdit || shelfEdit || shelfOpen || tripEdit || mnEdit || lwEdit || editing || settingsOpen || aiOpen || goalAI || ob || taskEdit || napFor || visWords || subName || areaMove || af || tidy || folderEdit || noteEdit || habEdit || restoring || searchOpen || tomorrowOpen || !!askChanges || !!sitting || !!morning ||
+    return !!(houseSheet || houseKnock || (homeEdit && view === 'home') || md || mealEdit || shelfEdit || shelfOpen || tripEdit || mnEdit || lwEdit || roomLook || editing || settingsOpen || aiOpen || goalAI || ob || taskEdit || napFor || visWords || subName || areaMove || af || tidy || folderEdit || noteEdit || habEdit || restoring || searchOpen || tomorrowOpen || !!askChanges || !!sitting || !!morning ||
       (ae && (ae.tagName === 'INPUT' || ae.tagName === 'SELECT' || ae.tagName === 'TEXTAREA')));
   }
   function applyUpdate(tries){
