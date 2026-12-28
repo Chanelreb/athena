@@ -17,7 +17,7 @@
   // KEEP IN STEP WITH version.json. The running copy compares itself against
   // that file on the server, so if the two drift the check either never fires
   // or fires forever. Both change together, every release.
-  const BUILD = '2026-12-28.9';
+  const BUILD = '2026-12-28.10';
 
   // --- Supabase client & auth ---------------------------------------------
   // The publishable key is public by design; row-level security is what keeps
@@ -445,6 +445,8 @@
   /* ---------- the phone's own navigation ---------- */
   let pane = 'today';                  // today | grid | ask | capture
   let moreOpen = false;                // the menu, pulled out from the left of a phone
+  let houseRoom = '';                  // the room of a shared house that is open
+  function roomIn(){ return !!houseRoom && inHouse(); }
   const paned = () => !panelsOn();     // is the bottom bar in charge
   /* True for everything on a laptop, and on a phone only for the part that is
      showing. Every use of it reads as "draw this where it belongs", and on a
@@ -569,6 +571,7 @@
   // and the choice is the person's.
   let clash = false;
   function save(force){
+    if (roomIn()) houseSync(houseId);
     clearTimeout(tm);
     savePending = true;
     // What is queued to be said about this week is part of the week. Its own
@@ -639,12 +642,13 @@
   // put it back. Cheap because the state is one small blob.
   let undoState = null, undoTimer = null;
   function markUndo(label){
-    undoState = { label: label, snap: JSON.stringify(S) };
+    undoState = roomIn() ? { label: label, house: houseId, before: (st => flatten(st, st.sent))(houseStore(houseId)) } : { label: label, snap: JSON.stringify(S) };
     clearTimeout(undoTimer);
     undoTimer = setTimeout(() => { undoState = null; render(); }, 7000);
   }
   function doUndo(){
     if (!undoState) return;
+    if (undoState.house){ const u = undoState; undoState = null; clearTimeout(undoTimer); houseUndoRooms(u); render(); return; }
     S = Object.assign(blank(), JSON.parse(undoState.snap));
     const back = undoState.back;
     undoState = null; clearTimeout(undoTimer);
@@ -9254,6 +9258,7 @@
     return all.find(c => p(c.label) === p(famName())) || all.find(c => p(c.label) === 'family') || null;
   }
   function famSubsHTML(now){
+    if (roomIn()) return '';
     const c = famArea(), cid = c ? c.id : '+family';
     return '<section class="fm-subs">' + hmHead('Inside', esc(famName())) +
       (subName && subName.cid === cid ? subForm() : '<div class="fm-tiles">' + subsOf(cid).map((s, i) =>
@@ -9428,6 +9433,8 @@
     const cut = String(where).indexOf(':');
     const id = cut < 0 ? where : where.slice(0, cut);
     const arg = cut < 0 ? '' : where.slice(cut + 1);
+    // Inside a house, a door leads to that house's room or nowhere.
+    if (roomIn()){ if (houseHas(houseNow(), id)) houseRoomGo(id); return; }
     moreOpen = false; openDay = null; lastAdded = null; areaSolo = false; homeEdit = false; areaSub = null; subName = null; mealAim = null; mealOpen = null; mealErr = ''; mealShift = 0; tripOpen = ''; tripDay = ''; mnShift = 0; lwPick = ''; moodAsk = false; rmAll = '';
     if (id === 'day'){
       // Walking into Today means today, not whichever Thursday was being
@@ -9724,7 +9731,7 @@
   function roomHeadHTML(sub, extra){
     const mine = view === 'areas' && soloArea();
     if (mine) return '<div class="rm-head"><div><h1><em>' + esc(mine.label) + '</em></h1></div></div>';
-    const t = ROOM_HEAD[view === 'grow' ? growMode : view === 'blocks' ? 'blocks' : roomNow()];
+    const t = ROOM_HEAD[roomIn() ? houseRoom : view === 'grow' ? growMode : view === 'blocks' ? 'blocks' : roomNow()];
     if (!t) return '';
     return '<div class="rm-head"><div><h1>' + t[0] + ' <em>' + t[1] + '</em></h1>' +
       (sub ? '<p>' + sub + '</p>' : '') + '</div>' + (extra || '') + '</div>';
@@ -9734,7 +9741,7 @@
      { id, title, date:'YYYY-MM-DD', yearly, cat, pic, createdAt }
      pic is the id of a photo on the vision board, so a trip can wear a picture
      of where it is going without the same photo being kept twice. */
-  const cdAll = () => (S.countdowns || (S.countdowns = []));
+  const cdAll = () => { const D = RS(); return D.countdowns || (D.countdowns = []); };
   const cdFind = id => cdAll().find(c => c.id === id);
   let cdEdit = null, cdErr = '';
 
@@ -9800,7 +9807,7 @@
   function cdOpen(c){
     cdErr = ''; picErr = ''; ['cd_title', 'cd_date', 'cd_yearly', 'cd_cat'].forEach(clearDraft);
     cdEdit = c ? Object.assign({}, c, { was: c.pic || '' })
-      : { id: '', title: '', date: '', yearly: false, cat: (S.categories[0] || {}).id, pic: '', was: '' };
+      : { id: '', title: '', date: '', yearly: false, cat: roomIn() ? '' : (S.categories[0] || {}).id, pic: '', was: '' };
     render();
   }
   function cdClose(){
@@ -9822,7 +9829,8 @@
     const rec = { id: cdEdit.id || 'cd_' + uid8(), title: title, date: cdEdit.date, yearly: !!cdEdit.yearly,
       cat: cdEdit.cat, pic: cdEdit.pic || '', createdAt: cdEdit.createdAt || new Date().toISOString() };
     const at = cdAll().findIndex(c => c.id === rec.id);
-    if (at >= 0) S.countdowns[at] = rec; else S.countdowns.push(rec);
+    if (roomIn()) rec.col = cdEdit.col || MATE_COLOURS[cdAll().length % MATE_COLOURS.length];
+    if (at >= 0) RS().countdowns[at] = rec; else RS().countdowns.push(rec);
     if (cdEdit.was !== rec.pic) picLet(cdEdit.was);
     save(); cdClose();
   }
@@ -9830,7 +9838,7 @@
     const gone = cdAll().find(c => c.id === id);
     markUndo('Countdown removed');
     if (gone) picLet(gone.pic);
-    S.countdowns = cdAll().filter(c => c.id !== id);
+    RS().countdowns = cdAll().filter(c => c.id !== id);
     save(); cdClose();
   }
   function countdownEditorHTML(){
@@ -9840,9 +9848,9 @@
       '<label class="fld"><span>What is it</span><input id="cd_title" type="text" autocomplete="off" maxlength="80" ' +
         'placeholder="A trip, a birthday, the big day" value="' + esc(e.title) + '"></label>' +
       '<div class="fld two"><label><span>When</span><input id="cd_date" type="date" value="' + esc(e.date) + '"></label>' +
-      '<label><span>Room</span><select id="cd_cat">' + S.categories.map(c =>
+      (roomIn() ? '<input id="cd_cat" type="hidden" value="">' : '<label><span>Room</span><select id="cd_cat">' + S.categories.map(c =>
         '<option value="' + esc(c.id) + '"' + (c.id === e.cat ? ' selected' : '') + '>' + esc(c.label) + '</option>').join('') +
-        '</select></label></div>' +
+        '</select></label>') + '</div>' +
       '<label class="fld chk"><input id="cd_yearly" type="checkbox"' + (e.yearly ? ' checked' : '') + '>' +
         '<span>Comes round every year, like a birthday</span></label>' +
       ownPicHTML('A picture for it', 'countdown', e, 'data-cdpic') +
@@ -9873,6 +9881,7 @@
   // Waits out the undo bar, and keeps the file if anything is still wearing it.
   const picLet = v => { if (ownPic(v)) picDrop(v, () => picWorn(v)); };
   function ownPicHTML(label, kind, e, attr){
+    if (roomIn()) return '';
     const pics = visPics(), own = ownPic(e.pic);
     const tile = (on, v, say, inner) => '<button class="cd-pic' + (v ? '' : ' none') + (on ? ' on' : '') + '" ' + attr + '="' + esc(v) + '"' +
       (say ? ' aria-label="' + esc(say) + '"' : '') + '>' + inner + '</button>';
@@ -10071,7 +10080,7 @@
   // Offered, never required, and never read by anything.
   const FAM_FACTS = ['Clothes size', 'Shoe size', 'Allergies', 'School or work', 'Doctor', 'Gift ideas'];
   function fam(){
-    const f = S.family || (S.family = {});
+    const D = RS(), f = D.family || (D.family = {});
     f.people = f.people || []; f.plans = f.plans || []; f.list = f.list || [];
     return f;
   }
@@ -10191,6 +10200,7 @@
     return [s.length > 3800 ? s.slice(0, 3800) + '\n  (there is more than this)' : s];
   }
   function famAskHTML(){
+    if (roomIn()) return '';
     const on = famAskOn();
     return '<section class="hm-card fm-ask"><label class="fld chk"><input type="checkbox" data-fmask' + (on ? ' checked' : '') + '>' +
       '<span><b>Let Ask Athena answer questions about this room</b></span></label><p>' + (on
@@ -10201,8 +10211,8 @@
 
   function familyView(now){
     const f = fam(), people = f.people, nm = famName();
-    let h = '<div class="rm-head"><div><h1>' + (f.name ? '<em>' + esc(nm) + '</em>' : 'Your <em>family</em>') + '</h1>' +
-      '<p>Kept by you. Nobody you add is told, and no other login can see it. <button class="linkish" data-fmroom>Rename this room</button></p></div>' +
+    let h = '<div class="rm-head"><div><h1>' + (f.name ? '<em>' + esc(nm) + '</em>' : (roomIn() ? 'Our' : 'Your') + ' <em>family</em>') + '</h1>' +
+      '<p>' + (roomIn() ? 'Everyone in this house can see and change this.' : 'Kept by you. Nobody you add is told, and no other login can see it.') + ' <button class="linkish" data-fmroom>Rename this room</button></p></div>' +
       (people.length ? '<button class="go" data-fmnew="|' + dayKey(now) + '">Add a plan</button>' : '') + '</div>';
     if (!people.length)
       h += '<button class="hm-card hm-blank blush fm-first" data-fmperson=""><b>Who do you keep track of?</b>' +
@@ -10375,7 +10385,7 @@
         (again ? weekdayRowHTML(e.days, 'fmwd', 'fmwdall') : '') +
         '<div class="fld two"><label><span>From, if it has a time</span><input id="fm_start" type="time" value="' + esc(e.start) + '"></label>' +
         '<label><span>Until</span><input id="fm_end" type="time" value="' + esc(e.end) + '"></label></div>' +
-        (e.id ? '<div class="fm-sugg"><button class="asktip" data-fmtoday>Copy it into my own day</button>' +
+        (e.id && !roomIn() ? '<div class="fm-sugg"><button class="asktip" data-fmtoday>Copy it into my own day</button>' +
           (again ? '<button class="asktip" data-fmskip>Not on ' + goalDate(e.on) + '</button>' : '') + '</div>' : '');
     }
     return h + (famErr ? '<p class="ai-error">' + esc(famErr) + '</p>' : '') + '<div class="modal-actions">' +
@@ -10559,7 +10569,7 @@
   let mealCat = '', mealShift = 0, mealAim = null, mealOpen = null, mealEdit = null, mealErr = '';
   let md = null;                 // a plate being carried
   function meals(){
-    const m = S.meals || (S.meals = {});
+    const D = RS(), m = D.meals || (D.meals = {});
     m.recipes = m.recipes || []; m.plan = m.plan || {}; m.cats = m.cats || [];
     return m;
   }
@@ -10682,14 +10692,14 @@
     const list = all.filter(r => !on || r.cats.indexOf(on) >= 0).sort((a, b) => a.name.localeCompare(b.name));
     let h = '<section class="hm-card ml-traycard' + (mealAim ? ' aim' : '') + '">' + (mealAim
       ? '<div class="hm-h"><h3>' + slotName(mealAim.slot) + ', <em>' + dayWord(mealAim.dk) + '</em></h3><small>Pick a plate</small><button class="linkish" data-maimoff>Never mind</button></div>'
-      : '<div class="hm-h"><h3>Your <em>recipes</em></h3><small>' + all.length + '</small></div>');
+      : '<div class="hm-h"><h3>' + (roomIn() ? 'Our' : 'Your') + ' <em>recipes</em></h3><small>' + all.length + '</small></div>');
     h += '<div class="ml-cats">' + [['', 'All']].concat(cats).map(c => '<button class="' + (c[0] === on ? 'on' : '') + '" data-mcat="' + esc(c[0]) + '" aria-pressed="' + (c[0] === on) + '">' + esc(c[1]) + '</button>').join('') + '</div>';
     return h + '<div class="ml-tray">' + list.map(r => '<button class="ml-plate" data-mrec="' + r.id + '">' + plateHTML(r) + '<b>' + esc(r.name) + '</b>' + (r.mins ? '<small>' + dur(r.mins) + '</small>' : '') + '</button>').join('') + '</div></section>';
   }
   function mealWeekHTML(now){
     const days = mealWeek(), today = dayKey(now), keys = days.map(dayKey);
     const any = keys.some(k => MEAL_SLOTS.some(s => mealsOn(k, s[0]).length)), empty = keys.filter(k => k >= today && !mealsOn(k, 'd').length).length;
-    const shop = mealShop(keys, today).length;
+    const shop = roomIn() && !houseHas(houseNow(), 'family') ? 0 : mealShop(keys, today).length;
     let h = '<section class="hm-card ml-week"><div class="hm-h"><h3>' + (mealShift === 0 ? 'This <em>week</em>' : mealShift === 1 ? 'Next <em>week</em>' : mealShift === -1 ? 'Last <em>week</em>' : 'Week of <em>' + days[0].getDate() + ' ' + MON[days[0].getMonth()] + '</em>') + '</h3>' +
       '<span class="fm-nav"><button class="dnav" data-mweek="-1" aria-label="The week before">\u2039</button>' + (mealShift ? '<button class="linkish" data-mweek="0">This week</button>' : '') + '<button class="dnav" data-mweek="1" aria-label="The week after">\u203a</button></span></div>';
     if (mealErr) h += '<p class="ai-error">' + esc(mealErr) + '</p>';
@@ -10709,6 +10719,7 @@
   }
   // The next few dinners, on the family page.
   function famMealsHTML(now){
+    if (roomIn() && !houseHas(houseNow(), 'meals')) return '';
     if (!meals().recipes.length) return '<button class="hm-card hm-blank butter ml-door" data-room="meals"><img alt="" src="' + plateURL('curry') + '"><span><b>What is for dinner?</b><p>Keep your recipes, and drag them onto the week.</p></span></button>';
     const days = [0, 1, 2, 3, 4].map(i => { const d = new Date(now); d.setDate(d.getDate() + i); return d; });
     return '<section class="hm-card butter ml-next">' + hmHead('What is for', 'dinner', 'meals') + '<div>' + days.map((d, i) => {
@@ -10719,7 +10730,7 @@
   }
   function mealsView(now){
     const n = meals().recipes.length;
-    let h = '<div class="rm-head"><div><h1>What is for <em>dinner</em></h1><p>' + (n ? 'Drag a plate onto a day, or tap a + and pick one.' : 'Your recipes on a shelf of their own, and a week to put them in.') + '</p></div>' +
+    let h = '<div class="rm-head"><div><h1>What is for <em>dinner</em></h1><p>' + (n ? 'Drag a plate onto a day, or tap a + and pick one.' : (roomIn() ? 'Our' : 'Your') + ' recipes on a shelf of their own, and a week to put them in.') + '</p></div>' +
       '<button class="go" data-mrnew>Add a recipe</button></div>';
     if (n) return h + mealTrayHTML() + mealWeekHTML(now);
     return h + '<section class="hm-card butter ml-first"><div class="ml-fan">' + ['curry', 'fish', 'bolognese', 'tart', 'oats'].map((k, i) => '<img alt="" src="' + plateURL(k) + '" style="--i:' + i + '">').join('') + '</div>' +
@@ -10763,7 +10774,7 @@
       '<div class="ml-top"><div class="ml-pick">' + plateHTML(Object.assign({}, e, { art: art })) + '</div><div><label class="fld"><span>What is it called</span><input id="mr_name" type="text" maxlength="80" autocomplete="off" value="' + esc(e.name) + '"></label>' +
       '<label class="fld"><span>Minutes to make</span><input id="mr_mins" type="number" inputmode="numeric" min="0" max="1440" value="' + (e.mins || '') + '"></label></div></div>' +
       '<div class="fld"><span>The picture</span><div class="ml-arts">' + Object.keys(FOOD).map(k => '<button class="' + (!e.pic && k === art ? 'on' : '') + '" data-mart="' + k + '" aria-label="' + FOOD[k][0] + '" title="' + FOOD[k][0] + '"><img alt="" src="' + plateURL(k) + '"></button>').join('') + '</div>' +
-        '<button class="ghost ml-photo" data-pictake="meal"' + (picBusy ? ' disabled' : '') + '>' + (picBusy || (e.pic ? 'Use a different photo' : 'Use my own photo')) + '</button>' + (e.pic ? ' <button class="linkish" data-picoff="meal">Back to a drawing</button>' : '') + '</div>' + (picErr ? '<p class="ai-error">' + esc(picErr) + '</p>' : '') +
+        (roomIn() ? '' : '<button class="ghost ml-photo" data-pictake="meal"' + (picBusy ? ' disabled' : '') + '>' + (picBusy || (e.pic ? 'Use a different photo' : 'Use my own photo')) + '</button>') + (e.pic ? ' <button class="linkish" data-picoff="meal">Back to a drawing</button>' : '') + '</div>' + (picErr ? '<p class="ai-error">' + esc(picErr) + '</p>' : '') +
       '<div class="fld"><span>Categories</span><div class="ml-cats">' + mealCats().map(c => '<button class="' + (e.cats.indexOf(c[0]) >= 0 ? 'on' : '') + '" data-mrcat="' + esc(c[0]) + '" aria-pressed="' + (e.cats.indexOf(c[0]) >= 0) + '">' + esc(c[1]) + '</button>').join('') + '</div>' +
         '<div class="ml-newcat"><input id="mr_cat" type="text" maxlength="24" autocomplete="off" placeholder="Your own, like slow cooker" aria-label="A category of your own"><button class="ghost" data-mrcatadd>Add</button></div></div>' +
       '<label class="fld"><span>What it needs, one to a line</span><textarea id="mr_ing" rows="5">' + esc(e.ing.join('\n')) + '</textarea></label>' +
@@ -10835,7 +10846,7 @@
   }
   function mdListen(){
     shell.addEventListener('pointerdown', e => {
-      if (e.button || md || view !== 'meals') return;
+      if (e.button || md || (roomIn() ? houseRoom : view) !== 'meals') return;
       const el = e.target.closest && e.target.closest('.ml-plate[data-mrec], .ml-on[data-mpl]'); if (!el) return;
       const p = el.dataset.mpl ? el.dataset.mpl.split('|') : null;
       md = { el: el, rid: p ? p[2] : el.dataset.mrec, from: p ? { dk: p[0], slot: p[1] } : null, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, pid: e.pointerId, touch: e.pointerType === 'touch', on: false };
@@ -11290,7 +11301,7 @@
   const PACK_START = ['Passport or ID', 'Tickets', 'Chargers', 'Toothbrush', 'Medicines', 'Something to read', 'Comfy shoes', 'Pyjamas'];
   const TRIP_MAX = 60;
   let tripOpen = '', tripEdit = null, tripErr = '';
-  const trips = () => (S.trips || (S.trips = []));
+  const trips = () => { const D = RS(); return D.trips || (D.trips = []); };
   const tripFind = id => trips().find(x => x.id === id);
   const tripNight = t => Math.max(0, daysBetween(t.start, t.end || t.start));
   const tripAhead = dk => trips().filter(t => (t.end || t.start) >= dk).sort((a, b) => a.start.localeCompare(b.start));
@@ -11357,7 +11368,7 @@
     return '<div class="modal-back"></div><div class="modal ml-edit"><div class="modal-h">' + (e.id ? 'Change this trip' : 'A new trip') + '</div><div class="tk-prev">' + (e.pic ? picHTML({ path: e.pic, caption: '' }) : '<img alt="" src="' + sceneURL(sc, e.to) + '">') + '</div>' +
       '<div class="fld two"><label><span>Where to</span><input id="tr_to" type="text" maxlength="60" autocomplete="off" value="' + esc(e.to) + '"></label><label><span>From</span><input id="tr_from" type="text" maxlength="40" autocomplete="off" placeholder="Home" value="' + esc(e.from) + '"></label></div>' +
       '<div class="fld two"><label><span>Leaving</span><input id="tr_start" type="date" value="' + esc(e.start) + '"></label><label><span>Coming back</span><input id="tr_end" type="date" value="' + esc(e.end) + '"></label></div>' +
-      '<div class="fld"><span>The picture</span><div class="ml-cats">' + Object.keys(SCENES).map(k => '<button class="' + (!e.pic && k === sc ? 'on' : '') + '" data-trscene="' + k + '" aria-pressed="' + (!e.pic && k === sc) + '">' + SCENES[k] + '</button>').join('') + '</div><button class="ghost ml-photo" data-pictake="trip"' + (picBusy ? ' disabled' : '') + '>' + (picBusy || (e.pic ? 'Use a different photo' : 'Use my own photo')) + '</button>' + (e.pic ? ' <button class="linkish" data-picoff="trip">Back to a drawing</button>' : '') + '</div>' + (picErr ? '<p class="ai-error">' + esc(picErr) + '</p>' : '') +
+      '<div class="fld"><span>The picture</span><div class="ml-cats">' + Object.keys(SCENES).map(k => (roomIn() ? '' : '<button class="' + (!e.pic && k === sc ? 'on' : '') + '" data-trscene="' + k + '" aria-pressed="' + (!e.pic && k === sc) + '">' + SCENES[k] + '</button>').join('') + '</div><button class="ghost ml-photo" data-pictake="trip"' + (picBusy ? ' disabled' : '') + '>' + (picBusy || (e.pic ? 'Use a different photo' : 'Use my own photo')) + '</button>') + (e.pic ? ' <button class="linkish" data-picoff="trip">Back to a drawing</button>' : '') + '</div>' + (picErr ? '<p class="ai-error">' + esc(picErr) + '</p>' : '') +
       '<label class="fld"><span>Budget, if you want one</span><input id="tr_budget" type="number" inputmode="decimal" min="0" value="' + (e.budget || '') + '"></label>' + (tripErr ? '<p class="ai-error">' + esc(tripErr) + '</p>' : '') +
       '<div class="modal-actions">' + (e.id ? '<button class="del" data-trdel>Delete</button>' : '') + '<span style="flex:1"></span><button class="ghost" data-trcancel>Cancel</button><button class="go" data-trsave>Save</button></div></div>';
   }
@@ -11369,14 +11380,14 @@
     const t = Object.assign({ pack: [], plans: [], spent: [] }, was, { id: e.id || 'tr_' + uid8(), to: e.to.trim(), from: e.from.trim(), start: e.start, end: day.test(e.end) ? e.end : e.start, scene: e.scene, pic: e.pic || '', budget: e.budget, addedAt: (was || {}).addedAt || dayKey(clock()) });
     // Moved to other dates, the plans go with it, day for day.
     if (was && was.start !== t.start){ const by = daysBetween(was.start, t.start); t.plans = t.plans.map(p => { const d = parseDay(p.d); d.setDate(d.getDate() + by); return Object.assign({}, p, { d: dayKey(d) }); }); }
-    if (was) S.trips[S.trips.indexOf(was)] = t; else trips().push(t);
+    if (was) trips()[trips().indexOf(was)] = t; else trips().push(t);
     if (e.was && e.was !== t.pic) picDrop(e.was);
     tripEdit = null; tripOpen = t.id; arriving = true; clearModalDrafts(); save(); render();
   }
   function tripDelete(){
     const t = tripFind(tripEdit.id); if (!t) return;
     if (tripEdit.pic && tripEdit.pic !== t.pic) picDrop(tripEdit.pic);
-    markUndo(t.to + ' taken off'); S.trips = trips().filter(x => x.id !== t.id);
+    markUndo(t.to + ' taken off'); RS().trips = trips().filter(x => x.id !== t.id);
     tripEdit = null; tripOpen = ''; clearModalDrafts(); save(); render();
     if (t.pic) picDrop(t.pic, () => trips().some(x => x.pic === t.pic));
   }
@@ -11542,6 +11553,7 @@
   let rmAll = '';        // the room showing everything rather than the first few
 
   function roomListsHTML(r, now){
+    if (roomIn()) return houseTripListsHTML(r.split('|')[1], now);
     const tasks = roomTasks(r, now), notes = roomNotes(r), all = rmAll === r, trip = r.split('|')[1], name = trip ? tripName(trip) : roomLabel(r), head = r === 'you' ? 'Your' : name;
     const more = (list, what) => list.length > ROOM_SHOWS && !all ? '<button class="linkish hm-more" data-rmall="' + r + '">and ' + (list.length - ROOM_SHOWS) + ' more ' + what + '</button>' : '';
     const cut = list => all ? list : list.slice(0, ROOM_SHOWS);
@@ -14065,7 +14077,7 @@
     if (typeof window !== 'undefined' && window.scrollTo && sy) window.scrollTo(0, sy);
     fitHome();
     // Only on walking in: see arrive.
-    const at = [view, view === 'grow' ? growMode + openGoal : view === 'travel' ? tripOpen : '', view === 'areas' ? areaCat + '|' + areaSub : ''].join();
+    const at = [view, view === 'grow' ? growMode + openGoal : view === 'travel' ? tripOpen : '', view === 'areas' ? areaCat + '|' + areaSub : '', roomIn() ? houseRoom + tripOpen : ''].join();
     if (at !== lastRoom){ lastRoom = at; arriving = true; }
     arrive();
     if (app.querySelector('img[data-imgpath]')) hydrateImages();
@@ -14212,6 +14224,18 @@
   const houseSays = e => e && e.code === 'P0001' && e.message ? e.message
     : 'That did not work. Check your connection and try again.';
 
+  // A thousand come at a time, so a well used house is read in pages.
+  async function houseThings(){
+    let all = [];
+    for (let from = 0; from < 20000; from += 1000){
+      const got = await sb.from('house_items').select('house_id,id,kind,data,updated_at').is('deleted_at', null)
+        .order('updated_at', { ascending: false }).order('id').range(from, from + 999);
+      if (got.error) return got;
+      all = all.concat(got.data || []);
+      if ((got.data || []).length < 1000) break;
+    }
+    return { data: all };
+  }
   async function housesLoad(quiet){
     if (!houseOn()) return;
     const stamp = houseStamp;
@@ -14220,7 +14244,7 @@
         sb.from('houses').select('id,name,rooms,made_by,created_at'),
         sb.from('house_members').select('house_id,user_id,display_name,colour,joined_at'),
         sb.rpc('my_invites'),
-        sb.from('house_items').select('house_id,id,kind,data,updated_at').is('deleted_at', null).order('updated_at', { ascending: false }).limit(1000)
+        houseThings()
       ]);
       const list = (must(got[0]) || []).slice().sort((p, q) => String(p.created_at).localeCompare(String(q.created_at)));
       const mates = must(got[1]) || [];
@@ -14230,7 +14254,8 @@
       const sent = list.some(iMade) ? must(await sb.from('house_invites').select('id,house_id,email,expires_at')) || [] : [];
       houses = list; houseMates = mates; myInvites = mine; houseInvites = sent; houseDown = false;
       // A change made since this was asked for is newer than what came back.
-      if (stamp === houseStamp && !houseWriting) houseItems = things;
+      if (stamp === houseStamp && !houseWriting && sig(things) !== sig(houseItems)){ houseItems = things; houseStores = {}; }
+      if (houseRoom && !houseHas(houseNow(), houseRoom)){ roomShut(); houseRoom = ''; }
       if (houseId && !houseNow()){ houseId = ''; houseKeep('house', ''); if (houseSheet && houseSheet.kind === 'manage') houseSheet = { kind: 'list', note: 'You are not in that house any more.' }; }
       else if (!houseId && houseKept('house') && houses.some(h => h.id === houseKept('house'))) houseId = houseKept('house');
     } catch (_){ houseDown = true; }
@@ -14261,6 +14286,7 @@
   function houseGo(id){
     houseId = id && houses.some(h => h.id === id) ? id : '';
     houseKeep('house', houseId);
+    roomShut(); houseRoom = '';
     houseSheet = null; houseErr = ''; houseMoved = ''; moreOpen = false;
     if (typeof window !== 'undefined' && window.scrollTo) window.scrollTo(0, 0);
     render();
@@ -14578,29 +14604,29 @@
     items: (n.items || []).map(i => ({ id: i.id || 'ni_' + uid8(), text: i.text || '', done: !!i.done })), createdAt: n.createdAt || new Date().toISOString() });
   function bringGo(){
     const sh = houseSheet, h = houseNow();
-    if (!sh || sh.kind !== 'bring' || !h || !(sh.tasks.length + sh.notes.length)) return;
+    if (!sh || sh.kind !== 'bring' || !h || !(sh.tasks.length + sh.notes.length + sh.room.length)) return;
     houseDo(async () => {
       const now = clock(), who = sh.mine ? meId() : '';
-      const plan = canBringTasks().filter(x => sh.tasks.indexOf(x.id) >= 0).map(x => ({ from: x.id, kind: 'task', data: taskForHouse(x, who, now) }))
-        .concat(canBringNotes().filter(x => sh.notes.indexOf(x.id) >= 0).map(x => ({ from: x.id, kind: 'note', data: noteForHouse(x) })));
-      const moved = [];
-      let failed = null;
-      for (const p of plan){
+      const rooms = roomUnits(h, sh.room, who, now), taken = new Set(rooms.map(u => u.from).filter(Boolean));
+      const plain = (kind, list, picked, shape, remove) => list.filter(x => picked.indexOf(x.id) >= 0 && !taken.has(x.id))
+        .map(x => ({ rows: [{ kind: kind, id: newItemId(), data: shape(x) }], remove: () => remove(x.id) }));
+      const units = rooms
+        .concat(plain('task', canBringTasks(), sh.tasks, x => taskForHouse(x, who, now), id => { S.tasks = S.tasks.filter(y => y.id !== id); }))
+        .concat(plain('note', canBringNotes(), sh.notes, noteForHouse, id => { S.notes = notesAll().filter(y => y.id !== id); }));
+      let moved = 0, failed = null;
+      for (const u of units){
         try {
-          const id = newItemId();
-          must(await sb.from('house_items').insert({ house_id: h.id, id: id, kind: p.kind, data: p.data }));
-          if ((must(await sb.from('house_items').select('id').eq('house_id', h.id).eq('id', id)) || []).length) moved.push(p);
+          for (const r of u.rows) await rowPut(h.id, r.id, r, null);
+          const seen = must(await sb.from('house_items').select('id').eq('house_id', h.id)) || [];
+          if (!u.rows.every(r => seen.some(s => s.id === r.id))) break;
+          u.remove(); moved++;
         } catch (e){ failed = e; break; }
       }
-      const gone = kind => moved.filter(p => p.kind === kind).map(p => p.from);
-      const t = gone('task'), n = gone('note');
-      if (t.length) S.tasks = (S.tasks || []).filter(x => t.indexOf(x.id) < 0);
-      if (n.length) S.notes = notesAll().filter(x => n.indexOf(x.id) < 0);
-      if (moved.length) save();
+      if (moved) save();
       houseStamp++;
       if (failed) throw failed;
       houseSheet = null;
-      houseMoved = moved.length + (moved.length === 1 ? ' thing' : ' things') + ' moved into ' + h.name + '.';
+      houseMoved = moved + (moved === 1 ? ' thing' : ' things') + ' moved into ' + h.name + '.';
     });
   }
 
@@ -14611,12 +14637,23 @@
     if (what === 'tick'){ houseTick(hid, id); return true; }
     if (what === 'mine'){ const me = meId(); houseChange(hid, id, d => { d.who = me; }); return true; }
     if (what === 'undo'){ houseUnbin(); return true; }
+    if (what === 'open'){ houseRoomGo(v); return true; }
+    if (what === 'hall'){ houseRoomGo(''); return true; }
     if (what === 'task'){
       if (houseId !== hid) houseGo(hid);
       taskSheetOpen(hid, id); return true;
     }
     if (what === 'show'){ houseShow[v] = !houseShow[v]; render(); return true; }
     if (!h) return false;
+    if (what === 'triptask' || what === 'tripnote'){
+      const field = what === 'triptask' ? 'hz_tt' : 'hz_tn', title = fieldOf(field), now = new Date().toISOString();
+      if (!title || !tripOpen){ const el = document.getElementById(field); if (el) el.focus(); return true; }
+      clearDraft(field);
+      const el = document.getElementById(field); if (el) el.value = '';
+      if (what === 'triptask') houseAdd(h.id, 'task', { title: title.slice(0, 140), note: '', due: null, dateType: 'by', repeat: null, who: '', createdAt: now, doneAt: null, ticks: {}, trip: tripOpen }, field);
+      else houseAdd(h.id, 'note', { kind: 'text', title: title.slice(0, 140), body: '', items: [], createdAt: now, trip: tripOpen }, field);
+      render(); return true;
+    }
     if (what === 'addtask'){
       const title = fieldOf('hz_task');
       if (!title){ const el = document.getElementById('hz_task'); if (el) el.focus(); return true; }
@@ -14635,7 +14672,7 @@
       return true;
     }
     if (what === 'note'){ noteSheetOpen(h.id, v, false); return true; }
-    if (what === 'bring'){ houseSheet = { kind: 'bring', tasks: [], notes: [], mine: true }; houseErr = ''; houseMoved = ''; render(); return true; }
+    if (what === 'bring'){ houseSheet = { kind: 'bring', tasks: [], notes: [], room: [], mine: true }; houseErr = ''; houseMoved = ''; render(); return true; }
     if (!sh) return false;
     if (what === 'who'){ sh.who = v; sh.touched.who = true; render(); return true; }
     if (what === 'day'){
@@ -14663,8 +14700,8 @@
       return true;
     }
     if (what === 'liadd'){ listAdd(); return true; }
-    if (what === 'pickt' || what === 'pickn'){
-      const list = what === 'pickt' ? sh.tasks : sh.notes, i = list.indexOf(v);
+    if (what === 'pickt' || what === 'pickn' || what === 'pickr'){
+      const list = what === 'pickt' ? sh.tasks : what === 'pickn' ? sh.notes : sh.room, i = list.indexOf(v);
       if (i < 0) list.push(v); else list.splice(i, 1);
       render(); return true;
     }
@@ -14674,12 +14711,13 @@
   }
 
   /* ---- how they look ---- */
-  function houseTaskRow(x, now, away){
+  function houseTaskRow(x, now, away, inTrip){
     const d = x.data, key = x.house_id + '|' + x.id, done = houseDone(d, now);
     const mates = matesOf(x.house_id), i = mates.findIndex(m => m.user_id === d.who), who = i >= 0 ? mates[i] : null;
     const by = mates.find(m => m.user_id === houseDoneBy(d, now));
     const bits = [];
     if (away) bits.push(esc(houseName(x.house_id)));
+    if (d.trip && !inTrip && houseTripName(x.house_id, d.trip)) bits.push(esc(houseTripName(x.house_id, d.trip)));
     if (done && by) bits.push('Done by ' + (by.user_id === meId() ? 'you' : esc(mateName(by))));
     if (!done && d.due && !d.repeat){ const dl = dueLabel(d.due, now, d.dateType); bits.push('<i class="' + (dl.late ? 'due-late' : dl.soon ? 'due-soon' : '') + '">' + esc(dl.text) + '</i>'); }
     if (d.at) bits.push(clockOf(d.at));
@@ -14710,14 +14748,15 @@
       (open.length ? open.map(x => houseTaskRow(x, now)).join('') : '<p class="hz-empty">Nothing waiting.</p>') +
       fold('later', 'Not today', later) + fold('done', 'Done lately', done) + '</section>';
   }
+  function noteRowHTML(x){
+      const d = x.data, lines = d.items || [], left = lines.filter(y => !y.done).length;
+      const under = d.kind === 'list' ? (lines.length ? left + ' of ' + lines.length + ' to go' : 'An empty list') : String(d.body || '').split('\n').map(s => s.trim()).find(Boolean) || '';
+      return '<button class="hz-note-row" data-hz="note" data-v="' + esc(x.id) + '"><b>' + esc(d.title || (d.kind === 'list' ? 'List' : under || 'Note')) + '</b>' + (under && (d.title || d.kind === 'list') ? '<small>' + esc(under.slice(0, 80)) + '</small>' : '') + '</button>';
+  }
   function houseNotesHTML(h){
     const list = itemsOf(h.id, 'note').slice().sort((p, q) => String(q.updated_at).localeCompare(String(p.updated_at)));
     return '<section class="hz-card"><h3>Our <em>notes</em></h3>' + addRow('hz_note', 'addnote', 'Take a note') +
-      (list.length ? list.map(x => {
-        const d = x.data, lines = d.items || [], left = lines.filter(y => !y.done).length;
-        const under = d.kind === 'list' ? (lines.length ? left + ' of ' + lines.length + ' to go' : 'An empty list') : String(d.body || '').split('\n').map(s => s.trim()).find(Boolean) || '';
-        return '<button class="hz-note-row" data-hz="note" data-v="' + esc(x.id) + '"><b>' + esc(d.title || (d.kind === 'list' ? 'List' : under || 'Note')) + '</b>' + (under && (d.title || d.kind === 'list') ? '<small>' + esc(under.slice(0, 80)) + '</small>' : '') + '</button>';
-      }).join('') : '<p class="hz-empty">No notes yet.</p>') +
+      (list.length ? list.map(noteRowHTML).join('') : '<p class="hz-empty">No notes yet.</p>') +
       '<div class="hz-two">' + hzBtn('newlist', '', '+ A checklist') + hzBtn('newnote', '', '+ A longer note') + '</div></section>';
   }
 
@@ -14750,18 +14789,251 @@
   }
 
   function bringSheetHTML(sh, h, head){
-    const tasks = canBringTasks(), notes = canBringNotes(), stays = staysBehind(), n = sh.tasks.length + sh.notes.length;
+    const rooms = roomOffers(h), tripped = x => houseHas(h, 'travel') && tripOf(x) && (S.trips || []).some(t => t.id === tripOf(x) && !t.pic && sh.room.indexOf('t:' + t.id) >= 0);
+    const tasks = canBringTasks().filter(x => !tripped(x)), notes = canBringNotes().filter(x => !tripped(x)), stays = staysBehind();
+    const n = sh.tasks.length + sh.notes.length + sh.room.length;
     const pick = (what, id, on, title, sub) => '<button class="hz-pick' + (on ? ' on' : '') + '" data-hz="' + what + '" data-v="' + esc(id) + '" aria-pressed="' + on + '"><i>' + TICK + '</i><span><b>' + esc(title) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</span></button>';
     const who = (v, label) => '<button type="button" class="' + (sh.mine === (v === 'me') ? 'on' : 'off') + '" data-hz="mineis" data-v="' + v + '">' + label + '</button>';
     return head + '<div class="modal-h">Bring across from My House</div>' +
       '<p class="hz-small">Tick what to move. It leaves My House, and everyone in ' + esc(h.name) + ' will see it.</p>' +
       (tasks.length ? '<h3>Tasks</h3>' + tasks.map(tk => pick('pickt', tk.id, sh.tasks.indexOf(tk.id) >= 0, tk.title, catLine(tk))).join('') : '') +
       (notes.length ? '<h3>Notes</h3>' + notes.map(x => pick('pickn', x.id, sh.notes.indexOf(x.id) >= 0, noteHeadline(x) || 'A list', x.kind === 'list' ? (x.items || []).length + ' on the list' : '')).join('') : '') +
-      (!tasks.length && !notes.length ? '<p class="hz-empty">There is nothing to bring across.</p>' : '') +
+      rooms.map(g => (g.rows.length || g.photos ? '<h3>' + g.name + '</h3>' : '') +
+        g.rows.map(r => pick('pickr', r[0], sh.room.indexOf(r[0]) >= 0, r[1], r[2] + (r[0].indexOf('t:') === 0 ? ', with its tasks and notes' : ''))).join('') +
+        (g.photos ? '<p class="hz-small">' + g.photos + (g.photos === 1 ? ' with a photo stays' : ' with photos stay') + ' in My House until photos can be shared.</p>' : '')).join('') +
+      (!tasks.length && !notes.length && !rooms.some(g => g.rows.length) ? '<p class="hz-empty">There is nothing to bring across.</p>' : '') +
       (stays ? '<p class="hz-small">' + stays + (stays === 1 ? ' with a photo or very long text stays' : ' with photos or very long text stay') + ' in My House for now.</p>' : '') +
       (sh.tasks.length ? '<div class="fld"><span>Who will do the tasks</span><div class="hz-chips">' + who('me', 'Me') + who('any', 'Anyone') + '</div></div>' : '') + hzErr() +
       '<div class="modal-actions">' + hzBtn('close', '', 'Cancel', 'ghost') + '<span style="flex:1"></span><button class="go" data-hz="bringgo"' + (n && !houseBusy ? '' : ' disabled') + '>' +
       (houseBusy ? 'Moving…' : n ? 'Move ' + n + ' across' : 'Tick something') + '</button></div></div>';
+  }
+
+  /* ---------- shared rooms ----------
+     A house has the same Family, Meals, Countdowns and Travel screens as My
+     House. They read and write through RS(), which is S at home and, inside a
+     house's room, a copy put together from that house's rows. save() then
+     writes back whatever changed, one row at a time. */
+  const ROOM_KINDS = ['fam', 'fplan', 'flist', 'famname', 'cd', 'recipe', 'mday', 'mcat', 'trip'];
+  let houseStores = {};
+  function RS(){ return roomIn() ? houseStore(houseId) : S; }
+  const houseHas = (h, r) => !!h && (h.rooms || []).indexOf(r) >= 0;
+  // The same thing said the same way, whatever order the database hands it back in.
+  const sig = v => v === undefined ? '' : JSON.stringify(v, (k, x) => k === '_c' ? undefined :
+    x && typeof x === 'object' && !Array.isArray(x) ? Object.keys(x).sort().reduce((o, key) => { o[key] = x[key]; return o; }, {}) : x);
+
+  function storeFrom(rows){
+    const st = { family: { name: '', people: [], plans: [], list: [] }, countdowns: [], meals: { recipes: [], plan: {}, cats: [] }, trips: [] };
+    rows.slice().sort((a, b) => (a.data._c || 0) - (b.data._c || 0) || (a.id < b.id ? -1 : 1)).forEach(x => {
+      const d = copyOf(x.data);
+      if (x.kind === 'fam') st.family.people.push(d);
+      else if (x.kind === 'fplan') st.family.plans.push(d);
+      else if (x.kind === 'flist') st.family.list.push(d);
+      else if (x.kind === 'famname') st.family.name = d.name || '';
+      else if (x.kind === 'cd') st.countdowns.push(d);
+      else if (x.kind === 'recipe') st.meals.recipes.push(d);
+      else if (x.kind === 'mcat') st.meals.cats.push(d);
+      else if (x.kind === 'mday') st.meals.plan[x.id.slice(3)] = d;
+      else if (x.kind === 'trip') st.trips.push(d);
+    });
+    return st;
+  }
+  // Every row the copy would make. `prev` lends each one the place it had.
+  function flatten(st, prev){
+    const out = new Map();
+    let n = Date.now();
+    const put = (kind, id, data, placed) => {
+      const d = copyOf(data);
+      if (placed && !d._c){ const was = prev && prev.get(id); d._c = (was && was.data._c) || n++; }
+      out.set(id, { kind: kind, data: d });
+    };
+    const f = st.family, m = st.meals;
+    (f.people || []).forEach(x => put('fam', x.id, x, true));
+    (f.plans || []).forEach(x => put('fplan', x.id, x, true));
+    (f.list || []).forEach(x => put('flist', x.id, x, true));
+    if (f.name) put('famname', 'famname', { name: f.name });
+    (st.countdowns || []).forEach(x => put('cd', x.id, x, true));
+    (m.recipes || []).forEach(x => put('recipe', x.id, x, true));
+    (m.cats || []).forEach(x => put('mcat', x.id, x, true));
+    Object.keys(m.plan || {}).forEach(k => put('mday', 'md_' + k, m.plan[k]));
+    (st.trips || []).forEach(x => put('trip', x.id, x, true));
+    return out;
+  }
+  function houseStore(hid){
+    if (houseStores[hid]) return houseStores[hid];
+    const rows = houseItems.filter(x => x.house_id === hid && ROOM_KINDS.indexOf(x.kind) >= 0);
+    const st = storeFrom(rows);
+    st.sent = new Map(rows.map(x => [x.id, { kind: x.kind, data: copyOf(x.data) }]));
+    return houseStores[hid] = st;
+  }
+
+  /* What I changed, laid over the newest copy. Lists of things with ids are
+     matched thing by thing, so two people packing one bag both keep their ticks. */
+  const isPlain = v => !!v && typeof v === 'object' && !Array.isArray(v);
+  const listed = v => Array.isArray(v) && v.every(x => isPlain(x) && x.id);
+  function merge3(base, mine, theirs){
+    if (sig(mine) === sig(base)) return theirs;
+    if (listed(base) && listed(mine) && listed(theirs)){
+      const b = new Map(base.map(x => [x.id, x])), m = new Map(mine.map(x => [x.id, x]));
+      const have = new Set(theirs.map(x => x.id));
+      return theirs.filter(x => !(b.has(x.id) && !m.has(x.id)))
+        .map(x => m.has(x.id) ? merge3(b.get(x.id) || {}, m.get(x.id), x) : x)
+        .concat(mine.filter(x => !b.has(x.id) && !have.has(x.id)));
+    }
+    if (isPlain(base) && isPlain(mine) && isPlain(theirs)){
+      const out = {};
+      Array.from(new Set(Object.keys(theirs).concat(Object.keys(mine)))).forEach(k => {
+        if (!(k in mine) && k in base) return;
+        const v = k in mine ? merge3(base[k], mine[k], theirs[k]) : theirs[k];
+        if (v !== undefined) out[k] = v;
+      });
+      return out;
+    }
+    return mine;
+  }
+  async function rowPut(hid, id, now, was){
+    const at = q => q.eq('house_id', hid).eq('id', id);
+    if (!now){ must(await at(sb.from('house_items').update({ deleted_at: new Date().toISOString() }))); return; }
+    const row = (must(await at(sb.from('house_items').select('data,deleted_at'))) || [])[0];
+    if (!row){ must(await sb.from('house_items').insert({ house_id: hid, id: id, kind: now.kind, data: now.data })); return; }
+    // Somebody else removed it while it was being changed: it stays removed.
+    if (row.deleted_at && was) return;
+    const data = was && !row.deleted_at ? merge3(was.data, now.data, row.data || {}) : now.data;
+    must(await at(sb.from('house_items').update({ data: data, deleted_at: null })));
+  }
+  function houseSync(hid){
+    const st = houseStores[hid]; if (!st) return;
+    const cur = flatten(st, st.sent), prev = st.sent, changed = [];
+    cur.forEach((v, id) => { const was = prev.get(id); if (!was || sig(v.data) !== sig(was.data)) changed.push([id, v, was || null]); });
+    prev.forEach((v, id) => { if (!cur.has(id)) changed.push([id, null, v]); });
+    if (!changed.length) return;
+    st.sent = cur;
+    if (undoState && undoState.house === hid && !undoState.ids) undoState.ids = changed.map(c => c[0]);
+    const ids = new Set(changed.map(c => c[0]));
+    houseItems = houseItems.filter(x => !(x.house_id === hid && ids.has(x.id))).concat(changed.filter(c => c[1])
+      .map(c => ({ house_id: hid, id: c[0], kind: c[1].kind, data: copyOf(c[1].data), updated_at: new Date().toISOString() })));
+    houseErr = '';
+    changed.forEach(c => houseWrite(() => rowPut(hid, c[0], c[1], c[2])));
+  }
+  // Undo puts back what I changed and nothing anybody else has done since.
+  function houseUndoRooms(u){
+    const st = houseStore(u.house), cur = flatten(st, st.sent);
+    (u.ids || []).forEach(id => { const was = u.before.get(id); if (was) cur.set(id, was); else cur.delete(id); });
+    const next = storeFrom(Array.from(cur, e => ({ id: e[0], kind: e[1].kind, data: e[1].data })));
+    next.sent = st.sent;
+    houseStores[u.house] = next;
+    houseSync(u.house);
+  }
+
+  /* ---- walking in and out of one ---- */
+  function roomShut(){
+    cdEdit = null; famEdit = null; mealEdit = null; mealOpen = null; tripEdit = null;
+    mealAim = null; mealErr = ''; mealShift = 0; famShift = 0; tripOpen = ''; tripDay = '';
+    famErr = ''; cdErr = ''; tripErr = ''; picErr = '';
+    if (undoState && undoState.house){ undoState = null; clearTimeout(undoTimer); }
+    clearModalDrafts();
+  }
+  function houseRoomGo(r){
+    roomShut();
+    houseRoom = houseHas(houseNow(), r) ? r : '';
+    houseErr = ''; houseMoved = '';
+    if (typeof window !== 'undefined' && window.scrollTo) window.scrollTo(0, 0);
+    render();
+  }
+  function roomCount(hid, r){
+    const st = houseStore(hid), n = (k, one, many) => k ? k + ' ' + (k === 1 ? one : many) : 'Nothing yet';
+    if (r === 'family') return n(st.family.people.length, 'person', 'people');
+    if (r === 'meals') return n(st.meals.recipes.length, 'recipe', 'recipes');
+    if (r === 'countdowns') return n(st.countdowns.length, 'date', 'dates');
+    return n(st.trips.length, 'trip', 'trips');
+  }
+
+  /* ---- a trip's own tasks and notes, shared like the rest of the house ---- */
+  const houseTripName = (hid, tid) => (houseStore(hid).trips.find(t => t.id === tid) || {}).to || '';
+  function houseTripListsHTML(tid, now){
+    const h = houseNow();
+    const all = itemsOf(h.id, 'task').filter(x => x.data.trip === tid);
+    const open = houseSort(all.filter(x => !houseDone(x.data, now)), now), done = all.filter(x => houseDone(x.data, now));
+    const notes = itemsOf(h.id, 'note').filter(x => x.data.trip === tid);
+    return '<section class="hz-card"><h3>Trip <em>tasks</em></h3>' + addRow('hz_tt', 'triptask', 'Something to do') +
+      (open.length || done.length ? open.concat(done).map(x => houseTaskRow(x, now, false, true)).join('') : '<p class="hz-empty">Nothing to do yet.</p>') + '</section>' +
+      '<section class="hz-card"><h3>Trip <em>notes</em></h3>' + addRow('hz_tn', 'tripnote', 'Take a note') +
+      (notes.length ? notes.map(noteRowHTML).join('') : '<p class="hz-empty">No notes yet.</p>') + '</section>';
+  }
+
+  /* ---- bringing a room's things across ----
+     Each unit is written, seen to be there, and only then taken out of My House. */
+  const noPhoto = x => !x.pic;
+  const myFam = () => S.family || {}, myMeals = () => S.meals || {};
+  const openList = () => (myFam().list || []).filter(x => !x.doneAt);
+  const everyonePlans = () => (myFam().plans || []).filter(p => !(p.who || []).length);
+  function roomOffers(h){
+    const out = [];
+    if (houseHas(h, 'family')){
+      const rows = (myFam().people || []).filter(noPhoto).map(p => ['p:' + p.id, p.name, 'With their birthday and plans']);
+      if (openList().length) rows.push(['f:list', 'The family list', openList().length + ' on it']);
+      if (everyonePlans().length) rows.push(['f:everyone', 'Plans for everyone', everyonePlans().length + (everyonePlans().length === 1 ? ' plan' : ' plans')]);
+      out.push({ name: 'Family', rows: rows, photos: (myFam().people || []).filter(p => p.pic).length });
+    }
+    if (houseHas(h, 'countdowns')) out.push({ name: 'Countdowns', rows: (S.countdowns || []).filter(noPhoto).map(c => ['c:' + c.id, c.title, goalDate(c.date)]), photos: (S.countdowns || []).filter(c => c.pic).length });
+    if (houseHas(h, 'meals')) out.push({ name: 'Recipes', rows: (myMeals().recipes || []).filter(noPhoto).map(r => ['r:' + r.id, r.name, '']), photos: (myMeals().recipes || []).filter(r => r.pic).length });
+    if (houseHas(h, 'travel')) out.push({ name: 'Trips', rows: (S.trips || []).filter(noPhoto).map(t => ['t:' + t.id, t.to, tripDates(t)]), photos: (S.trips || []).filter(t => t.pic).length });
+    return out;
+  }
+  function roomUnits(h, picks, who, now){
+    const has = k => picks.indexOf(k) >= 0, units = [];
+    let n = Date.now();
+    const row = (kind, id, data) => ({ kind: kind, id: id, data: Object.assign(copyOf(data), kind === 'mday' ? {} : { _c: n++ }) });
+    const f = myFam(), there = houseStore(h.id);
+    const going = (f.people || []).filter(p => has('p:' + p.id) && !p.pic).map(p => p.id);
+    const known = going.concat(there.family.people.map(p => p.id));
+    // A plan goes with the last of the people in it.
+    const sent = {};
+    going.forEach(pid => {
+      const plans = (f.plans || []).filter(pl => !sent[pl.id] && (pl.who || []).indexOf(pid) >= 0 && pl.who.every(id => known.indexOf(id) >= 0));
+      plans.forEach(pl => { sent[pl.id] = 1; });
+      units.push({ rows: [row('fam', pid, f.people.find(p => p.id === pid))].concat(plans.map(pl => row('fplan', pl.id, pl))), remove: () => {
+        f.people = f.people.filter(p => p.id !== pid);
+        const ids = plans.map(pl => pl.id);
+        f.plans = (f.plans || []).filter(pl => ids.indexOf(pl.id) < 0);
+        f.plans.forEach(pl => { if (pl.who.length > 1) pl.who = pl.who.filter(id => id !== pid); });
+      } });
+    });
+    if (has('f:list')) openList().forEach(x => units.push({ rows: [row('flist', x.id, x)], remove: () => { f.list = f.list.filter(y => y.id !== x.id); } }));
+    if (has('f:everyone')) everyonePlans().forEach(pl => units.push({ rows: [row('fplan', pl.id, pl)], remove: () => { f.plans = f.plans.filter(y => y.id !== pl.id); } }));
+    (S.countdowns || []).filter(c => has('c:' + c.id) && !c.pic).forEach(c => units.push({
+      rows: [row('cd', c.id, Object.assign({}, c, { cat: '', col: c.col || catColor(c.cat) }))],
+      remove: () => { S.countdowns = S.countdowns.filter(y => y.id !== c.id); } }));
+    // Recipes take the days they are planned for, from this week on.
+    const m = myMeals(), from = weekKey(now);
+    const days = {};
+    (m.recipes || []).filter(r => has('r:' + r.id) && !r.pic).forEach(r => {
+      const rows = [row('recipe', r.id, r)];
+      (m.cats || []).filter(c => (r.cats || []).indexOf(c.id) >= 0 && !there.meals.cats.some(y => y.id === c.id)).forEach(c => rows.push(row('mcat', c.id, c)));
+      Object.keys(m.plan || {}).filter(dk => dk >= from).forEach(dk => MEAL_SLOTS.forEach(s => {
+        if (((m.plan[dk] || {})[s[0]] || []).indexOf(r.id) < 0) return;
+        const day = days[dk] || (days[dk] = copyOf(there.meals.plan[dk] || {}));
+        const on = day[s[0]] || [];
+        if (on.indexOf(r.id) < 0 && on.length < MEAL_PER){ day[s[0]] = on.concat(r.id); rows.push(row('mday', 'md_' + dk, day)); }
+      }));
+      units.push({ rows: rows, remove: () => {
+        m.recipes = m.recipes.filter(y => y.id !== r.id);
+        Object.keys(m.plan || {}).forEach(dk => MEAL_SLOTS.forEach(s => {
+          const on = (m.plan[dk] || {})[s[0]];
+          if (on && on.indexOf(r.id) >= 0) m.plan[dk][s[0]] = on.filter(id => id !== r.id);
+        }));
+      } });
+    });
+    // A trip takes its tasks and notes with it, apart from any with photos.
+    (S.trips || []).filter(t => has('t:' + t.id) && !t.pic).forEach(t => {
+      units.push({ rows: [row('trip', t.id, t)], remove: () => { S.trips = S.trips.filter(y => y.id !== t.id); } });
+      canBringTasks().filter(tk => tripOf(tk) === t.id).forEach(tk => units.push({ from: tk.id,
+        rows: [{ kind: 'task', id: newItemId(), data: Object.assign(taskForHouse(tk, who, now), { trip: t.id }) }],
+        remove: () => { S.tasks = S.tasks.filter(y => y.id !== tk.id); } }));
+      canBringNotes().filter(x => tripOf(x) === t.id).forEach(x => units.push({ from: x.id,
+        rows: [{ kind: 'note', id: newItemId(), data: Object.assign(noteForHouse(x), { trip: t.id }) }],
+        remove: () => { S.notes = notesAll().filter(y => y.id !== x.id); } }));
+    });
+    return units;
   }
 
   const hzBtn = (what, v, label, cls) => '<button class="' + (cls || 'hz-link') + '" data-hz="' + what + '" data-v="' + esc(v) + '"' +
@@ -14785,12 +15057,29 @@
       '<p class="hz-small">You can leave a house at any time. ' + hzBtn('decline', inv.invite_id, 'Turn it down') + '</p></div>';
   }
 
+  // One of the house's rooms: the same screen as at home, on the house's things.
+  function houseRoomHTML(){
+    const h = houseNow(), now = clock();
+    const screen = { family: familyView, meals: mealsView, countdowns: countdownsView, travel: travelView }[houseRoom];
+    let out = '<div class="hz-bar hz-roombar"><button class="hz-pill" data-hz="hall">‹ ' + esc(h.name) + '</button><span class="hz-who">' + facesHTML(h.id) + '</span></div>' +
+      (houseErr && !houseSheet ? hzErr() : '') + screen(now) +
+      '<footer class="hz-roomfoot">Shared with everyone in ' + esc(h.name) + '.<span class="ver">Version ' + BUILD + '</span></footer>';
+    if (undoState && undoState.house) out += '<div class="undobar"><span>' + esc(undoState.label) + '</span><button data-undo>Undo</button></div>';
+    else if (houseUndo) out += '<div class="undobar"><span>' + esc(houseUndo.label) + '</span><button data-hz="undo">Undo</button></div>';
+    if (cdEdit) out += countdownEditorHTML();
+    if (famEdit) out += familyEditorHTML();
+    if (mealOpen) out += mealOpenHTML();
+    if (mealEdit) out += mealEditHTML();
+    if (tripEdit) out += tripEditHTML();
+    return out + (houseSheet ? houseSheetHTML() : '') + '<input id="picfile" type="file" accept="image/*" hidden>';
+  }
   function houseViewHTML(){
+    if (houseRoom && houseHas(houseNow(), houseRoom)) return houseRoomHTML();
     const h = houseNow(), mates = matesOf(h.id);
     const rooms = HOUSE_ROOMS.filter(r => (h.rooms || []).indexOf(r[0]) >= 0);
     let out = '<div class="hz"><div class="hz-bar"><button class="hz-pill" data-hz="list">' + esc(h.name) + ' <em>▾</em></button>' +
       '<span class="hz-who">' + facesHTML(h.id) + hzBtn('manage', '', iMade(h) ? 'Invite' : 'People') + '</span></div>';
-    if (rooms.length) out += '<div class="hz-rooms">' + rooms.map((r, i) => '<div class="t' + (i % 4) + '">' + ROOM_ICON[r[0]] + '<b>' + r[1] + '</b><small>Coming</small></div>').join('') + '</div>';
+    if (rooms.length) out += '<div class="hz-rooms">' + rooms.map((r, i) => '<button class="t' + (i % 4) + '" data-hz="open" data-v="' + r[0] + '">' + ROOM_ICON[r[0]] + '<b>' + r[1] + '</b><small>' + roomCount(h.id, r[0]) + '</small></button>').join('') + '</div>';
     const now = clock();
     out += (houseMoved ? '<p class="hz-note mint">' + esc(houseMoved) + '</p>' : '') + (houseErr && !houseSheet ? hzErr() : '') +
       '<div class="hz-cols">' + houseTasksHTML(h, now) + houseNotesHTML(h) + '</div>' +
@@ -14865,6 +15154,7 @@
     const knock = houseKnock ? knockHTML() : '';
     if (knock || inHouse()){
       app.classList.remove('wide', 'airy', 'hasbar');
+      if (!knock && roomIn()) app.classList.add('airy');
       paint(knock || houseViewHTML());
       return;
     }
@@ -18534,7 +18824,7 @@
     if (t('[data-lwcancel]')){ lwEdit = null; lwClear(); render(); return; }
     if (t('[data-lwsave]')){ lwRead(); const l = lwEdit.filter(x => x.label.trim()).map(x => ({ id: x.id, label: x.label.trim() })); if (l.length >= 3) wheel().parts = l; lwEdit = null; lwPick = ''; lwClear(); save(); render(); return; }
     // ---- travel ----
-    if ((m = t('[data-tripopen]'))){ if (view !== 'travel') goRoom('travel'); tripOpen = m.dataset.tripopen; tripDay = ''; window.scrollTo(0, 0); render(); return; }
+    if ((m = t('[data-tripopen]'))){ if ((roomIn() ? houseRoom : view) !== 'travel') goRoom('travel'); tripOpen = m.dataset.tripopen; tripDay = ''; window.scrollTo(0, 0); render(); return; }
     if (t('[data-tripback]')){ tripOpen = ''; tripDay = ''; render(); return; }
     if (t('[data-tripnew]')){ tripEditOpen(''); return; }
     if ((m = t('[data-tripedit]'))){ tripEditOpen(m.dataset.tripedit); return; }
@@ -18542,7 +18832,7 @@
     if (t('[data-trcancel]')){ tripEditClose(); return; }
     if (t('[data-trsave]')){ tripSave(); return; }
     if (t('[data-trdel]')){ tripDelete(); return; }
-    if (view === 'travel' && tripOpen && tripFind(tripOpen)){
+    if ((roomIn() ? houseRoom === 'travel' : view === 'travel') && tripOpen && tripFind(tripOpen)){
       const tr = tripFind(tripOpen), put = (k, x, id) => { (tr[k] = tr[k] || []).push(x); clearDraft(id); save(); render(); const el = document.getElementById(id); if (el) el.focus(); };
       const val = (id, n) => String(fieldVal(id, '')).trim().slice(0, n);
       if (t('[data-tpackstart]')){ tr.pack = PACK_START.map(x => ({ id: 'tk_' + uid8(), t: x, on: false })); save(); render(); return; }
@@ -19576,9 +19866,9 @@
 
   shell.addEventListener('keydown', e => {
     if (e.key === 'Escape' && houseSheet){ houseClose(); return; }
-    if (e.key === 'Enter' && /^(hz_task|hz_note|hz_item|hz_t_title|hz_n_title)$/.test(e.target.id)){
+    if (e.key === 'Enter' && /^(hz_task|hz_note|hz_item|hz_t_title|hz_n_title|hz_tt|hz_tn)$/.test(e.target.id)){
       e.preventDefault();
-      const what = { hz_task: 'addtask', hz_note: 'addnote', hz_item: 'liadd', hz_t_title: 'savetask', hz_n_title: '' }[e.target.id];
+      const what = { hz_task: 'addtask', hz_note: 'addnote', hz_item: 'liadd', hz_t_title: 'savetask', hz_n_title: '', hz_tt: 'triptask', hz_tn: 'tripnote' }[e.target.id];
       if (what) itemClick(what, ''); else houseClose();
       return;
     }

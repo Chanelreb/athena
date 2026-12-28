@@ -79,8 +79,8 @@ const start = (w, data) => { const h = make(w); w.rows = [{ house_id: 'h', id: '
 
   // ---- bringing things across ----
   const bring = cut('  function bringGo(){', '  /* ---- what the taps do ---- */');
-  ok('nothing leaves My House until the house is seen to have it', /insert\([\s\S]*select\('id'\)[\s\S]*moved\.push\(p\)[\s\S]*S\.tasks = /.test(bring) && /filter\(x => t\.indexOf\(x\.id\) < 0\)/.test(bring));
-  ok('nothing is ticked to begin with', /kind: 'bring', tasks: \[\], notes: \[\]/.test(app));
+  ok('nothing leaves My House until the house is seen to have it', /await rowPut\([\s\S]*select\('id'\)[\s\S]*\.every\([\s\S]*break;\s*u\.remove\(\)/.test(bring));
+  ok('nothing is ticked to begin with', /kind: 'bring', tasks: \[\], notes: \[\], room: \[\]/.test(app));
 
   ok('the house is never saved into My House', !/S\.\w+ = [^\n]*houseItems|houseItems[^\n]*save\(\)/.test(app));
   ok('the words come off a note sheet once saved', /delete set\[k\]; \}\);\s*clearDraft\('hz_n_title'\); clearDraft\('hz_n_body'\);/.test(app));

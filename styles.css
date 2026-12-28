@@ -4780,8 +4780,8 @@
   #soft-app .hz-card { background: var(--raise); border: 1px solid var(--line); border-radius: 16px; padding: 16px; margin: 0 0 12px; }
   #soft-app .hz-card p { color: var(--dim); font-size: 14px; line-height: 1.5; margin: 0; }
   #soft-app .hz-rooms { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; margin: 0 0 12px; }
-  #soft-app .hz-rooms > div { border-radius: 14px; padding: 12px 6px; text-align: center; background: var(--blush); }
-  #soft-app .hz-rooms > div.t1 { background: var(--butter); } #soft-app .hz-rooms > div.t2 { background: var(--lilac); } #soft-app .hz-rooms > div.t3 { background: var(--mint); }
+  #soft-app .hz-rooms > button { border: 0; border-radius: 14px; padding: 12px 6px; text-align: center; background: var(--blush); font: inherit; color: var(--text); cursor: pointer; }
+  #soft-app .hz-rooms > button.t1 { background: var(--butter); } #soft-app .hz-rooms > button.t2 { background: var(--lilac); } #soft-app .hz-rooms > button.t3 { background: var(--mint); }
   #soft-app .hz-rooms svg { width: 22px; height: 22px; }
   #soft-app .hz-rooms b { display: block; font-weight: 500; font-size: 13.5px; }
   #soft-app .hz-rooms small { display: block; color: var(--dim); font-size: 11px; }
@@ -4883,3 +4883,9 @@
   @media (min-width: 900px) {
     #soft-app .hz-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
   }
+
+  /* A shared house's room: the same screen as at home, under a way back */
+  #soft-app .hz-roombar { margin: 8px 0 12px; }
+  #soft-app .hz-roomfoot .ver { display: block; }
+  #soft-app section.hz-card > h3 { font-family: var(--serif); font-weight: 400; font-size: 19px; margin: 0 0 8px; color: var(--text); }
+  #soft-app section.hz-card > h3 em { color: var(--live); }

@@ -10,7 +10,7 @@ const ok = (n, got, want) => { ran++; const g = JSON.stringify(got), w = JSON.st
   if (g !== w){ bad++; console.log('FAIL ' + n + '\n  got  ' + g + '\n  want ' + w); } };
 const cut = (a, b) => { const i = app.indexOf(a), j = app.indexOf(b, i); if (i < 0 || j < 0) throw new Error(a); return app.slice(i, j); };
 const src = cut('  const seedOf = ', '  /* ---- plates in the air') + cut('  const SHELF_STATES', '  const coverHTML');
-const make = S => new Function('S', "const pad = n => String(n).padStart(2, '0'), dayKey = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()), parseDay = k => new Date(k + 'T00:00');" +
+const make = S => new Function('S', "const RS = () => S, roomIn = () => false;" + "const pad = n => String(n).padStart(2, '0'), dayKey = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()), parseDay = k => new Date(k + 'T00:00');" +
   "const clock = () => new Date('2026-12-30T09:00'), weekKey = () => '2026-12-28', DAYS = [], esc = x => x, picHTML = () => '', uid8 = () => 'x', fam = () => S.family;" + src +
   'return { FOOD, MEAL_START, MEAL_CATS, MEAL_MAX, plateURL, coverURL, artFor, mealAdd, mealSet, mealsOn, mealPicks, mealShop, mealCats, mealWeek, meals, shelfOrder, spineOf };')(S);
 const rec = (id, cats, ing) => ({ id, name: id, cats: cats.split(','), ing: ing || [] });
