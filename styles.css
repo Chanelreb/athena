@@ -4649,6 +4649,7 @@
   #soft-app .ml-part { font: 600 14px system-ui, sans-serif; margin: 4px 0 8px; }
   #soft-app .ml-src { margin: 0 0 14px; font-size: 14px; } #soft-app .ml-src a { color: var(--live); }
   #soft-app .ml-hero.photo { padding: 0; height: 230px; overflow: hidden; } #soft-app .ml-hero.photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  #soft-app .ml-hero { position: relative; } #soft-app .ml-swap { position: absolute; right: 12px; bottom: 10px; min-height: 36px; padding: 0 14px; border: 1px solid rgba(0,0,0,.18); border-radius: var(--pill, 99px); background: rgba(255,255,255,.94); color: #222; font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
   #soft-app .ml-two { display: flex; flex-wrap: wrap; gap: 8px; }
   #soft-app .ml-two :is(.go, .ghost) { min-height: 42px; padding: 0 16px; border-radius: calc(12px * var(--r, 1)); font: inherit; font-size: 14.5px; cursor: pointer; }
   #soft-app .ml-two .go { border: 0; background: var(--live); color: var(--on-live); font-weight: 600; } #soft-app .ml-two .ghost { border: 1px solid var(--line); background: none; color: var(--text); }

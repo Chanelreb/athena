@@ -78,6 +78,9 @@ ok('one line stays a sentence', c.mealHowHTML('Toast it'), '<p class="ml-how">To
   const carded = r.fromCards(sentPage.cards, sentPage.url, sentPage.image);
   ok('the server lays the card out without visiting', [carded.name, carded.ing, carded.how, carded.pic], ['Rice', ['rice'], 'Cook.', 'https://x.com/up/rice.jpg']);
 
+  ok('a redraw does not lose the photo being chosen', /const pickers = [^\n]+input\[type="file"\]\[id\][\s\S]{0,200}now\.replaceWith\(old\)/.test(app), true);
+  ok('the picture can be changed from the card', [/data-mrswap="' \+ r\.id/.test(app), /\[data-mrswap\][^\n]+mealEditOpen[^\n]+f\.click\(\)/.test(app)], [true, true]);
+
   if (bad){ console.log(bad + ' FAILED'); process.exit(1); }
   console.log(ran + ' recipe import tests pass');
 })();

@@ -11037,7 +11037,7 @@
   function mealOpenHTML(){
     const r = mealFind(mealOpen.id); if (!r) return '';
     const at = mealOpen.at, today = dayKey(clock()), days = mealWeek().map(dayKey);
-    let h = '<div class="modal-back" data-mxclose></div><div class="modal ml-card"><button class="ddet-x" data-mxclose aria-label="Close">\u00d7</button><div class="ml-hero' + (r.pic ? ' photo' : '') + '" style="--t:var(--' + ['butter', 'blush', 'mint', 'lilac'][seedOf(r.id) % 4] + ')">' + (r.pic ? picHTML({ path: r.pic, caption: r.name }) : plateHTML(r)) + '</div>' +
+    let h = '<div class="modal-back" data-mxclose></div><div class="modal ml-card"><button class="ddet-x" data-mxclose aria-label="Close">\u00d7</button><div class="ml-hero' + (r.pic ? ' photo' : '') + '" style="--t:var(--' + ['butter', 'blush', 'mint', 'lilac'][seedOf(r.id) % 4] + ')">' + (r.pic ? picHTML({ path: r.pic, caption: r.name }) : plateHTML(r)) + '<button class="ml-swap" data-mrswap="' + r.id + '">' + (r.pic ? 'Change photo' : 'Add a photo') + '</button></div>' +
       '<h2>' + esc(r.name) + '</h2><p class="ml-meta">' + [r.mins ? dur(r.mins) : ''].concat(r.cats.map(mealCatName)).filter(Boolean).map(esc).join(' \u00b7 ') + '</p>';
     if (at) h += '<p class="ml-at">On for ' + slotName(at.slot).toLowerCase() + ', ' + dayWord(at.dk) + '. <button class="linkish" data-moff="' + at.dk + '|' + at.slot + '|' + r.id + '">Take it off</button></p>';
     else h += '<div class="rvbar-h">Put it on</div><div class="seg sub ml-seg">' + MEAL_SLOTS.map(s => '<button data-mxslot="' + s[0] + '"' + (s[0] === mealOpen.slot ? ' class="on"' : '') + '>' + s[1] + '</button>').join('') + '</div><div class="ml-days">' + days.map(k => {
@@ -14687,7 +14687,12 @@
     const oldTh = document.querySelector('.askthread');
     const thAt = oldTh ? oldTh.scrollTop : 0;
     const thEnd = oldTh ? (oldTh.scrollHeight - oldTh.clientHeight - thAt < 40) : true;
+    // A photo is chosen in the phone's or computer's own window, which can stay
+    // open a long while. Whatever they pick goes to the input they opened it
+    // from, so those have to survive the redraw or the photo is simply lost.
+    const pickers = Array.from(app.querySelectorAll('input[type="file"][id]'));
     app.innerHTML = h;
+    pickers.forEach(old => { const now = document.getElementById(old.id); if (now) now.replaceWith(old); });
     // Panels are redrawn before drafts and focus are put back, so a half-typed
     // thought in the scratchpad panel survives a render like any other field.
     paintPanels();
@@ -19506,6 +19511,8 @@
     if (t('[data-mgshot]')){ mgSync(); const f = document.getElementById('mgfile'); if (f) f.click(); return; }
     if ((m = t('[data-mgdrop]'))){ mgSync(); mealGet.shots.splice(+m.dataset.mgdrop, 1); render(); return; }
     if ((m = t('[data-mredit]'))){ mealEditOpen(m.dataset.mredit); return; }
+    // Straight to the photos, with the editor behind to show it and Save it.
+    if ((m = t('[data-mrswap]'))){ mealEditOpen(m.dataset.mrswap); picFor = 'meal'; const f = document.getElementById('picfile'); if (f && !picBusy){ f.value = ''; f.click(); } return; }
     if ((m = t('[data-mart]'))){
       mealSync(); mealEdit.art = m.dataset.mart; if (mealEdit.pic && mealEdit.pic !== mealEdit.was) picDrop(mealEdit.pic); mealEdit.pic = '';
       const x = app.querySelector('.ml-arts').scrollLeft; render(); app.querySelector('.ml-arts').scrollLeft = x; return;
