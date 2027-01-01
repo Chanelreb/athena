@@ -1,0 +1,56 @@
+/* Bringing a recipe in from a link, the words or a screenshot. */
+const fs = require('fs'), path = require('path'), { pathToFileURL } = require('url');
+const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r/g, '');
+const app = read('app.js');
+let bad = 0, ran = 0;
+const ok = (n, got, want) => { ran++; const g = JSON.stringify(got), w = JSON.stringify(want);
+  if (g !== w){ bad++; console.log('FAIL ' + n + '\n  got  ' + g + '\n  want ' + w); } };
+const cut = (a, b) => { const i = app.indexOf(a), j = app.indexOf(b, i); if (i < 0 || j < 0) throw new Error(a); return app.slice(i, j); };
+
+const c = new Function('const esc = x => String(x).replace(/</g, "&lt;");' +
+  cut('  const linkOf = v =>', '  let shelfShow') + cut('  function mealHowHTML', '  function mealOpenHTML') +
+  cut('  const MG_SHOTS = 3;', '  function mgOpen') + 'return { recipeAsk, mealHowHTML };')();
+
+// ---- what gets asked for ----
+const ask = (w, s) => c.recipeAsk(w, s || []);
+ok('a lone link is fetched', ask('https://example.com/pie').body, { url: 'https://example.com/pie' });
+ok('without the https too', ask('example.com/pie').body, { url: 'https://example.com/pie' });
+ok('a shared page title with its link is still a fetch', ask('Lemon Pie\nhttps://example.com/pie').body, { url: 'https://example.com/pie' });
+const long = 'Lemon pie. 3 eggs, 1 cup sugar, 2 lemons. '.repeat(8);
+ok('a pasted recipe is read as it stands, link kept', [!!ask(long + 'https://example.com/pie').body.text, ask(long + 'https://example.com/pie').body.url], [true, 'https://example.com/pie']);
+ok('a bare Instagram link says what else is needed', /Instagram will not let other apps/.test(ask('https://www.instagram.com/reel/abc/').err || ''), true);
+ok('with the caption it is read', Object.keys(ask('https://www.instagram.com/p/abc/\n' + long).body), ['text', 'url']);
+ok('with a screenshot it is read', ask('https://www.instagram.com/p/abc/', [{ data: 'x', media: 'image/jpeg' }]).body.url, 'https://www.instagram.com/p/abc/');
+ok('nothing at all is asked about', !!ask('').err, true);
+
+// ---- the method on the card ----
+ok('steps are numbered and parts named', c.mealHowHTML('Sauce:\n1. Chop <it>\n2) Fry\nPasta:\nBoil'),
+  '<h4 class="ml-part">Sauce</h4><ol class="ml-steps"><li>Chop &lt;it></li><li>Fry</li></ol><h4 class="ml-part">Pasta</h4><ol class="ml-steps"><li>Boil</li></ol>');
+ok('one line stays a sentence', c.mealHowHTML('Toast it'), '<p class="ml-how">Toast it</p>');
+
+// ---- the server's reading ----
+(async () => {
+  const r = await import(pathToFileURL(path.join(__dirname, '..', 'api', '_recipe.js')));
+  const page = '<html><head><meta property="og:image" content="/big.jpg"></head><body><script type="application/ld+json">' +
+    JSON.stringify({ '@graph': [{ '@type': 'WebPage' }, { '@type': ['Recipe'], name: 'Chicken &amp; Leek Pie recipe', totalTime: 'PT1H15M', recipeCategory: 'Dinner',
+      recipeIngredient: ['500g chicken thigh', '1 cup beef stock', '2 tbsp oil (, olive)'],
+      recipeInstructions: [{ '@type': 'HowToSection', name: 'Filling', itemListElement: [{ '@type': 'HowToStep', text: '<p>Fry the chicken.</p>' }] }, { '@type': 'HowToStep', text: 'Bake.' }] }] }) +
+    '</script></body></html>';
+  const got = r.fromCard(page, 'https://example.com/pie');
+  ok('the card gives the name, time and shelves', [got.name, got.mins, got.cats], ['Chicken & Leek Pie', 75, ['main', 'chicken']]);
+  ok('the ingredients are tidied', got.ing, ['500g chicken thigh', '1 cup beef stock', '2 tbsp oil (olive)']);
+  ok('the method keeps its parts', got.how, 'Filling:\nFry the chicken.\nBake.');
+  ok('the picture falls back to the page\'s own', got.pic, 'https://example.com/big.jpg');
+  ok('a page with no card says so', r.fromCard('<p>hello</p>', 'https://example.com/'), null);
+  ok('a cake is a dessert and a bolognese is mince', [r.guessCats('Carrot cake', '', ['3 eggs']), r.guessCats('Bolognese', 'Dinner', ['500g beef mince', '1 cup beef stock'])], [['dessert'], ['main', 'mince']]);
+  ok('private and odd addresses are refused', ['http://127.0.0.1/', 'http://10.0.0.8/', 'http://192.168.1.1/', 'http://169.254.169.254/', 'http://[::1]/', 'http://[fd00::1]/', 'http://localhost/', 'http://printer.local/', 'http://2130706433/', 'file:///etc/passwd', 'https://a:b@example.com/', 'https://example.com:8080/'].filter(u => r.publicURL(u)), []);
+  ok('ordinary ones are not', !!r.publicURL('https://www.example.com/recipes/1'), true);
+  ok('social apps are known, look-alikes are not', [r.socialName('https://www.instagram.com/p/x'), r.socialName('https://notinstagram.com/p/x')], ['Instagram', '']);
+
+  const api = read('api/recipe.js');
+  ok('nobody unsigned can use it', api.indexOf('signedInUser(req)') > 0 && api.indexOf('signedInUser(req)') < api.indexOf('await get('), true);
+  ok('every reading counts against the day', (api.match(/await read\(/g) || []).length, (api.match(/await allowed\(/g) || []).length);
+
+  if (bad){ console.log(bad + ' FAILED'); process.exit(1); }
+  console.log(ran + ' recipe import tests pass');
+})();

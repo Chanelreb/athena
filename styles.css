@@ -4645,6 +4645,19 @@
   #soft-app .ml-days button:disabled { opacity: .35; cursor: default; } #soft-app .ml-days small { display: block; font-size: 11.5px; } #soft-app .ml-days b { font: var(--hw, 400) 18px var(--serif); }
   #soft-app .ml-ing { margin: 0; padding: 0; list-style: none; columns: 2; column-gap: 20px; font-size: 14.5px; } #soft-app .ml-ing li { padding: 4px 0; break-inside: avoid; }
   #soft-app .ml-how { white-space: pre-line; font-size: 14.5px; line-height: 1.55; margin: 0 0 14px; }
+  #soft-app .ml-steps { margin: 0 0 14px; padding-left: 22px; font-size: 14.5px; line-height: 1.55; } #soft-app .ml-steps li { padding: 0 0 8px 4px; overflow-wrap: anywhere; } #soft-app .ml-steps li::marker { color: var(--live); font-weight: 600; }
+  #soft-app .ml-part { font: 600 14px system-ui, sans-serif; margin: 4px 0 8px; }
+  #soft-app .ml-src { margin: 0 0 14px; font-size: 14px; } #soft-app .ml-src a { color: var(--live); }
+  #soft-app .ml-hero.photo { padding: 0; height: 230px; overflow: hidden; } #soft-app .ml-hero.photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  #soft-app .ml-two { display: flex; flex-wrap: wrap; gap: 8px; }
+  #soft-app .ml-two :is(.go, .ghost) { min-height: 42px; padding: 0 16px; border-radius: calc(12px * var(--r, 1)); font: inherit; font-size: 14.5px; cursor: pointer; }
+  #soft-app .ml-two .go { border: 0; background: var(--live); color: var(--on-live); font-weight: 600; } #soft-app .ml-two .ghost { border: 1px solid var(--line); background: none; color: var(--text); }
+  #soft-app .ml-hint { margin: 0 0 14px; color: var(--dim); font-size: 14px; line-height: 1.5; }
+  #soft-app .ml-shots { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 4px 0 12px; }
+  #soft-app .ml-shots > span { position: relative; } #soft-app .ml-shots img { display: block; width: 64px; height: 84px; object-fit: cover; border-radius: calc(10px * var(--r, 1)); border: 1px solid var(--line); }
+  #soft-app .ml-shots > span button { position: absolute; top: -8px; right: -8px; width: 26px; height: 26px; border-radius: 50%; border: 1px solid rgba(0,0,0,.25); background: #fff; color: #222; padding: 0; font-size: 16px; line-height: 1; cursor: pointer; }
+  #soft-app .ml-shots .ghost { min-height: 42px; padding: 0 14px; border-radius: calc(12px * var(--r, 1)); border: 1px dashed var(--line); background: none; color: var(--text); font: inherit; font-size: 14px; cursor: pointer; }
+  #soft-app .ml-busy { margin: 0 0 12px; font-size: 14px; color: var(--live); }
   #soft-app .ml-edit .two > label > span { display: block; margin-bottom: 6px; font-size: 12.5px; color: var(--dim); }
   #soft-app .ml-top { margin-bottom: 14px; display: flex; gap: 16px; align-items: flex-start; } #soft-app .ml-top > div:last-child { flex: 1; min-width: 0; } #soft-app .ml-pick { width: 108px; flex: 0 0 auto; padding-top: 14px; }
   #soft-app .ml-edit :is(input, textarea):not([type="checkbox"]) { font-size: 16px; }

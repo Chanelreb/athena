@@ -17,7 +17,7 @@
   // KEEP IN STEP WITH version.json. The running copy compares itself against
   // that file on the server, so if the two drift the check either never fires
   // or fires forever. Both change together, every release.
-  const BUILD = '2027-01-01.8';
+  const BUILD = '2027-01-01.9';
 
   // --- Supabase client & auth ---------------------------------------------
   // The publishable key is public by design; row-level security is what keeps
@@ -5483,6 +5483,8 @@
     // The bridge from the shelf to the day. Nothing here touches the note: a
     // note you acted on is often still worth keeping, and quietly consuming it
     // would be a nasty surprise.
+    if (!roomIn() && ((n.images || []).length || /https?:\/\//.test((n.title || '') + ' ' + (n.body || '')) || (n.body || '').length > 120))
+      h += '<div class="ne-row make"><button class="ghost" data-noterecipe="' + n.id + '">Make it a recipe</button></div>';
     const willMake = noteToTasks(n).length;
     if (willMake || noteHeadline(n))
       h += '<div class="ne-row make">'+
@@ -10847,6 +10849,7 @@
   }
 
   let mealCat = '', mealShift = 0, mealAim = null, mealOpen = null, mealEdit = null, mealErr = '';
+  let mealGet = null;        // { words, shots, busy, err } while a recipe is being brought in
   let md = null;                 // a plate being carried
   function meals(){
     const D = RS(), m = D.meals || (D.meals = {});
@@ -11011,18 +11014,30 @@
   function mealsView(now){
     const n = meals().recipes.length;
     let h = '<div class="rm-head"><div><h1>What is for <em>dinner</em></h1><p>' + (n ? 'Drag a plate onto a day, or tap a + and pick one.' : (roomIn() ? 'Our' : 'Your') + ' recipes on a shelf of their own, and a week to put them in.') + '</p></div>' +
-      '<button class="go" data-mrnew>Add a recipe</button></div>';
+      '<span class="ml-two"><button class="go" data-mgopen>From a link or photo</button><button class="ghost" data-mrnew>Type one in</button></span></div>';
     if (n) return h + mealTrayHTML() + mealWeekHTML(now);
     return h + '<section class="hm-card butter ml-first"><div class="ml-fan">' + ['curry', 'fish', 'bolognese', 'tart', 'oats'].map((k, i) => '<img alt="" src="' + plateURL(k) + '" style="--i:' + i + '">').join('') + '</div>' +
       '<h3>Start with a <em>dozen</em></h3><p>Twelve everyday dishes across breakfast, entrees, mains and desserts, with chicken, fish, meat and mince. Change them, bin them, or skip them and add your own.</p>' +
-      '<div class="ml-acts"><button class="go" data-mstart>Give me the dozen</button><button class="ghost" data-mrnew>I will add my own</button></div></section>';
+      '<div class="ml-acts"><button class="go" data-mstart>Give me the dozen</button><button class="ghost" data-mgopen>From a link or photo</button><button class="ghost" data-mrnew>I will add my own</button></div></section>';
   }
 
   /* ---- one recipe ---- */
+  // One step to a line. A line ending in a colon is the name of a part.
+  function mealHowHTML(how){
+    const lines = String(how).split('\n').map(x => x.trim()).filter(Boolean);
+    if (lines.length < 2) return '<p class="ml-how">' + esc(how) + '</p>';
+    let h = '', open = false;
+    lines.forEach(l => {
+      if (/:$/.test(l) && l.length < 60){ if (open){ h += '</ol>'; open = false; } h += '<h4 class="ml-part">' + esc(l.slice(0, -1)) + '</h4>'; return; }
+      if (!open){ h += '<ol class="ml-steps">'; open = true; }
+      h += '<li>' + esc(l.replace(/^(\d{1,2}[.)]|[-\u2022*])\s+/, '')) + '</li>';
+    });
+    return h + (open ? '</ol>' : '');
+  }
   function mealOpenHTML(){
     const r = mealFind(mealOpen.id); if (!r) return '';
     const at = mealOpen.at, today = dayKey(clock()), days = mealWeek().map(dayKey);
-    let h = '<div class="modal-back" data-mxclose></div><div class="modal ml-card"><button class="ddet-x" data-mxclose aria-label="Close">\u00d7</button><div class="ml-hero" style="--t:var(--' + ['butter', 'blush', 'mint', 'lilac'][seedOf(r.id) % 4] + ')">' + plateHTML(r) + '</div>' +
+    let h = '<div class="modal-back" data-mxclose></div><div class="modal ml-card"><button class="ddet-x" data-mxclose aria-label="Close">\u00d7</button><div class="ml-hero' + (r.pic ? ' photo' : '') + '" style="--t:var(--' + ['butter', 'blush', 'mint', 'lilac'][seedOf(r.id) % 4] + ')">' + (r.pic ? picHTML({ path: r.pic, caption: r.name }) : plateHTML(r)) + '</div>' +
       '<h2>' + esc(r.name) + '</h2><p class="ml-meta">' + [r.mins ? dur(r.mins) : ''].concat(r.cats.map(mealCatName)).filter(Boolean).map(esc).join(' \u00b7 ') + '</p>';
     if (at) h += '<p class="ml-at">On for ' + slotName(at.slot).toLowerCase() + ', ' + dayWord(at.dk) + '. <button class="linkish" data-moff="' + at.dk + '|' + at.slot + '|' + r.id + '">Take it off</button></p>';
     else h += '<div class="rvbar-h">Put it on</div><div class="seg sub ml-seg">' + MEAL_SLOTS.map(s => '<button data-mxslot="' + s[0] + '"' + (s[0] === mealOpen.slot ? ' class="on"' : '') + '>' + s[1] + '</button>').join('') + '</div><div class="ml-days">' + days.map(k => {
@@ -11030,7 +11045,8 @@
       return '<button data-mxday="' + k + '"' + (k < today || has.length >= MEAL_PER || has.indexOf(r.id) >= 0 ? ' disabled' : '') + '><small>' + SD[parseDay(k).getDay()] + '</small><b>' + parseDay(k).getDate() + '</b></button>';
     }).join('') + '</div>';
     if ((r.ing || []).length) h += '<div class="rvbar-h">What it needs</div><ul class="ml-ing">' + r.ing.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>';
-    if (r.how) h += '<div class="rvbar-h">How</div><p class="ml-how">' + esc(r.how) + '</p>';
+    if (r.how) h += '<div class="rvbar-h">How</div>' + mealHowHTML(r.how);
+    if (linkOf(r.url)) h += '<p class="ml-src"><a href="' + esc(linkOf(r.url)) + '" target="_blank" rel="noopener noreferrer">Open the original</a></p>';
     return h + '<div class="modal-actions"><button class="ghost" data-mredit="' + r.id + '">Change it</button><span style="flex:1"></span><button class="go" data-mxclose>Close</button></div></div>';
   }
 
@@ -11045,8 +11061,9 @@
     const e = mealEdit; if (!e) return;
     e.name = String(fieldVal('mr_name', e.name)).slice(0, 80);
     e.mins = Math.max(0, Math.min(1440, Math.round(+fieldVal('mr_mins', e.mins) || 0)));
-    e.ing = String(fieldVal('mr_ing', e.ing.join('\n'))).split('\n').map(x => x.trim().slice(0, 80)).filter(Boolean).slice(0, 60);
-    e.how = String(fieldVal('mr_how', e.how)).slice(0, 4000);
+    e.ing = String(fieldVal('mr_ing', e.ing.join('\n'))).split('\n').map(x => x.trim().slice(0, 160)).filter(Boolean).slice(0, 60);
+    e.how = String(fieldVal('mr_how', e.how)).slice(0, 6000);
+    e.url = String(fieldVal('mr_url', e.url || '')).trim().slice(0, 600);
   }
   function mealEditHTML(){
     const e = mealEdit, art = e.art || artFor(e.name, e.cats);
@@ -11058,7 +11075,8 @@
       '<div class="fld"><span>Categories</span><div class="ml-cats">' + mealCats().map(c => '<button class="' + (e.cats.indexOf(c[0]) >= 0 ? 'on' : '') + '" data-mrcat="' + esc(c[0]) + '" aria-pressed="' + (e.cats.indexOf(c[0]) >= 0) + '">' + esc(c[1]) + '</button>').join('') + '</div>' +
         '<div class="ml-newcat"><input id="mr_cat" type="text" maxlength="24" autocomplete="off" placeholder="Your own, like slow cooker" aria-label="A category of your own"><button class="ghost" data-mrcatadd>Add</button></div></div>' +
       '<label class="fld"><span>What it needs, one to a line</span><textarea id="mr_ing" rows="5">' + esc(e.ing.join('\n')) + '</textarea></label>' +
-      '<label class="fld"><span>How you make it</span><textarea id="mr_how" rows="4" placeholder="Paste it, or leave it empty">' + esc(e.how) + '</textarea></label>' +
+      '<label class="fld"><span>How you make it</span><textarea id="mr_how" rows="4" placeholder="One step to a line, or leave it empty">' + esc(e.how) + '</textarea></label>' +
+      '<label class="fld"><span>Where it came from, if it was somewhere</span><input id="mr_url" type="url" maxlength="600" autocomplete="off" placeholder="A link" value="' + esc(e.url || '') + '"></label>' +
       (mealErr ? '<p class="ai-error">' + esc(mealErr) + '</p>' : '') +
       '<div class="modal-actions">' + (e.id ? '<button class="del" data-mrdel>Delete</button>' : '') + '<span style="flex:1"></span><button class="ghost" data-mrcancel>Cancel</button><button class="go" data-mrsave>Save</button></div></div>';
   }
@@ -11071,7 +11089,7 @@
     mealSync(); const e = mealEdit, m = meals();
     if (!e.name.trim()){ mealErr = 'What is it called?'; render(); return; }
     if (!e.id && m.recipes.length >= MEAL_MAX){ mealErr = 'That is ' + MEAL_MAX + ' recipes, which is as many as Athena holds.'; render(); return; }
-    const rec = { id: e.id || 'mr_' + uid8(), name: e.name.trim(), cats: e.cats, mins: e.mins, art: e.art || '', pic: e.pic || '', ing: e.ing, how: e.how.trim() };
+    const rec = { id: e.id || 'mr_' + uid8(), name: e.name.trim(), cats: e.cats, mins: e.mins, art: e.art || '', pic: e.pic || '', ing: e.ing, how: e.how.trim(), url: linkOf(e.url) };
     const at = m.recipes.findIndex(r => r.id === rec.id);
     if (at >= 0) m.recipes[at] = rec; else m.recipes.push(rec);
     if (e.was && e.was !== rec.pic) picDrop(e.was);
@@ -11085,6 +11103,136 @@
     Object.keys(meals().plan).forEach(k => MEAL_SLOTS.forEach(s => { if ((meals().plan[k] || {})[s[0]]) mealSet(k, s[0], mealsOn(k, s[0])); }));
     mealEdit = null; clearModalDrafts(); save(); render();
     if (r.pic) picDrop(r.pic, () => meals().recipes.some(x => x.pic === r.pic));
+  }
+
+  /* ---- bringing one in ----
+     A link, the words, or pictures of it. api/recipe.js reads it, and what
+     comes back is laid out in the ordinary editor to be checked before it is
+     kept. Nothing is saved until they press Save. */
+  const MG_SHOTS = 3;
+  const SOCIAL_RE = /^https?:\/\/([\w-]+\.)*(instagram\.com|tiktok\.com|facebook\.com|fb\.watch)\//i;
+  const socialWord = link => { const m = SOCIAL_RE.exec(link + '/'); return !m ? '' : /instagram/i.test(m[2]) ? 'Instagram' : /tiktok/i.test(m[2]) ? 'TikTok' : 'Facebook'; };
+  const linkIn = words => { const m = /https?:\/\/[^\s<>"']+/i.exec(words); if (m) return m[0].replace(/[),.]+$/, ''); const one = words.trim(); return /\s/.test(one) ? '' : linkOf(one); };
+
+  /* What to ask for, given what they put in. A lone link is fetched; anything
+     with real words or pictures is read as it stands, link kept alongside. */
+  function recipeAsk(words, shots){
+    const all = String(words || '').trim(), link = linkIn(all);
+    const rest = link ? all.split(link).join('').replace(/^\s*https?:\/\/\s*/i, '').trim() : all;
+    if (!all && !shots.length) return { err: 'Paste a link or the recipe, or add a screenshot.' };
+    if (shots.length) return { body: { images: shots, text: rest, url: link } };
+    const app = socialWord(link);
+    if (app) return rest.length < 60 ? { err: app + ' will not let other apps read a post. Keep the link there, and add the caption underneath it or a screenshot of it.' } : { body: { text: rest, url: link } };
+    if (link && rest.length < 200) return { body: { url: link } };
+    return { body: { text: all, url: link } };
+  }
+
+  function mgOpen(words){
+    clearModalDrafts(); mealOpen = null; mealAim = null; mealErr = '';
+    mealGet = { words: words || '', shots: [], busy: '', err: '' };
+    render();
+  }
+  function mgSync(){ if (mealGet) mealGet.words = String(fieldVal('mg_words', mealGet.words)).slice(0, 12000); }
+  function mgClose(){ mealGet = null; clearModalDrafts(); render(); }
+  function mealGetHTML(){
+    const g = mealGet;
+    return '<div class="modal-back"></div><div class="modal ml-edit ml-get"><div class="modal-h">Bring a recipe in</div>' +
+      '<p class="ml-hint">Paste a link from a recipe website, or the words from anywhere. For Instagram, paste the link and the caption, or add a screenshot.</p>' +
+      '<label class="fld"><span>Link or words</span><textarea id="mg_words" rows="4" placeholder="https://"' + (g.busy ? ' disabled' : '') + '>' + esc(g.words) + '</textarea></label>' +
+      '<div class="ml-shots">' + g.shots.map((x, i) => '<span><img alt="Screenshot ' + (i + 1) + '" src="' + x.show + '"><button data-mgdrop="' + i + '" aria-label="Take this one out">\u00d7</button></span>').join('') +
+        (g.shots.length < MG_SHOTS ? '<button class="ghost" data-mgshot' + (g.busy ? ' disabled' : '') + '>+ Screenshot or photo</button>' : '') + '</div>' +
+      (g.err ? '<p class="ai-error">' + esc(g.err) + '</p>' : '') +
+      (g.busy ? '<p class="ml-busy" role="status">' + esc(g.busy) + '</p>' : '') +
+      '<div class="modal-actions"><span style="flex:1"></span><button class="ghost" data-mgcancel>Cancel</button><button class="go" data-mggo' + (g.busy ? ' disabled' : '') + '>Bring it in</button></div></div>';
+  }
+
+  async function mgShotAdd(files){
+    const g = mealGet; if (!g) return;
+    mgSync(); g.err = '';
+    for (const f of files.slice(0, MG_SHOTS - g.shots.length)){
+      try {
+        const small = await shrinkImage(f), data = await b64(small.blob);
+        if (mealGet !== g || g.shots.length >= MG_SHOTS) return;
+        g.shots.push({ data: data, media: 'image/jpeg', blob: small.blob, show: 'data:image/jpeg;base64,' + data });
+      } catch (err){ g.err = photoProblem(err).plain || 'That picture could not be read.'; }
+    }
+    if (mealGet === g) render();
+  }
+
+  // The food, cut out of a screenshot, when the reader found it there.
+  function cutOut(blob, box){
+    return new Promise(resolve => {
+      if (!box || !(box.w >= 20 && box.h >= 15 && box.x >= 0 && box.y >= 0 && box.x + box.w <= 101 && box.y + box.h <= 101)) return resolve(null);
+      const url = URL.createObjectURL(blob), im = new Image();
+      im.onload = () => {
+        URL.revokeObjectURL(url);
+        const cv = document.createElement('canvas');
+        cv.width = Math.max(1, Math.round(im.width * box.w / 100)); cv.height = Math.max(1, Math.round(im.height * box.h / 100));
+        cv.getContext('2d').drawImage(im, im.width * box.x / 100, im.height * box.y / 100, cv.width, cv.height, 0, 0, cv.width, cv.height);
+        cv.toBlob(b => resolve(b), 'image/jpeg', IMG_QUALITY);
+      };
+      im.onerror = () => { URL.revokeObjectURL(url); resolve(null); };
+      im.src = url;
+    });
+  }
+  const blobFrom = x => new Blob([Uint8Array.from(atob(x.data), c => c.charCodeAt(0))], { type: x.media });
+
+  // Puts the picture on the recipe being looked over, if it still is.
+  async function mgPicture(e, source){
+    if (!source) return;
+    picBusy = 'Putting the picture up\u2026'; render();
+    try {
+      const small = await shrinkImage(source), path = (roomIn() ? 'house/' + houseId : session.user.id + '/meal') + '/pc_' + uid8() + '.jpg';
+      const { error } = await sb.storage.from('note-images').upload(path, small.blob, { contentType: 'image/jpeg', upsert: false });
+      if (error) throw error;
+      if (mealEdit !== e || e.pic) picDrop(path);
+      else { mealSync(); e.pic = path; }
+    } catch (err){ if (mealEdit === e) picErr = 'The picture would not come across. You can add your own.'; }
+    picBusy = ''; if (mealEdit === e) render();
+  }
+
+  async function mgGo(){
+    const g = mealGet; if (!g || g.busy) return;
+    mgSync();
+    const ask = recipeAsk(g.words, g.shots.map(x => ({ data: x.data, media: x.media })));
+    if (ask.err){ g.err = ask.err; render(); return; }
+    if (!cloud || !session){ g.err = 'Sign in on this device first, so Athena can read it for you.'; render(); return; }
+    g.err = ''; g.busy = ask.body.images ? 'Reading your pictures\u2026' : ask.body.text ? 'Reading it\u2026' : 'Fetching it\u2026'; render();
+    let j = {}, ok = false;
+    try {
+      const { data: sess } = await sb.auth.getSession();
+      const token = sess && sess.session ? sess.session.access_token : '';
+      const r = await fetch(api('recipe'), { method: 'POST', headers: { 'content-type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify(ask.body) });
+      ok = r.ok;
+      try { j = await r.json(); } catch (_){}
+    } catch (_){ j = { error: 'No connection just now. Try again in a moment.' }; }
+    if (mealGet !== g) return;                // they gave up waiting
+    g.busy = '';
+    if (!ok || !j.recipe){ g.err = j.error || 'That did not work. Try again in a moment.'; render(); return; }
+    const got = j.recipe, shot = g.shots[0];
+    mealGet = null; clearModalDrafts(); mealErr = ''; picErr = '';
+    const e = mealEdit = { id: '', name: String(got.name || ''), cats: (got.cats || []).filter(c => mealCatName(c)), mins: got.mins || 0, art: '', pic: '',
+      ing: (got.ing || []).map(String), how: String(got.how || ''), url: linkOf(got.url), was: '' };
+    render();
+    await mgPicture(e, j.image ? blobFrom(j.image) : shot ? await cutOut(shot.blob, j.photo) : null);
+  }
+
+  /* A note that is really a recipe, usually because it arrived through the
+     phone's share button. Its words and pictures are carried across; the note
+     itself is left where it was. */
+  async function mealFromNote(n){
+    const head = (n.title || '').trim(), body = (n.body || '').trim();
+    view = 'meals';
+    mgOpen([body.indexOf(head) >= 0 ? '' : head, body].filter(Boolean).join('\n'));
+    const g = mealGet, pics = (n.images || []).slice(0, MG_SHOTS);
+    if (!pics.length || !cloud || !session) return;
+    g.busy = 'Bringing the pictures across\u2026'; render();
+    const files = [];
+    for (const p of pics){
+      try { const { data } = await sb.storage.from('note-images').download(p.path); if (data) files.push(data); } catch (_){}
+    }
+    if (mealGet !== g) return;
+    g.busy = ''; await mgShotAdd(files); if (mealGet === g) render();
   }
 
   /* ---- carrying one ----
@@ -13335,6 +13483,7 @@
     '<input id="askfile" type="file" accept="image/*" hidden>' +
     '<input id="visionfile" type="file" accept="image/*" multiple hidden>' +
     '<input id="picfile" type="file" accept="image/*" hidden>' +
+    '<input id="mgfile" type="file" accept="image/*" multiple hidden>' +
     '<input id="shotfile" type="file" accept="image/*" multiple hidden>';
 
   function bottomBarHTML(){
@@ -13971,6 +14120,12 @@
         visionAdd(picked);
         return;
       }
+      if (e.target && e.target.id === 'mgfile'){
+        const picked = Array.prototype.slice.call(e.target.files || []);
+        e.target.value = '';
+        mgShotAdd(picked);
+        return;
+      }
       if (e.target && e.target.id === 'askfile'){
         const f = e.target.files && e.target.files[0];
         e.target.value = '';          // so the same picture twice still fires
@@ -14443,7 +14598,7 @@
   const MODAL_IDS = ['e_title','e_note','e_cat','e_allday','e_start','e_end','e_repeat','e_date','e_monthday','s_name',
     'te_title','te_note','te_cat','te_prio','te_rep','te_due','te_when','te_mins','te_at','te_monthday','tk_when','tk_mins',
     'ne_title','ne_body','ne_area','he_cat','ne_tag','ne_newfolder','ne_newin','ne_newitem','rk_edit','wr_head','s_tz','s_voicename','s_wxplace',
-    'mr_name','mr_mins','mr_cat','mr_ing','mr_how','sh_title','sh_by','sh_link','sh_pages','sh_at','sh_note',
+    'mr_name','mr_mins','mr_cat','mr_ing','mr_how','mr_url','mg_words','sh_title','sh_by','sh_link','sh_pages','sh_at','sh_note',
     'tr_to','tr_from','tr_start','tr_end','tr_budget','ml_t','ml_n','ml_every','ml_next','ml_have','ml_goal'];
   const clearModalDrafts = () => { MODAL_IDS.forEach(clearDraft); tagDraft = ''; newFolder = null; };
 
@@ -15393,7 +15548,7 @@
 
   /* ---- walking in and out of one ---- */
   function roomShut(){
-    cdEdit = null; famEdit = null; mealEdit = null; mealOpen = null; tripEdit = null;
+    cdEdit = null; famEdit = null; mealEdit = null; mealOpen = null; mealGet = null; tripEdit = null;
     mealAim = null; mealErr = ''; mealShift = 0; famShift = 0; tripOpen = ''; tripDay = '';
     famErr = ''; cdErr = ''; tripErr = ''; picErr = '';
     if (undoState && undoState.house){ undoState = null; clearTimeout(undoTimer); }
@@ -15544,6 +15699,7 @@
     if (famEdit) out += familyEditorHTML();
     if (mealOpen) out += mealOpenHTML();
     if (mealEdit) out += mealEditHTML();
+    if (mealGet) out += mealGetHTML();
     if (tripEdit) out += tripEditHTML();
     return out + (houseSheet ? houseSheetHTML() : '') + '<input id="picfile" type="file" accept="image/*" hidden>';
   }
@@ -15810,6 +15966,7 @@
     if (famEdit) h += familyEditorHTML();
     if (mealOpen) h += mealOpenHTML();
     if (mealEdit) h += mealEditHTML();
+    if (mealGet) h += mealGetHTML();
     if (shelfOpen) h += shelfOpenHTML();
     if (shelfEdit) h += shelfEditHTML();
     if (tripEdit) h += tripEditHTML();
@@ -19265,6 +19422,11 @@
       arriving = true; save(); render(); return;
     }
     if (t('[data-mrnew]')){ mealEditOpen(''); return; }
+    if (t('[data-mgopen]')){ mgOpen(''); return; }
+    if (t('[data-mgcancel]')){ mgClose(); return; }
+    if (t('[data-mggo]')){ mgGo(); return; }
+    if (t('[data-mgshot]')){ mgSync(); const f = document.getElementById('mgfile'); if (f) f.click(); return; }
+    if ((m = t('[data-mgdrop]'))){ mgSync(); mealGet.shots.splice(+m.dataset.mgdrop, 1); render(); return; }
     if ((m = t('[data-mredit]'))){ mealEditOpen(m.dataset.mredit); return; }
     if ((m = t('[data-mart]'))){
       mealSync(); mealEdit.art = m.dataset.mart; if (mealEdit.pic && mealEdit.pic !== mealEdit.was) picDrop(mealEdit.pic); mealEdit.pic = '';
@@ -19854,6 +20016,12 @@
       else if (n) touchNote(n);
       noteEdit = null; imgError = ''; clearModalDrafts(); save(); render(); return;
     }
+    if (t('[data-noterecipe]')){
+      noteSync();
+      const n = noteEdit; if (!n) return;
+      touchNote(n); noteEdit = null; imgError = ''; clearModalDrafts(); save();
+      mealFromNote(n); return;
+    }
     if (t('[data-notecancel]')){
       const n = noteEdit;
       if (safeToDrop(n)) S.notes = notesAll().filter(x => x.id !== n.id);
@@ -20420,6 +20588,7 @@
     if (e.key === 'Enter' && e.target.id === 'fd_name'){ e.preventDefault(); const b = app.querySelector('[data-foldersave]'); if (b) b.click(); return; }
     if (e.key === 'Enter' && e.target.id === 'ne_newfolder'){ e.preventDefault(); const b = app.querySelector('[data-foldermake]'); if (b) b.click(); return; }
     if (e.key === 'Enter' && e.target.id === 'ar_subname'){ e.preventDefault(); subSave(); return; }
+    if (e.key === 'Escape' && mealGet){ mgClose(); return; }
     if (e.key === 'Escape' && mealEdit){ mealEditClose(); return; }
     if (e.key === 'Escape' && mealOpen){ mealOpen = null; render(); return; }
     if (e.key === 'Escape' && mealAim){ mealAim = null; render(); return; }
@@ -20684,7 +20853,7 @@
 
   function userBusy(){
     const ae = document.activeElement;
-    return !!(houseSheet || houseKnock || (homeEdit && view === 'home') || md || mealEdit || shelfEdit || shelfOpen || tripEdit || mnEdit || lwEdit || roomLook || editing || settingsOpen || aiOpen || goalAI || ob || taskEdit || napFor || visWords || subName || areaMove || af || tidy || folderEdit || noteEdit || habEdit || restoring || searchOpen || tomorrowOpen || !!askChanges || !!sitting || !!morning ||
+    return !!(houseSheet || houseKnock || (homeEdit && view === 'home') || md || mealGet || mealEdit || shelfEdit || shelfOpen || tripEdit || mnEdit || lwEdit || roomLook || editing || settingsOpen || aiOpen || goalAI || ob || taskEdit || napFor || visWords || subName || areaMove || af || tidy || folderEdit || noteEdit || habEdit || restoring || searchOpen || tomorrowOpen || !!askChanges || !!sitting || !!morning ||
       (ae && (ae.tagName === 'INPUT' || ae.tagName === 'SELECT' || ae.tagName === 'TEXTAREA')));
   }
   function applyUpdate(tries){

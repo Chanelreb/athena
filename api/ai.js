@@ -30,15 +30,15 @@ import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
    Haiku 4.5 supports structured outputs, which is what keeps the reply the right
    shape, but it does not accept `effort`. That is a 400, not a polite ignore,
    so the field is only sent to models that take it. */
-const MODEL = process.env.ATHENA_MODEL || 'claude-haiku-4-5-20251001';
+export const MODEL = process.env.ATHENA_MODEL || 'claude-haiku-4-5-20251001';
 /* Reading a photograph is the one job here where being wrong costs money, so
    it does not share the cheap model with everything else. */
-const READ_MODEL = process.env.ATHENA_READ_MODEL || 'claude-opus-5-5';
-const READ_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+export const READ_MODEL = process.env.ATHENA_READ_MODEL || 'claude-opus-5-5';
+export const READ_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 // Base64 is about a third bigger than the file. The browser shrinks a photo
 // before sending, so anything past this is not a photo of a bill.
-const READ_MAX = 5 * 1024 * 1024;
-const EFFORT_OK = /^claude-(opus-(5|4-8|4-7|4-6|4-5)|sonnet-(5|4-6)|fable-5|mythos-5)/;
+export const READ_MAX = 5 * 1024 * 1024;
+export const EFFORT_OK = /^claude-(opus-(5|4-8|4-7|4-6|4-5)|sonnet-(5|4-6)|fable-5|mythos-5)/;
 
 const SUPABASE_URL = process.env.SUPABASE_URL || 'https://ubtumwzsaqcjxegklirp.supabase.co';
 const SUPABASE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_RO1Hl4ZETOTScUPvs0nD4w_xUdoYSLR';
@@ -255,7 +255,7 @@ export function goalSchema(cats){
   });
 }
 
-async function signedInUser(req){
+export async function signedInUser(req){
   const auth = req.headers.authorization || '';
   const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
   if (!token) return null;
@@ -276,9 +276,9 @@ async function signedInUser(req){
    has not been run yet, or cannot be reached, the request goes ahead: a limit
    that breaks the assistant is worse than no limit. */
 const DAILY = Number(process.env.ATHENA_AI_DAILY) || 30;
-const PICTURE_COST = 5;
+export const PICTURE_COST = 5;
 
-async function withinDailyLimit(req, cost){
+export async function withinDailyLimit(req, cost){
   try {
     const r = await fetch(SUPABASE_URL + '/rest/v1/rpc/use_ai', {
       method: 'POST',
