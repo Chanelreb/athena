@@ -17,7 +17,7 @@
   // KEEP IN STEP WITH version.json. The running copy compares itself against
   // that file on the server, so if the two drift the check either never fires
   // or fires forever. Both change together, every release.
-  const BUILD = '2027-01-01.5';
+  const BUILD = '2027-01-01.6';
 
   // --- Supabase client & auth ---------------------------------------------
   // The publishable key is public by design; row-level security is what keeps
@@ -11805,7 +11805,7 @@
     .sort((p, q) => (q.pinned ? 1 : 0) - (p.pinned ? 1 : 0) || String(q.updatedAt).localeCompare(String(p.updatedAt)));
   // Which room's lists belong at the foot of this screen, if any.
   const listsFor = () => view === 'family' || view === 'meals' ? 'family'
-    : view === 'grow' ? (growMode === 'goals' && openGoal ? '' : 'you')
+    : view === 'grow' ? (growMode === 'goals' ? '' : 'you')
     : view === 'travel' ? (tripOpen ? '' : 'travel')
     : view === 'countdowns' || view === 'money' ? view : '';
   const ROOM_SHOWS = 6;

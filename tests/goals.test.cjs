@@ -53,5 +53,7 @@ ok('removing a goal lets its own photo go, once undo has had its chance', /picLe
 ok('the board says which goal a photo is for', /vtLineHTML\(p\) \+ goalLinksHTML\(p\)/.test(app), true);
 ok('a photo can be given to a goal from the board', /goalChipsHTML\(p\) \+ vtPickHTML\(p\)/.test(app), true);
 
+ok('goals has no task or note boxes under it, the other tabs still do', /view === 'grow' \? \(growMode === 'goals' \? '' : 'you'\)/.test(app), true);
+
 if (bad){ console.log(bad + ' FAILED'); process.exit(1); }
 console.log(ran + ' goal tests pass');
