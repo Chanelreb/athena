@@ -17,7 +17,7 @@
   // KEEP IN STEP WITH version.json. The running copy compares itself against
   // that file on the server, so if the two drift the check either never fires
   // or fires forever. Both change together, every release.
-  const BUILD = '2027-01-01.9';
+  const BUILD = '2027-01-01.10';
 
   // --- Supabase client & auth ---------------------------------------------
   // The publishable key is public by design; row-level security is what keeps
@@ -11132,7 +11132,7 @@
     mealGet = { words: words || '', shots: [], busy: '', err: '' };
     render();
   }
-  function mgSync(){ if (mealGet) mealGet.words = String(fieldVal('mg_words', mealGet.words)).slice(0, 12000); }
+  function mgSync(){ if (mealGet) mealGet.words = String(fieldVal('mg_words', mealGet.words)).slice(0, 40000); }
   function mgClose(){ mealGet = null; clearModalDrafts(); render(); }
   function mealGetHTML(){
     const g = mealGet;

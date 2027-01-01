@@ -51,6 +51,9 @@ ok('one line stays a sentence', c.mealHowHTML('Toast it'), '<p class="ml-how">To
   ok('nobody unsigned can use it', api.indexOf('signedInUser(req)') > 0 && api.indexOf('signedInUser(req)') < api.indexOf('await get('), true);
   ok('every reading counts against the day', (api.match(/await read\(/g) || []).length, (api.match(/await allowed\(/g) || []).length);
 
+  ok('a whole copied page gets through to the reader', [/mg_words', mealGet\.words\)\)\.slice\(0, 40000\)/.test(app), /body\.text \|\| ''\)\.trim\(\)\.slice\(0, 40000\)/.test(api)], [true, true]);
+  ok('a refusal says what to do instead', /status \(401\|403/.test(api) && /copy the whole page/.test(api), true);
+
   if (bad){ console.log(bad + ' FAILED'); process.exit(1); }
   console.log(ran + ' recipe import tests pass');
 })();

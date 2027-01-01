@@ -49,6 +49,15 @@ async function read(content, model){
   return { recipe, photo: { x: out.photo_x, y: out.photo_y, w: out.photo_w, h: out.photo_h } };
 }
 
+// Said so that the next thing to try is obvious. Some sites turn away anything
+// that is not a person's browser; Athena does not pretend to be one.
+export function whyNot(e){
+  const m = String((e && e.message) || '');
+  if (m === 'status 404' || m === 'status 410') return 'There is no page at that link any more. Check it and try again.';
+  const round = ' Open it yourself, copy the whole page, and paste it under the link here. On a computer that is Ctrl+A, then Ctrl+C. A screenshot works too.';
+  return (/^status (401|403|406|429|503)$/.test(m) ? 'That site keeps apps like Athena out.' : 'Athena could not open that page.') + round;
+}
+
 export default async function handler(req, res){
   const no = (status, error) => res.status(status).json({ error });
   if (req.method !== 'POST') return no(405, 'Use POST.');
@@ -57,7 +66,7 @@ export default async function handler(req, res){
   if (typeof body === 'string'){ try { body = JSON.parse(body); } catch (_){ body = {}; } }
   body = body || {};
   const url = String(body.url || '').trim().slice(0, 600);
-  const text = String(body.text || '').trim().slice(0, 12000);
+  const text = String(body.text || '').trim().slice(0, 40000);   // a whole page, copied, runs to twenty thousand
   const images = (Array.isArray(body.images) ? body.images : []).slice(0, 3)
     .map(x => ({ data: String((x && x.data) || ''), media: String((x && x.media) || '') }));
 
@@ -100,7 +109,7 @@ export default async function handler(req, res){
     if (social) return no(422, social + ' will not let other apps read a post. Add the caption, or a screenshot of it.');
     let page;
     try { page = await get(url, { max: 4 * 1024 * 1024, cut: true, accept: 'text/html,application/xhtml+xml' }); }
-    catch (_){ return no(422, 'That site would not let Athena in. Copy the recipe, or take a screenshot of it, and add that instead.'); }
+    catch (e){ return no(422, whyNot(e)); }
     source.url = page.url; source.site = siteName(page.url);
     const html = page.body.toString('utf8');
 
