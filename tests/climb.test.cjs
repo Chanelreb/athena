@@ -66,7 +66,7 @@ ok('and never says behind', /behind the path|You are behind/.test(A), false);
 
 // ---- the top, once ----
 ok('reaching the summit is a function', /function maybeSummit\(g, now\)/.test(A), true);
-ok('that fires once per goal', /if \(!g \|\| g\.summitAt\) return;/.test(A), true);
+ok('that fires once per goal', /if \(g\.summitAt\) return;/.test(A), true);
 ok('through the celebration the day already has', /celebrate = 'Summit\. ' \+ g\.title \+ ', done\.';/.test(A), true);
 ok('with its own sound', /kind === 'summit'/.test(A), true);
 ok('a milestone plants a flag', /markJustDone\(mid, 'flag'\); maybeSummit\(g, now\);/.test(A), true);

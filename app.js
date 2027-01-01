@@ -17,7 +17,7 @@
   // KEEP IN STEP WITH version.json. The running copy compares itself against
   // that file on the server, so if the two drift the check either never fires
   // or fires forever. Both change together, every release.
-  const BUILD = '2027-01-01.3';
+  const BUILD = '2027-01-01.4';
 
   // --- Supabase client & auth ---------------------------------------------
   // The publishable key is public by design; row-level security is what keeps
@@ -5662,12 +5662,41 @@
   const goalMs = g => (g.milestones || []).slice()
     .sort((a, b) => String(a.by || '9999-99-99').localeCompare(String(b.by || '9999-99-99')));
   const goalTasks = g => (S.tasks || []).filter(tk => tk.goal === g.id);
-  // A measure only counts if it has somewhere to get to.
+  // A measure only counts if it has somewhere to get to. Nought is somewhere:
+  // a card paid off. Only a blank means there is no number.
   const measureOf = g => {
-    const m = g.measure;
-    if (!m || !+m.target) return null;
-    return { label: m.label || 'Progress', unit: m.unit || '', start: +m.start || 0, target: +m.target };
+    const m = g.measure, num = v => v !== '' && v != null && isFinite(+v);
+    if (!m || !num(m.target)) return null;
+    // Where it started, as typed. Left blank, a first reading above the target
+    // means the number is on its way down from there.
+    const typed = num(m.start) && (+m.start !== 0 || !!m.typed);
+    const log = g.log || [], first = log.length ? +log[0].v : 0;
+    return { label: m.label || 'Progress', unit: m.unit || '', target: +m.target,
+      start: typed ? +m.start : first > +m.target ? first : 0, typed: typed };
   };
+  // "9 of 21 km" going up; "3,000 now, aiming for 1,000" coming down.
+  const measureSay = g => {
+    const m = measureOf(g), u = m.unit ? ' ' + m.unit : '';
+    if (!(g.log || []).length && !m.typed) return 'Aiming for ' + fmtNum(m.target) + u;
+    return m.target < m.start ? fmtNum(goalValue(g)) + u + ' now, aiming for ' + fmtNum(m.target) + u
+      : fmtNum(goalValue(g)) + ' of ' + fmtNum(m.target) + u;
+  };
+  // What the number boxes hold, ready to keep. No target, no number.
+  function measureFrom(val, was){
+    const target = val('gmt'), start = val('gms');
+    if (target === '' || !isFinite(+target)) return null;
+    return { label: val('gml').slice(0, 60) || (was && was.label) || 'Progress', unit: val('gmu').slice(0, 16),
+      target: +target, start: start === '' ? 0 : +start, typed: start !== '' };
+  }
+  function measureBoxes(g){
+    const m = (g && g.measure) || {}, now = g && measureOf(g), at = k => g ? '_' + g.id : '';
+    const box = (id, type, say, v) => '<input id="' + id + at() + '" type="' + type + '"' + (type === 'number' ? ' step="any" inputmode="decimal"' : '') +
+      ' value="' + esc(v == null ? '' : String(v)) + '" placeholder="' + esc(say) + '" aria-label="' + esc(say) + '" autocomplete="off">';
+    return '<small class="gform-hint">A number to track, if this goal has one. It can go up or down.</small>' +
+      '<div class="frow">' + box('gml', 'text', 'What you measure', m.label) + box('gmu', 'text', 'Unit, like km', m.unit) + '</div>' +
+      '<div class="frow">' + box('gms', 'number', now && !now.typed && now.start ? 'Started at ' + fmtNum(now.start) : 'Starting at', now && now.typed ? now.start : null) +
+        box('gmt', 'number', 'Aiming for', m.target) + '</div>';
+  }
   const goalValue = g => {
     const log = g.log || [];
     if (log.length) return +log[log.length - 1].v;
@@ -5928,14 +5957,19 @@
     // visible, and on the line is the quiet default.
     const gap = m.p - m.pace;
     const mood = gap > 0.08 ? ' You are ahead of the path.' : '';
-    return '<p class="clm-next">' + line + mood + '</p>';
+    return '<p class="clm-next">' + line + (mood && m.next ? '.' : '') + mood + '</p>';
   }
 
   /* Reaching the top, once. Stored on the goal so a second look, a reload or
      an undone-and-redone milestone cannot play the summit twice. */
   function maybeSummit(g, now){
-    if (!g || g.summitAt) return;
-    if (goalPct(g, now) < 0.999) return;
+    if (!g) return;
+    if (goalPct(g, now) < 0.999){
+      // A number that comes down can go back up, and getting there again counts.
+      const m = measureOf(g); if (m && m.target < m.start) delete g.summitAt;
+      return;
+    }
+    if (g.summitAt) return;
     g.summitAt = dayKey(now);
     justDone = 'summit:' + g.id;
     celebrate = 'Summit. ' + g.title + ', done.';
@@ -5970,6 +6004,7 @@
       '<div class="grow2"><button class="mini' + (on ? ' on' : '') + '" data-step="' + g.id + ':' + st.id + '">' +
         '<span class="mark" style="' + (on ? 'background:' + col + ';border-color:' + col : '') + '"></span>' +
         '<span>' + esc(st.label) + '</span><span class="day">' + esc(freqText(st)) + '</span></button>' +
+        '<button class="linkish gp-ed" data-geopen="st:' + st.id + '" aria-label="Change ' + esc(st.label) + '">Edit</button>' +
         '<button class="del" data-delstep="' + g.id + ':' + st.id + '" aria-label="Remove step">×</button></div>' +
       '<div class="ar-strip clm-hist' + (c.per === 'day' ? '' : ' wide') + '">' +
         '<div class="ar-sl"><small>' + s.hit + ' of ' + s.of + ' ' + unit +
@@ -6019,10 +6054,53 @@
       '<span class="gc-go" aria-hidden="true">›</span></button>';
     const m = measureOf(g);
     if (m) h += '<div class="gc-meas"><span>'+esc(m.label)+'</span>'+
-      '<b>'+fmtNum(goalValue(g))+' of '+fmtNum(m.target)+(m.unit ? ' '+esc(m.unit) : '')+'</b></div>';
+      '<b>'+esc(measureSay(g))+'</b></div>';
     if (nxt) h += '<div class="gc-next"><em>Next</em>'+esc(nxt)+'</div>';
     h += timelineHTML(g, col);
     return h + '</div>';
+  }
+
+  let goalEdit = '';       // the one milestone or step being changed
+  // Opens one and shuts whatever was open, forgetting anything half typed in either.
+  const goalEditOpen = ref => {
+    [goalEdit, ref].forEach(r => ['eml', 'emd', 'esl', 'esf', 'esd', 'est'].forEach(k => clearDraft(k + '_' + r.slice(3))));
+    goalEdit = ref;
+  };
+  const editButtons = (attr, ref) => '<div class="frow"><button class="go" ' + attr + '="' + ref + '">Save</button><button class="ghostbtn" data-gecancel>Cancel</button></div>';
+  function msEditHTML(g, x){
+    return '<div class="gform gp-edit"><input id="eml_' + x.id + '" type="text" maxlength="120" value="' + esc(x.label) + '" aria-label="Milestone" autocomplete="off">' +
+      '<input id="emd_' + x.id + '" type="date" value="' + esc(x.by || '') + '" aria-label="By when">' + editButtons('data-mssave', g.id + ':' + x.id) + '</div>';
+  }
+  function stepEditHTML(g, st){
+    const opt = (v, say, on) => '<option value="' + v + '"' + (on ? ' selected' : '') + '>' + say + '</option>';
+    return '<div class="gform gp-edit"><input id="esl_' + st.id + '" type="text" maxlength="120" value="' + esc(st.label) + '" aria-label="Step" autocomplete="off">' +
+      '<div class="frow"><select id="esf_' + st.id + '" aria-label="How often">' + [['daily', 'Daily'], ['weekly', 'Weekly'], ['monthly', 'Monthly']].map(f => opt(f[0], f[1], st.freq === f[0])).join('') + '</select>' +
+        '<select id="esd_' + st.id + '" aria-label="Day">' + [1, 2, 3, 4, 5, 6, 0].map(d => opt(d, SD[d], d === (st.day == null ? 1 : st.day))).join('') + '</select>' +
+        '<input id="est_' + st.id + '" type="time" value="' + esc(st.time || '') + '" aria-label="Time"></div>' +
+      '<small class="gform-hint">Day and time are for weekly steps, which then show on your calendar. Changing how often starts its ticks afresh.</small>' +
+      editButtons('data-stsave', g.id + ':' + st.id) + '</div>';
+  }
+  function goalEditSave(kind, ref){
+    const [gid, id] = ref.split(':'), g = (S.goals || []).find(x => x.id === gid);
+    const x = g && (g[kind === 'ms' ? 'milestones' : 'steps'] || []).find(y => y.id === id); if (!x) return;
+    const val = k => ((document.getElementById(k + '_' + id) || {}).value || '').trim();
+    const label = val(kind === 'ms' ? 'eml' : 'esl'); if (label) x.label = label.slice(0, 120);
+    if (kind === 'ms') x.by = val('emd');
+    else {
+      x.freq = val('esf') || x.freq;
+      if (x.freq === 'weekly' && val('est')){ x.day = +val('esd'); x.time = val('est'); }
+      else { delete x.time; if (x.freq === 'weekly') x.day = +val('esd'); else delete x.day; }
+    }
+    goalEditOpen(''); save(); render();
+  }
+  function goalAddTask(gid){
+    const g = (S.goals || []).find(x => x.id === gid), el = document.getElementById('gk_' + gid), v = ((el && el.value) || '').trim();
+    if (!g || !v){ if (el) el.focus(); return; }
+    const due = (document.getElementById('gkd_' + gid) || {}).value || null;
+    (S.tasks || (S.tasks = [])).push({ id: 'tk_' + uid8(), title: v.slice(0, 140), note: '', cat: g.cat, sub: g.sub || null, priority: 'normal',
+      due: due, dateType: 'by', mins: null, repeat: null, at: null, createdAt: new Date().toISOString(), doneAt: null, goal: gid });
+    clearDraft('gk_' + gid); clearDraft('gkd_' + gid); save(); render();
+    const next = document.getElementById('gk_' + gid); if (next){ next.value = ''; next.focus(); }
   }
 
   function goalsView(now){
@@ -6040,7 +6118,9 @@
     (S.goals || []).forEach(g => { h += goalCardHTML(g, now); });
     h += '<h2>New goal</h2><div class="gform">'+
       '<input id="gt" type="text" placeholder="What are you building toward?" autocomplete="off">'+
-      '<div class="frow"><input id="gb" type="date"><select id="gc">'+CATOPTS+'</select></div>'+
+      '<input id="gw" type="text" maxlength="200" placeholder="Why it matters, in one line" autocomplete="off">'+
+      '<div class="frow"><input id="gb" type="date" aria-label="Finish by"><select id="gc">'+CATOPTS+'</select></div>'+
+      measureBoxes(null)+
       '<button class="go" data-addgoal>Add goal</button></div>';
     return h;
   }
@@ -6072,7 +6152,7 @@
       const v = goalValue(g), span = m.target - m.start;
       const w = span ? Math.max(0, Math.min(1, (v - m.start) / span)) * 100 : 0;
       h += '<div class="gp-meas"><div class="gp-mh"><span>'+esc(m.label)+'</span>'+
-        '<b>'+fmtNum(v)+' of '+fmtNum(m.target)+(m.unit ? ' '+esc(m.unit) : '')+'</b></div>'+
+        '<b>'+esc(measureSay(g))+'</b></div>'+
         '<div class="gmeter"><i style="width:'+w.toFixed(1)+'%;background:'+col+'"></i></div>'+
         measureSparkHTML(g, now, col)+
         '<div class="gp-log"><input id="lg_'+g.id+'" type="number" step="any" inputmode="decimal" '+
@@ -6090,12 +6170,13 @@
 
     h += '<h2>Milestones</h2>';
     if (!ms.length) h += '<p class="park-empty">None yet. A milestone is a point you can name and tick off on the way, like "3km without walking".</p>';
-    h += '<div class="mslist">' + ms.map(x =>
+    h += '<div class="mslist">' + ms.map(x => goalEdit === 'ms:' + x.id ? msEditHTML(g, x) :
       '<div class="msrow'+(x.doneAt ? ' done' : '')+(!x.doneAt && x.by && x.by < today ? ' late' : '')+'">'+
         '<button class="mstick" data-mstick="'+g.id+':'+x.id+'" aria-label="'+(x.doneAt ? 'Undo ' : 'Tick off ')+esc(x.label)+'">'+
           '<span class="mark" style="'+(x.doneAt ? 'background:'+col+';border-color:'+col : 'border-color:'+col)+'">'+TICK+'</span></button>'+
         '<span class="msl"><b>'+esc(x.label)+'</b>'+
           (x.by ? '<em>'+esc(x.doneAt ? 'done '+goalDate(x.doneAt) : goalDate(x.by))+'</em>' : '')+'</span>'+
+        '<button class="linkish gp-ed" data-geopen="ms:'+x.id+'" aria-label="Change '+esc(x.label)+'">Edit</button>'+
         '<button class="del" data-delms="'+g.id+':'+x.id+'" aria-label="Remove milestone">×</button></div>').join('') + '</div>';
     h += '<div class="gform"><input id="ml_'+g.id+'" type="text" placeholder="A point on the way" autocomplete="off">'+
       '<div class="frow"><input id="mld_'+g.id+'" type="date">'+
@@ -6103,7 +6184,7 @@
 
     h += '<h2>The steps</h2>';
     if (!steps.length) h += '<p class="park-empty">No repeating steps yet. What will you do daily, weekly or monthly to get there?</p>';
-    steps.forEach(st => { h += stepRowHTML(g, st, now, col); });
+    steps.forEach(st => { h += goalEdit === 'st:' + st.id ? stepEditHTML(g, st) : stepRowHTML(g, st, now, col); });
     h += '<div class="gform">'+
       '<input id="sl_'+g.id+'" type="text" placeholder="A step you will repeat" autocomplete="off">'+
       '<div class="frow">'+
@@ -6114,21 +6195,17 @@
       '<button class="go" data-addstep="'+g.id+'">Add step</button>'+
       '<small class="gform-hint">Day and time apply to weekly steps, which then appear on your calendar.</small></div>';
 
-    if (tasks.length){
-      h += '<h2>Tasks for this</h2><div class="tlist">'+
-        tasks.slice().sort(taskSorter(now)).map(tk => taskRow(tk, now, true)).join('')+'</div>';
-    }
+    h += '<h2>Tasks for this</h2>';
+    if (!tasks.length) h += '<p class="park-empty">Nothing yet. What is the first thing to do?</p>';
+    else h += '<div class="tlist">'+tasks.slice().sort(taskSorter(now)).map(tk => taskRow(tk, now, true)).join('')+'</div>';
+    h += '<div class="gform"><input id="gk_'+g.id+'" type="text" maxlength="140" placeholder="Something to do for this" autocomplete="off">'+
+      '<div class="frow"><input id="gkd_'+g.id+'" type="date" aria-label="Due by"><button class="go" data-goaltask="'+g.id+'">Add task</button></div></div>';
 
     h += '<h2>The goal itself</h2><div class="gform">'+
       '<input id="gt_'+g.id+'" type="text" value="'+esc(g.title)+'" autocomplete="off">'+
       '<input id="gw_'+g.id+'" type="text" value="'+esc(g.why || '')+'" placeholder="Why it matters, in one line" autocomplete="off">'+
       '<div class="frow"><input id="gb_'+g.id+'" type="date" value="'+esc(g.by || '')+'"><select id="gc_'+g.id+'">'+CATOPTS+'</select></div>'+
-      '<small class="gform-hint">A number to track, if this goal has one. Leave the target empty to go by milestones instead.</small>'+
-      '<div class="frow" style="margin-top:8px">'+
-        '<input id="gml_'+g.id+'" type="text" value="'+esc((g.measure && g.measure.label) || '')+'" placeholder="What you measure" autocomplete="off">'+
-        '<input id="gmt_'+g.id+'" type="number" step="any" value="'+esc(g.measure && g.measure.target != null ? String(g.measure.target) : '')+'" placeholder="Target">'+
-        '<input id="gmu_'+g.id+'" type="text" value="'+esc((g.measure && g.measure.unit) || '')+'" placeholder="Unit" autocomplete="off">'+
-      '</div>'+
+      measureBoxes(g)+
       '<button class="go" data-goalsave="'+g.id+'">Save changes</button></div>';
     h += '<button class="del wide" data-delgoal="'+g.id+'">Remove this goal</button>';
     return h;
@@ -10605,7 +10682,7 @@
       .sort((a, b) => a.s - b.s || a.e - b.e);
   }
   // The goal with the nearest date that is still being climbed.
-  const homeGoal = () => (S.goals || []).filter(g => !g.summitAt)
+  const homeGoal = () => (S.goals || []).filter(g => !g.summitAt || goalPct(g, clock()) < 0.999)
     .sort((a, b) => String(a.by || '9999').localeCompare(String(b.by || '9999')))[0];
 
   function homeWeekHTML(now){
@@ -19850,8 +19927,13 @@
     if (t('[data-weekmode]')){ weekMode = (weekMode === 'days' ? 'strips' : 'days'); render(); return; }
     if (t('[data-expand]')){ expanded = !expanded; render(); return; }
     if ((m = t('[data-day]'))){ const d = +m.dataset.day; openDay = (openDay === d) ? null : d; render(); return; }
-    if ((m = t('[data-goalopen]'))){ openGoal = m.dataset.goalopen; render(); return; }
-    if (t('[data-goalback]')){ openGoal = null; render(); return; }
+    if ((m = t('[data-goalopen]'))){ openGoal = m.dataset.goalopen; goalEditOpen(''); render(); return; }
+    if (t('[data-goalback]')){ openGoal = null; goalEditOpen(''); render(); return; }
+    if ((m = t('[data-geopen]'))){ goalEditOpen(m.dataset.geopen); render(); return; }
+    if (t('[data-gecancel]')){ goalEditOpen(''); render(); return; }
+    if ((m = t('[data-mssave]'))){ goalEditSave('ms', m.dataset.mssave); return; }
+    if ((m = t('[data-stsave]'))){ goalEditSave('st', m.dataset.stsave); return; }
+    if ((m = t('[data-goaltask]'))){ goalAddTask(m.dataset.goaltask); return; }
     if ((m = t('[data-mstick]'))){
       const [gid, mid] = m.dataset.mstick.split(':');
       const g = S.goals.find(x => x.id === gid);
@@ -19899,11 +19981,10 @@
       Object.assign(g, catPick(val('gc'), g.cat));
       // An empty target means this goal is not the kind with a number in it,
       // and it goes back to counting milestones.
-      const target = val('gmt');
-      if (target === '') g.measure = null;
-      else g.measure = { label:val('gml').slice(0, 60) || 'Progress', unit:val('gmu').slice(0, 16),
-        target:+target, start:(g.measure && +g.measure.start) || 0 };
-      ['gt','gw','gb','gc','gml','gmt','gmu'].forEach(k => clearDraft(k+'_'+gid));
+      g.measure = measureFrom(val, g.measure);
+      // Wrongly called done by the old sum: take the flag down.
+      if (goalPct(g, now) < 0.999) delete g.summitAt;
+      ['gt','gw','gb','gc','gml','gmt','gmu','gms'].forEach(k => clearDraft(k+'_'+gid));
       save(); render(); return;
     }
 
@@ -19972,12 +20053,16 @@
     if (t('[data-addgoal]')){
       const ti = (document.getElementById('gt')||{}).value || '';
       if (!ti.trim()) return;
-      clearDraft('gt'); clearDraft('gb');
+      const box = k => ((document.getElementById(k)||{}).value || '').trim();
+      const why = box('gw').slice(0, 200), measure = measureFrom(box, null);
+      // Read everything before emptying the boxes: clearing one takes its words with it.
+      const by = box('gb');
+      ['gt','gw','gb','gml','gmt','gmu','gms'].forEach(clearDraft);
       const id = 'g_'+uid8();
       const gc = catPick((document.getElementById('gc')||{}).value);
-      S.goals.push({ id, title:ti.trim().slice(0,120), by:(document.getElementById('gb')||{}).value||'',
+      S.goals.push({ id, title:ti.trim().slice(0,120), by:by,
         cat:gc.cat, sub:gc.sub,
-        why:'', measure:null, log:[], milestones:[], steps:[], since: today });
+        why:why, measure:measure, log:[], milestones:[], steps:[], since: today });
       openGoal = id; save(); render(); return;
     }
     if ((m = t('[data-addstep]'))){
@@ -20239,6 +20324,7 @@
     if (e.key === 'Enter' && e.target.id === 'fm_name'){ e.preventDefault(); famSave(); return; }
     if (e.key === 'Enter' && e.target.id === 'ar_title'){ e.preventDefault(); const b = app.querySelector('[data-aradd]'); if (b) b.click(); return; }
     if (e.key === 'Enter' && e.target.id === 'vb_tag'){ e.preventDefault(); const b = app.querySelector('[data-vtagadd]'); if (b) b.click(); return; }
+    if (e.key === 'Enter' && /^(gk|eml|esl)_/.test(e.target.id)){ e.preventDefault(); const b = app.querySelector(e.target.id.charAt(1) === 'k' ? '[data-goaltask]' : e.target.id.charAt(1) === 'm' ? '[data-mssave]' : '[data-stsave]'); if (b) b.click(); return; }
     if (e.key === 'Enter' && e.target.id === 'nt_quick'){ e.preventDefault(); const b = app.querySelector('[data-notequick]'); if (b) b.click(); return; }
     if (e.key === 'Enter' && e.target.id === 'fd_name'){ e.preventDefault(); const b = app.querySelector('[data-foldersave]'); if (b) b.click(); return; }
     if (e.key === 'Enter' && e.target.id === 'ne_newfolder'){ e.preventDefault(); const b = app.querySelector('[data-foldermake]'); if (b) b.click(); return; }
@@ -20254,6 +20340,7 @@
     if (e.key === 'Escape' && napFor){ napFor = null; napErr = ''; render(); return; }
     if (e.key === 'Escape' && tidy){ tidy = null; render(); return; }
     if (e.key === 'Escape' && areaMove){ areaMove = null; render(); return; }
+    if (e.key === 'Escape' && goalEdit && view === 'grow'){ goalEditOpen(''); render(); return; }
     if (e.key === 'Escape' && visWords){ visWords = null; render(); return; }
     if (e.key === 'Escape' && subName){ subName = null; clearDraft('ar_subname'); render(); return; }
     if (e.key === 'Escape' && readFound){ readDrop(); return; }
