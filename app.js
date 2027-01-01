@@ -17,7 +17,7 @@
   // KEEP IN STEP WITH version.json. The running copy compares itself against
   // that file on the server, so if the two drift the check either never fires
   // or fires forever. Both change together, every release.
-  const BUILD = '2027-01-01.7';
+  const BUILD = '2027-01-01.8';
 
   // --- Supabase client & auth ---------------------------------------------
   // The publishable key is public by design; row-level security is what keeps
@@ -629,8 +629,19 @@
     ? window.matchMedia('(prefers-color-scheme: light)').matches : false;
   function themeChoice(){ return (S.profile && S.profile.theme) || 'dark'; }
   const LOOKS = [['rose', 'Rose', '#A05F5C', '#E5A87E'], ['coral', 'Coral', '#B24D38', '#E59E8F'], ['honey', 'Honey', '#8F6526', '#E3C291'], ['sage', 'Sage', '#477859', '#A3D2B4'],
-    ['sea', 'Sea', '#33787D', '#9CD4D8'], ['sky', 'Sky', '#446E9F', '#91B7E3'], ['lavender', 'Lavender', '#7353A9', '#B092E2'], ['berry', 'Berry', '#AE477E', '#DF95BD']];
-  const lookChoice = () => { const l = (S.profile || {}).look; return LOOKS.some(x => x[0] === l) ? l : 'rose'; };
+    ['sea', 'Sea', '#33787D', '#9CD4D8'], ['sky', 'Sky', '#446E9F', '#91B7E3'], ['lavender', 'Lavender', '#7353A9', '#B092E2'], ['berry', 'Berry', '#AE477E', '#DF95BD'],
+    ['navy', 'Navy', '#2E4A72', '#9BB6E0'], ['slate', 'Slate', '#4B5866', '#B4C0CC'], ['forest', 'Forest', '#2F5D46', '#9CC7AC'], ['charcoal', 'Charcoal', '#33373D', '#CDD1D7']];
+  // How it is shaped and lettered. Anyone who has not chosen has Soft, as before.
+  const STYLES = [['soft', 'Soft', 'Rounded cards, gentle colours, flowing headings.'], ['sharp', 'Sharp', 'Squarer cards, deeper colours, plain headings.']];
+  const styleChoice = () => (S.profile || {}).style === 'sharp' ? 'sharp' : 'soft';
+  // Somebody who picks Sharp and has never picked a colour is not handed the rose.
+  const lookChoice = () => { const l = (S.profile || {}).look; return LOOKS.some(x => x[0] === l) ? l : styleChoice() === 'sharp' ? 'navy' : 'rose'; };
+  const stylePickHTML = attr => '<div class="styles">' + STYLES.map(t => '<button class="' + (t[0] === styleChoice() ? 'on' : '') + '" ' + attr + '="' + t[0] + '" aria-pressed="' + (t[0] === styleChoice()) + '">' +
+    '<i class="sp-' + t[0] + '" aria-hidden="true"><span>This <em>week</em></span><u></u><s></s></i><b>' + t[1] + '</b><small>' + t[2] + '</small></button>').join('') + '</div>';
+  function setStyle(v){
+    if (!S.profile) S.profile = blank().profile;
+    S.profile.style = v; applyTheme(); save(); render();
+  }
   function applyTheme(){
     const choice = themeChoice();
     const resolved = choice === 'system' ? (prefersLight() ? 'light' : 'dark') : choice;
@@ -639,6 +650,8 @@
       document.documentElement.setAttribute('data-theme', resolved);
       document.documentElement.setAttribute('data-look', lookChoice());
       lsSet('athena:look', lookChoice());
+      document.documentElement.setAttribute('data-style', styleChoice());
+      lsSet('athena:style', styleChoice());
       const meta = document.querySelector('meta[name="theme-color"]');
       if (meta) meta.setAttribute('content', resolved === 'light' ? '#FCFAF7' : '#2C2932');
       lsSet('athena:theme', choice);   // so the next boot paints correctly straight away
@@ -653,6 +666,7 @@
       document.documentElement.setAttribute('data-theme', r);
     }
     const look = lsGet('athena:look'); if (look) document.documentElement.setAttribute('data-look', look);
+    const style = lsGet('athena:style'); if (style) document.documentElement.setAttribute('data-style', style);
   } catch(_){}
   if (typeof window !== 'undefined' && window.matchMedia){
     const mq = window.matchMedia('(prefers-color-scheme: light)');
@@ -1050,8 +1064,8 @@
   /* The order the screens come in, named by step id, so one can be slotted in
      without renumbering every branch that names a step. A rerun has read the
      ideas already and ends on its own review instead. */
-  const OB_ORDER = [0, 6, 1, 2, 3, 4];
-  const obOrder = () => (ob && ob.rerun) ? OB_ORDER.filter(s => s !== 6) : OB_ORDER;
+  const OB_ORDER = [0, 7, 6, 1, 2, 3, 4];
+  const obOrder = () => (ob && ob.rerun) ? OB_ORDER.filter(s => s !== 6 && s !== 7) : OB_ORDER;
   function obStepBy(from, by){
     const o = obOrder(), i = o.indexOf(from);
     if (i === -1) return from;
@@ -1071,6 +1085,11 @@
       h += '<div class="ob-actions"><span style="flex:1"></span><button class="go" data-obnext>Next</button></div>';
       h += ob.rerun ? '<button class="linkish ob-skip" data-obcancel>Cancel</button>'
                     : '<button class="linkish ob-skip" data-obskip>Skip, just set me up</button>';
+    } else if (ob.step === 7){
+      h += '<h1>Pick a style</h1>';
+      h += '<p class="ob-sub">Both do exactly the same things. You can change it, and the colour, any time in Settings.</p>';
+      h += stylePickHTML('data-obstyle');
+      h += '<div class="ob-actions"><button class="ghost" data-obback>Back</button><span style="flex:1"></span><button class="go" data-obnext>Next</button></div>';
     } else if (ob.step === 6){
       // Before the questions, because what Athena is asking for only makes
       // sense once you know why it is asking.
@@ -18118,6 +18137,7 @@
       [['dark','Dark'],['light','Light'],['system','Match device']].map(t =>
         '<button class="themebtn'+(th===t[0]?' on':'')+'" data-settheme="'+t[0]+'">'+t[1]+'</button>').join('')+
       '</div></div>';
+    h += '<div class="fld"><span>Style</span>' + stylePickHTML('data-setstyle') + '</div>';
     h += '<div class="fld"><span>Colour</span><div class="looks">' + LOOKS.map(l => '<button class="' + (l[0] === lookChoice() ? 'on' : '') + '" data-setlook="' + l[0] + '" aria-pressed="' + (l[0] === lookChoice()) + '" style="--a:' + l[2] + ';--b:' + l[3] + '"><i></i>' + l[1] + '</button>').join('') + '</div></div>';
     h += '<div class="modal-h" style="margin-top:8px">Rooms</div>';
     h += '<p class="setnote">Tap the square beside a room to choose its colour and icon. A room is a part of your life. Everything in Athena carries one: blocks, tasks, habits, goals and routines. '+
@@ -18765,6 +18785,7 @@
     // and builds. A rerun skips the beliefs and the explainer, having read both,
     // and ends on the review (step 5).
     if (t('[data-obrerun]')){ obStartRerun(); return; }
+    if ((m = t('[data-obstyle]'))){ setStyle(m.dataset.obstyle); return; }
     if (t('[data-obnext]')){
       obSync();
       if (ob.rerun && ob.step === 3){ obReview(); return; }
@@ -18945,6 +18966,7 @@
     if ((m = t('[data-rmblock]'))){ const [id, dk] = m.dataset.rmblock.split('|'); openEditor({ id, date: dk }); removeOpen(); return; }
     if ((m = t('[data-delevent]'))){ markUndo('Event deleted'); S.events = S.events.filter(x => x.id !== m.dataset.delevent); editing = null; clearModalDrafts(); save(); render(); return; }
     if ((m = t('[data-wd]'))){ syncEditor(); const d = +m.dataset.wd; const i = editing.weekdays.indexOf(d); if (i===-1) editing.weekdays.push(d); else editing.weekdays.splice(i,1); render(); return; }
+    if ((m = t('[data-setstyle]'))){ commitSettings(); setStyle(m.dataset.setstyle); return; }
     if ((m = t('[data-setlook]'))){ commitSettings(); S.profile.look = m.dataset.setlook; applyTheme(); save(); render(); return; }
     if ((m = t('[data-rlopen]'))){ if (settingsOpen) commitSettings(); roomLook = m.dataset.rlopen; clearDraft('rl_name'); moreOpen = false; render(); return; }
     if (t('[data-rlclose]')){ rlShut(); return; }

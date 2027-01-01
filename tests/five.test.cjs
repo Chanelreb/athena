@@ -76,7 +76,7 @@ const lum = x => { const c = [1, 3, 5].map(i => parseInt(x.substr(i, 2), 16) / 2
 const con = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); };
 const looks = [...cut('  const LOOKS = [', '];').matchAll(/\['(\w+)', '\w+', '(#\w+)', '(#\w+)'/g)].map(x => x.slice(1));
 const rule = (sel, v) => { const i = css.indexOf(sel); return i < 0 ? '' : (css.slice(i, css.indexOf('}', i)).match(new RegExp(v + ': (#\\w{6})')) || [])[1]; };
-ok('eight to choose from', looks.length, 8);
+ok('twelve to choose from', looks.length, 12);
 ok('every one can be read, in light and in dark', looks.filter(l => l[0] !== 'rose').filter(l => { const d = ':root[data-look="' + l[0] + '"]', t = 'html[data-theme="light"][data-look="' + l[0] + '"]';
   return rule(t, '--acc') !== l[1] || rule(d, '--acc') !== l[2] || con(rule(t, '--acc'), '#FFFFFF') < 4.5 || con(rule(t, '--acc-deep'), rule(t, '--blush')) < 4.5 || con(rule(d, '--acc'), rule(d, '--n-bg')) < 4.5 || con(rule(d, '--acc'), rule(d, '--on-live')) < 4.5 || con('#A9A1A8', rule(d, '--n-raise')) < 4.5; }), []);
 ok('a sync never lands on a half written trip or bill', ['tripEdit', 'mnEdit', 'lwEdit'].filter(x => !cut('  function userBusy(){', '  function applyUpdate(').includes(x + ' ||')), []);
