@@ -17,7 +17,7 @@
   // KEEP IN STEP WITH version.json. The running copy compares itself against
   // that file on the server, so if the two drift the check either never fires
   // or fires forever. Both change together, every release.
-  const BUILD = '2027-01-01.2';
+  const BUILD = '2027-01-01.3';
 
   // --- Supabase client & auth ---------------------------------------------
   // The publishable key is public by design; row-level security is what keeps
@@ -11708,7 +11708,8 @@
   // Rooms offered in a picker: not the ones that are areas already, and not ones taken off the menu.
   function roomChoices(on){
     const off = {}; menuItems().forEach(m => { off[m.id] = m.off; });
-    return PLACES.filter(r => !roomArea(r) && (!off[r] || String(on).split('|')[0] === 'room:' + r));
+    // The vision board keeps no tasks or notes of its own.
+    return PLACES.filter(r => !roomArea(r) && ((r !== 'vision' && !off[r]) || String(on).split('|')[0] === 'room:' + r));
   }
   function placeOpts(on){
     const rooms = roomChoices(on);
@@ -11740,7 +11741,7 @@
   const listsFor = () => view === 'family' || view === 'meals' ? 'family'
     : view === 'grow' ? (growMode === 'goals' && openGoal ? '' : 'you')
     : view === 'travel' ? (tripOpen ? '' : 'travel')
-    : view === 'vision' || view === 'countdowns' || view === 'money' ? view : '';
+    : view === 'countdowns' || view === 'money' ? view : '';
   const ROOM_SHOWS = 6;
   let rmAll = '';        // the room showing everything rather than the first few
 

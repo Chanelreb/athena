@@ -17,7 +17,7 @@ const cats = l => l.map(x => ({ id: x.toLowerCase(), label: x }));
 
 let m = world({ categories: cats(['Work', 'Personal', 'Family']) });
 ok('you and family are their areas', [m.roomArea('you').id, m.roomArea('family').id, m.roomArea('travel')], ['personal', 'family', null]);
-ok('so they are not offered twice', m.roomChoices(''), ['vision', 'countdowns', 'travel', 'money']);
+ok('so they are not offered twice', m.roomChoices(''), ['countdowns', 'travel', 'money']);
 ok('an area task with no room is in that room', [m.inRoom('you', {}, 'personal'), m.inRoom('family', {}, 'family'), m.inRoom('travel', {}, 'personal')], [true, true, false]);
 const t = m.taskFile({ cat: 'work', sub: null }, 'room:travel');
 ok('filed to a room it borrows the personal area', [t.room, t.cat], ['travel', 'personal']);
@@ -31,7 +31,8 @@ ok('a made up room is no room', 'room' in m.taskFile({ cat: 'work' }, 'room:atti
 ok('areas and rooms are offered as one list of rooms', /^<optgroup label="Rooms">(?!.*<optgroup).*value="room:money"/.test(m.placeOpts('')));
 
 m = world({ categories: cats(['Work']) }, ['money']);
-ok('with no such areas, all six are rooms', m.roomChoices('').length + 1, 6);
+ok('with no such areas, all but the vision board are offered', m.roomChoices('').length + 1, 5);
+ok('something already filed to the board still says so', m.roomChoices('room:vision').indexOf('vision') >= 0);
 ok('one taken off the menu is still shown where it is already chosen', m.roomChoices('room:money').indexOf('money') >= 0);
 
 // ---- one trip's own ----

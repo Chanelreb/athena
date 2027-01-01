@@ -35,6 +35,7 @@ S.vision = [{ id: 'c' }];
 ok('with no tags there is no bar, and the board shows everything again', [m.vtBarHTML(), m.showing()], ['', '']);
 ok('nothing under a thing with no tags', m.vtLineHTML({}), '');
 ok('new photos join the tag being looked at', /tags = visTag \? \[visTag\] : \[\];/.test(app), true);
+ok('the board has no task or note boxes under it', /view === 'countdowns' \|\| view === 'money' \? view : ''/.test(app) && !/view === 'vision' \|\| view === 'countdowns'/.test(app), true);
 
 if (bad){ console.log(bad + ' FAILED'); process.exit(1); }
 console.log(ran + ' vision tag tests pass');
