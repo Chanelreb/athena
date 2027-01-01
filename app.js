@@ -17,7 +17,7 @@
   // KEEP IN STEP WITH version.json. The running copy compares itself against
   // that file on the server, so if the two drift the check either never fires
   // or fires forever. Both change together, every release.
-  const BUILD = '2026-12-28.15';
+  const BUILD = '2027-01-01.1';
 
   // --- Supabase client & auth ---------------------------------------------
   // The publishable key is public by design; row-level security is what keeps
@@ -8109,7 +8109,7 @@
   function morningDayHTML(now){
     const b = dayBrief(now);
     const shape = briefShape(now), items = briefItems(now), clash = briefClash(now), set = rocksOn(dayKey(now)) || [];
-    let h = '<div class="br-top"><div><h2>' + shape[0] + ' <em>' + shape[1] + '</em></h2><p>' + briefWords(now).map(esc).join(' ') + '</p>' + wxLineHTML(now) + '</div>' + briefBtnHTML('spk-in') + '</div>' + moodHTML(now, true);
+    let h = '<div class="br-top"><div><h2>' + shape[0] + ' <em>' + shape[1] + '</em></h2><p>' + briefWords(now).map(esc).join(' ') + '</p>' + wxLineHTML(now) + '</div>' + briefBtnHTML('spk-in') + '</div>';
 
     if (clash) h += '<div class="savewarn">Two things at once: ' + esc(clash[0].t) + ' runs to ' + clockOf(fmtM(clash[0].e)) + ' and ' + esc(clash[1].t) + ' starts at ' + clockOf(fmtM(clash[1].s)) + '.</div>';
     h += '<div class="rvbar-h">Needs a decision</div>';
@@ -11305,7 +11305,6 @@
     const old = clock(); old.setDate(old.getDate() - 400); const cut = dayKey(old);
     Object.keys(a).forEach(k => { if (k < cut) delete a[k]; });
   }
-  const moodWanted = () => !(S.profile || {}).moodOff;
 
   /* What could wait. Anything with a time on it, a date it has to happen on, a
      must not miss or a rock stays exactly where it is. */
@@ -11326,15 +11325,13 @@
     save(); render();
   }
 
-  function moodHTML(now, inBrief){
-    if (!moodWanted()) return '';
+  // The Daily check-in block. Nobody has it until they add it to Home.
+  function moodHTML(now){
     const dk = dayKey(now), got = moodAll()[dk] || {}, asking = !got.m || !got.e || moodAsk;
-    if (got.skip && !moodAsk) return '';
     const hr = now.getHours(), part = hr < 12 ? 'this morning' : hr < 17 ? 'this afternoon' : 'tonight';
-    let h = '<section class="md' + (inBrief ? ' in' : '') + '">';
+    let h = '<section class="md">';
     if (asking && (!got.m || moodAsk === 'm')) return h + '<h3>How are you <em>' + part + '?</em></h3><div class="md-row">' + MOODS.map((w, i) =>
-      '<button data-mood="' + (i + 1) + '" style="--i:' + i + '">' + moodFace(i + 1) + '<span>' + w + '</span></button>').join('') + '</div>' +
-      (got.m ? '' : '<button class="linkish" data-moodskip>Not today</button>') + '</section>';
+      '<button data-mood="' + (i + 1) + '" style="--i:' + i + '">' + moodFace(i + 1) + '<span>' + w + '</span></button>').join('') + '</div></section>';
     if (asking) return h + '<h3>And the <em>energy?</em></h3><div class="md-row en">' + ENERGY.map((w, i) =>
       '<button data-energy="' + (i + 1) + '" style="--i:' + i + '"><i class="md-bat">' + [0, 1, 2].map(b => '<u class="' + (b <= i ? 'on' : '') + '"></u>').join('') + '</i><span>' + w + '</span></button>').join('') + '</div></section>';
     h += '<div class="md-is">' + moodFace(got.m, 'sm') + '<p><b>' + MOODS[got.m - 1] + '</b>, ' + ENERGY[got.e - 1].toLowerCase() + '</p><button class="linkish" data-moodre>Change</button></div>';
@@ -11345,11 +11342,12 @@
     else if (moodLow(dk)) h += '<p class="md-kind">Nothing left today that can wait. Do the one thing that matters and call it a day.</p>';
     return h + '</section>';
   }
+  const hwCheckin = now => moodHTML(now);
   // The last four weeks, a face at a time.
   function hwMood(now){
     const days = Array.from({ length: 28 }, (_, i) => { const d = new Date(now); d.setDate(d.getDate() - 27 + i); return d; }), n = days.filter(d => moodOf(dayKey(d))).length;
     return hmHead('How you have', 'been') + (n ? '<div class="md-grid">' + days.map(d => { const x = moodOf(dayKey(d)), t = DAYS[d.getDay()] + ' ' + goalDate(dayKey(d)) + (x ? ', ' + MOODS[x.m - 1].toLowerCase() : '');
-      return '<i title="' + t + '">' + (x ? moodFace(x.m) : '') + '</i>'; }).join('') + '</div>' : hwCalm('A face a day turns up here.'));
+      return '<i title="' + t + '">' + (x ? moodFace(x.m) : '') + '</i>'; }).join('') + '</div>' : hwCalm('Add the Daily check-in block and a face a day turns up here.'));
   }
 
   /* ==========================================================================
@@ -11835,6 +11833,7 @@
       dinner: { label: 'Dinner tonight', w: 1, h: 3, tint: 'butter', html: hwDinner },
       shelf: { label: 'On my shelf', w: 1, h: 3, tint: 'lilac', html: hwShelf },
       trip: { label: 'Next trip', w: 1, h: 5, bare: 1, html: hwTrip },
+      checkin: { label: 'Daily check-in', w: 2, h: 2, start: 2, bare: 1, grow: 1, html: hwCheckin },
       mood: { label: 'How you have been', w: 1, h: 3, tint: 'blush', html: hwMood },
       wheel: { label: 'Life wheel', w: 1, h: 4, html: hwWheel },
       count: { label: 'Countdown', w: 1, h: 2, bare: 1, html: hwCount },
@@ -11899,7 +11898,7 @@
   function hwOn(id){
     const all = homeBlocks(); if (!all[id]) return;
     if (paned()) homePick = id;
-    const was = homeStart().find(x => x[0] === id) || [id, paned() || all[id].w > 1 ? 2 : 1, 4];
+    const was = homeStart().find(x => x[0] === id) || [id, paned() || all[id].w > 1 ? 2 : 1, all[id].start || 4];
     homeSave(homeLayout().filter(x => x.id !== id).concat(hwSized({ id: id, w: was[1], h: was[2] }, all, hwCols())));
     hwFocus(id); hwShow();
   }
@@ -11988,7 +11987,7 @@
       (name ? ' ' + esc(name) : '') + '</h1><p>' + DAYS[now.getDay()] + ' ' + now.getDate() + ' ' + MON[now.getMonth()] +
       ' \u00b7 ' + clockOf(pad(hr) + ':' + pad(now.getMinutes())) + '</p>' +
       '<p class="hm-line">' + esc(known || line.t) + (!known && line.by ? ' <cite>' + esc(line.by) + '</cite>' : '') + '</p></div>' +
-      '<div class="hm-ring">' + dayProgressHTML() + '<div class="greetbtns">' + homeTools() + '</div></div></div>' + moodHTML(now);
+      '<div class="hm-ring">' + dayProgressHTML() + '<div class="greetbtns">' + homeTools() + '</div></div></div>';
   }
   function hwRocks(now, w, h){
     const dk = dayKey(now), list = rocksOn(dk) || [];
@@ -17937,7 +17936,6 @@
         '<button class="themebtn'+(th===t[0]?' on':'')+'" data-settheme="'+t[0]+'">'+t[1]+'</button>').join('')+
       '</div></div>';
     h += '<div class="fld"><span>Colour</span><div class="looks">' + LOOKS.map(l => '<button class="' + (l[0] === lookChoice() ? 'on' : '') + '" data-setlook="' + l[0] + '" aria-pressed="' + (l[0] === lookChoice()) + '" style="--a:' + l[2] + ';--b:' + l[3] + '"><i></i>' + l[1] + '</button>').join('') + '</div></div>';
-    h += '<label class="fld chk"><input type="checkbox" data-moodon' + (moodWanted() ? ' checked' : '') + '><span>Ask how I am each day. Only you see the answers, and they never go to Ask Athena.</span></label>';
     h += '<div class="modal-h" style="margin-top:8px">Rooms</div>';
     h += '<p class="setnote">Tap the square beside a room to choose its colour and icon. A room is a part of your life. Everything in Athena carries one: blocks, tasks, habits, goals and routines. '+
       'It is also what does the matching, because a task has no time of its own and turns up in whichever blocks share its room.</p>';
@@ -18770,7 +18768,6 @@
     if ((m = t('[data-rlicon]'))){ const v = m.dataset.rlicon; rlSet(c => { c.icon = v; }); return; }
     if ((m = t('[data-rlcol]'))){ const v = m.dataset.rlcol; rlSet(c => { c.color = v; }); return; }
     if ((m = t('[data-rltint]'))){ const on = m.checked; rlSet(c => { if (on) c.tintName = true; else delete c.tintName; }); return; }
-    if ((m = t('[data-moodon]'))){ commitSettings(); S.profile.moodOff = !m.checked; save(); render(); return; }
     if ((m = t('[data-settheme]'))){ commitSettings(); S.profile.theme = m.dataset.settheme; applyTheme(); save(); render(); return; }
     if (t('[data-mopen]')){ openMorning(now); return; }
     if (t('[data-mclose]')){ morning = null; clearDraft('rk_own'); render(); return; }
@@ -19092,7 +19089,6 @@
     // ---- how you are ----
     if ((m = t('[data-mood]'))){ const re = moodAsk; moodAsk = re ? 'e' : false; moodSet(today, { m: +m.dataset.mood }); tingPlay('pip'); save(); render(); return; }
     if ((m = t('[data-energy]'))){ moodAsk = false; moodSet(today, { e: +m.dataset.energy }); tingPlay('pip'); save(); render(); return; }
-    if (t('[data-moodskip]')){ moodAll()[today] = { skip: 1 }; save(); render(); return; }
     if (t('[data-moodre]')){ moodAsk = 'm'; render(); return; }
     if ((m = t('[data-moodmove]'))){ moodLighten(m.dataset.moodmove); return; }
     // ---- the wheel ----
