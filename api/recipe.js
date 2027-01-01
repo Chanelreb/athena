@@ -4,6 +4,8 @@
 //                        when it has one, which costs nothing to read.
 //   { text, url? }       the words, pasted from anywhere
 //   { images, text?, url? }  screenshots, or photos of a cookbook or a card
+//   { page }             what the Save to Athena button read off a page they
+//                        had open themselves. The page is not visited again.
 //
 // Nothing is saved here. It comes back to be looked over, and saved by them.
 
@@ -11,7 +13,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { z } from 'zod';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { signedInUser, withinDailyLimit, MODEL, READ_MODEL, READ_TYPES, READ_MAX, PICTURE_COST, EFFORT_OK } from './ai.js';
-import { CATS, publicURL, socialName, siteName, get, fromCard, pageText, picture, tidy } from './_recipe.js';
+import { CATS, publicURL, socialName, siteName, get, fromCard, fromCards, pageText, picture, tidy } from './_recipe.js';
 
 const SYSTEM = [
   'You are given the words or pictures of a recipe that somebody wants to keep in their own planner. Copy it into the fields.',
@@ -65,7 +67,11 @@ export default async function handler(req, res){
   let body = req.body;
   if (typeof body === 'string'){ try { body = JSON.parse(body); } catch (_){ body = {}; } }
   body = body || {};
-  const url = String(body.url || '').trim().slice(0, 600);
+  const page = body.page && typeof body.page === 'object' ? {
+    cards: (Array.isArray(body.page.cards) ? body.page.cards : []).filter(x => typeof x === 'string').slice(0, 5).map(x => x.slice(0, 300000)),
+    text: String(body.page.text || '').slice(0, 40000), image: String(body.page.image || '').slice(0, 600), havePic: !!body.page.havePic
+  } : null;
+  const url = String((body.page && body.page.url) || body.url || '').trim().slice(0, 600);
   const text = String(body.text || '').trim().slice(0, 40000);   // a whole page, copied, runs to twenty thousand
   const images = (Array.isArray(body.images) ? body.images : []).slice(0, 3)
     .map(x => ({ data: String((x && x.data) || ''), media: String((x && x.media) || '') }));
@@ -73,6 +79,7 @@ export default async function handler(req, res){
   if (images.some(x => !x.data || READ_TYPES.indexOf(x.media) < 0)) return no(400, 'Athena can read a photo, a screenshot or a scan.');
   if (images.reduce((n, x) => n + x.data.length, 0) > READ_MAX) return no(413, 'Those pictures are too big together. Try one at a time.');
   if (!url && !text && !images.length) return no(400, 'Paste a link or the recipe, or add a screenshot.');
+  if (page && !url) return no(400, 'Athena could not tell which page that was.');
   if (url && !publicURL(url)) return no(400, 'That does not look like a web address Athena can visit.');
 
   const user = await signedInUser(req);
@@ -93,6 +100,16 @@ export default async function handler(req, res){
   const nothing = () => no(422, 'Athena could not find a recipe in that. Try the words themselves, or a clearer screenshot.');
 
   try {
+    if (page){
+      const card = fromCards(page.cards, url, page.image);
+      if (card){ const pic = card.pic; delete card.pic; return give(card, null, page.havePic ? '' : pic, 'card'); }
+      if (!page.text.trim()) return nothing();
+      if (!(await allowed(1))) return;
+      const got = await read(page.text, MODEL);
+      if (!got) return nothing();
+      const pic = publicURL(page.image, url);
+      return give(got.recipe, null, page.havePic || !pic ? '' : pic.href, 'page');
+    }
     if (images.length){
       if (!(await allowed(PICTURE_COST * images.length))) return;
       const content = images.map(x => ({ type: 'image', source: { type: 'base64', media_type: x.media, data: x.data } }))

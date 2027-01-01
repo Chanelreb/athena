@@ -4658,6 +4658,9 @@
   #soft-app .ml-shots > span button { position: absolute; top: -8px; right: -8px; width: 26px; height: 26px; border-radius: 50%; border: 1px solid rgba(0,0,0,.25); background: #fff; color: #222; padding: 0; font-size: 16px; line-height: 1; cursor: pointer; }
   #soft-app .ml-shots .ghost { min-height: 42px; padding: 0 14px; border-radius: calc(12px * var(--r, 1)); border: 1px dashed var(--line); background: none; color: var(--text); font: inherit; font-size: 14px; cursor: pointer; }
   #soft-app .ml-busy { margin: 0 0 12px; font-size: 14px; color: var(--live); }
+  #soft-app .ml-mk { margin: -6px 0 14px; font-size: 14px; } #soft-app .ml-mk.open { margin: 0 0 14px; padding: 14px; border: 1px solid var(--line); border-radius: calc(14px * var(--r, 1)); line-height: 1.5; }
+  #soft-app .ml-mk p { margin: 2px 0 8px; color: var(--dim); } #soft-app .ml-mk ol { margin: 0 0 8px; padding-left: 20px; } #soft-app .ml-mk li { padding: 0 0 8px; } #soft-app .ml-mk .ml-busy { color: var(--live); }
+  #soft-app .ml-mark { display: inline-block; margin-left: 4px; padding: 6px 12px; border-radius: var(--pill, 99px); background: var(--live); color: var(--on-live); font-weight: 600; text-decoration: none; cursor: grab; }
   #soft-app .ml-edit .two > label > span { display: block; margin-bottom: 6px; font-size: 12.5px; color: var(--dim); }
   #soft-app .ml-top { margin-bottom: 14px; display: flex; gap: 16px; align-items: flex-start; } #soft-app .ml-top > div:last-child { flex: 1; min-width: 0; } #soft-app .ml-pick { width: 108px; flex: 0 0 auto; padding-top: 14px; }
   #soft-app .ml-edit :is(input, textarea):not([type="checkbox"]) { font-size: 16px; }

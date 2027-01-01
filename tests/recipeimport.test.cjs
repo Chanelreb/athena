@@ -54,6 +54,30 @@ ok('one line stays a sentence', c.mealHowHTML('Toast it'), '<p class="ml-how">To
   ok('a whole copied page gets through to the reader', [/mg_words', mealGet\.words\)\)\.slice\(0, 40000\)/.test(app), /body\.text \|\| ''\)\.trim\(\)\.slice\(0, 40000\)/.test(api)], [true, true]);
   ok('a refusal says what to do instead', /status \(401\|403/.test(api) && /copy the whole page/.test(api), true);
 
+  // ---- the Save to Athena button ----
+  const b = new Function(cut('  const linkOf = v =>', '  let shelfShow') + cut('  function grabRecipe', '  // Held in this tab') + cut('  function savedPage', '  function consumeSave') + 'return { grabRecipe, saveMark, savedPage };')();
+  const mark = b.saveMark('https://theathena.app/');
+  ok('the bookmark is one address that runs', [mark.startsWith('javascript:'), /\s/.test(mark), !!new Function(decodeURIComponent(mark.slice(11)))], [true, false, true]);
+
+  // Run it on a pretend recipe page and see what it sends.
+  let sent = '';
+  const tab = { location: {} };
+  const img = (src, w, h) => ({ src, currentSrc: src, complete: true, naturalWidth: w, naturalHeight: h });
+  const card = JSON.stringify({ '@type': 'Recipe', name: 'Rice', image: 'https://x.com/up/rice.jpg', recipeIngredient: ['rice'], recipeInstructions: 'Cook.' });
+  let drew = '';
+  const doc = { querySelector: () => ({ content: 'https://x.com/up/rice.jpg' }), querySelectorAll: () => [{ textContent: card }, { textContent: '{"@type":"Organization"}' }],
+    images: [img('https://x.com/up/advert.jpg', 1600, 900), img('https://x.com/up/rice-500x375.jpg', 500, 375)], body: { innerText: 'Rice page' },
+    createElement: () => ({ getContext: () => ({ drawImage: i => { drew = i.src; } }), toDataURL: () => 'data:image/jpeg;base64,AAAA' }) };
+  new Function('document', 'location', 'window', decodeURIComponent(mark.slice(11)))(doc, { href: 'https://x.com/rice/#top' }, { open: () => tab });
+  sent = decodeURIComponent(String(tab.location.href).split('#save=')[1]);
+  const sentPage = b.savedPage(sent);
+  ok('it carries the address, the card and the words', [sentPage.url, sentPage.cards.length, sentPage.text], ['https://x.com/rice/', 1, 'Rice page']);
+  ok('it takes the food photo, not the biggest picture', [drew, sentPage.shot], ['https://x.com/up/rice-500x375.jpg', 'data:image/jpeg;base64,AAAA']);
+  ok('the new tab cannot be steered by the page it came from', tab.opener, null);
+  ok('a made up link is turned away', [b.savedPage('nonsense'), b.savedPage('{"u":"javascript:alert(1)"}'), b.savedPage('{"u":"https://x.com/","i":"https://evil/x.png"}').shot], [null, null, '']);
+  const carded = r.fromCards(sentPage.cards, sentPage.url, sentPage.image);
+  ok('the server lays the card out without visiting', [carded.name, carded.ing, carded.how, carded.pic], ['Rice', ['rice'], 'Cook.', 'https://x.com/up/rice.jpg']);
+
   if (bad){ console.log(bad + ' FAILED'); process.exit(1); }
   console.log(ran + ' recipe import tests pass');
 })();

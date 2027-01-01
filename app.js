@@ -17,7 +17,7 @@
   // KEEP IN STEP WITH version.json. The running copy compares itself against
   // that file on the server, so if the two drift the check either never fires
   // or fires forever. Both change together, every release.
-  const BUILD = '2027-01-01.10';
+  const BUILD = '2027-01-01.11';
 
   // --- Supabase client & auth ---------------------------------------------
   // The publishable key is public by design; row-level security is what keeps
@@ -11127,6 +11127,72 @@
     return { body: { text: all, url: link } };
   }
 
+  /* ---- the Save to Athena button ----
+     A bookmark that runs on the recipe page they are already looking at. It
+     lifts the recipe card, the words and the food photo off that page and
+     opens Athena with them, which gets round sites that turn Athena away.
+     grabRecipe is turned into the bookmark by its own source, so it must not
+     lean on anything outside itself. */
+  function grabRecipe(home){
+    var og = document.querySelector('meta[property="og:image"]'), cards = [], size = 0;
+    Array.prototype.forEach.call(document.querySelectorAll('script[type="application/ld+json"]'), function(s){
+      var t = s.textContent || '';
+      if (t.indexOf('Recipe') >= 0 && cards.length < 5 && size + t.length < 300000){ cards.push(t); size += t.length; }
+    });
+    var data = { u: location.href.split('#')[0], c: cards, p: og ? og.content || '' : '', t: (document.body.innerText || '').slice(0, 40000), i: '' };
+    var stem = function(u){ return String(u || '').split('?')[0].split('/').pop().replace(/(-\d+x\d+)?\.\w+$/, ''); };
+    var want = [data.p];
+    cards.forEach(function(c){ var m = /"(?:image|thumbnailUrl|url|contentUrl)"\s*:\s*\[?\s*"(https?:[^"]+\.(?:jpe?g|png|webp)[^"]*)"/i.exec(c); if (m) want.push(m[1].split('\\/').join('/')); });
+    var names = want.map(stem).filter(Boolean);
+    var imgs = Array.prototype.filter.call(document.images, function(i){ return i.complete && i.naturalWidth >= 200 && i.naturalHeight >= 150; });
+    var named = imgs.filter(function(i){ return names.indexOf(stem(i.currentSrc || i.src)) >= 0; });
+    var pick = (named.length ? named : imgs.filter(function(i){ return i.naturalWidth >= 400; })).sort(function(a, b){ return b.naturalWidth * b.naturalHeight - a.naturalWidth * a.naturalHeight; })[0];
+    if (pick) try {
+      var k = Math.min(1, 1000 / Math.max(pick.naturalWidth, pick.naturalHeight)), cv = document.createElement('canvas');
+      cv.width = Math.round(pick.naturalWidth * k); cv.height = Math.round(pick.naturalHeight * k);
+      cv.getContext('2d').drawImage(pick, 0, 0, cv.width, cv.height);
+      var shot = cv.toDataURL('image/jpeg', 0.8); if (shot.length < 900000) data.i = shot;
+    } catch (e){}
+    var to = home + '#save=' + encodeURIComponent(JSON.stringify(data));
+    var tab = window.open('', '_blank');
+    if (tab){ tab.opener = null; tab.location.href = to; } else location.href = to;
+  }
+  const saveMark = home => 'javascript:' + encodeURIComponent('void((' + grabRecipe.toString() + ')(' + JSON.stringify(home) + '))');
+  const homeURL = () => location.origin + '/';
+
+  // Held in this tab until they are signed in and there is somewhere to put it.
+  const SAVE_KEY = 'athena:save';
+  function stashSave(){
+    const m = /^#save=(.+)$/.exec(location.hash || ''); if (!m) return;
+    try { sessionStorage.setItem(SAVE_KEY, decodeURIComponent(m[1])); } catch(_){}
+    try { history.replaceState(null, '', location.pathname + location.search); } catch(_){}
+  }
+  // Anybody can make a link, so nothing in one is trusted, and nothing is saved.
+  function savedPage(raw){
+    let d; try { d = JSON.parse(raw); } catch(_){ return null; }
+    const url = d && linkOf(d.u); if (!url) return null;
+    return { url: url, cards: (Array.isArray(d.c) ? d.c : []).filter(x => typeof x === 'string').slice(0, 5),
+      text: String(d.t || '').slice(0, 40000), image: String(d.p || '').slice(0, 600),
+      shot: /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(String(d.i || '')) ? d.i : '' };
+  }
+  function consumeSave(){
+    let raw = '';
+    try { raw = sessionStorage.getItem(SAVE_KEY) || ''; sessionStorage.removeItem(SAVE_KEY); } catch(_){}
+    const page = raw && savedPage(raw); if (!page) return;
+    view = 'meals'; mgOpen(page.url); mealGet.page = page;
+    mgGo();
+  }
+
+  function mgMarkHTML(g){
+    // Phones have no bookmarks bar to drag it to. A touch laptop does.
+    if (/Android|iPhone|iPod|Mobile/i.test(navigator.userAgent)) return '';
+    if (!g.mark) return '<p class="ml-mk"><button class="linkish" data-mgmark>Set up the Save to Athena button</button></p>';
+    return '<div class="ml-mk open"><b>Save to Athena</b><p>For sites that keep Athena out, and quicker for the rest.</p>' +
+      '<ol><li>Show your bookmarks bar: <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd>.</li><li>Drag this up onto it: <a class="ml-mark" data-mgdrag draggable="true" href="' + esc(saveMark(homeURL())) + '">Save to Athena</a></li><li>When you are on a recipe page, click it.</li></ol>' +
+      (g.note ? '<p class="ml-busy" role="status">' + esc(g.note) + '</p>' : '') +
+      '<button class="linkish" data-mgcopy>Or copy it, to make the bookmark yourself</button></div>';
+  }
+
   function mgOpen(words){
     clearModalDrafts(); mealOpen = null; mealAim = null; mealErr = '';
     mealGet = { words: words || '', shots: [], busy: '', err: '' };
@@ -11137,7 +11203,7 @@
   function mealGetHTML(){
     const g = mealGet;
     return '<div class="modal-back"></div><div class="modal ml-edit ml-get"><div class="modal-h">Bring a recipe in</div>' +
-      '<p class="ml-hint">Paste a link from a recipe website, or the words from anywhere. For Instagram, paste the link and the caption, or add a screenshot.</p>' +
+      '<p class="ml-hint">Paste a link from a recipe website, or the words from anywhere. For Instagram, paste the link and the caption, or add a screenshot.</p>' + mgMarkHTML(g) +
       '<label class="fld"><span>Link or words</span><textarea id="mg_words" rows="4" placeholder="https://"' + (g.busy ? ' disabled' : '') + '>' + esc(g.words) + '</textarea></label>' +
       '<div class="ml-shots">' + g.shots.map((x, i) => '<span><img alt="Screenshot ' + (i + 1) + '" src="' + x.show + '"><button data-mgdrop="' + i + '" aria-label="Take this one out">\u00d7</button></span>').join('') +
         (g.shots.length < MG_SHOTS ? '<button class="ghost" data-mgshot' + (g.busy ? ' disabled' : '') + '>+ Screenshot or photo</button>' : '') + '</div>' +
@@ -11194,10 +11260,13 @@
   async function mgGo(){
     const g = mealGet; if (!g || g.busy) return;
     mgSync();
-    const ask = recipeAsk(g.words, g.shots.map(x => ({ data: x.data, media: x.media })));
+    // From the button: the page came with it, so nothing needs visiting.
+    const page = g.page && !g.shots.length && g.words.trim() === g.page.url ? g.page : null;
+    const ask = page ? { body: { page: { url: page.url, cards: page.cards, text: page.text, image: page.image, havePic: !!page.shot } } }
+      : recipeAsk(g.words, g.shots.map(x => ({ data: x.data, media: x.media })));
     if (ask.err){ g.err = ask.err; render(); return; }
     if (!cloud || !session){ g.err = 'Sign in on this device first, so Athena can read it for you.'; render(); return; }
-    g.err = ''; g.busy = ask.body.images ? 'Reading your pictures\u2026' : ask.body.text ? 'Reading it\u2026' : 'Fetching it\u2026'; render();
+    g.err = ''; g.busy = page ? 'Reading the page\u2026' : ask.body.images ? 'Reading your pictures\u2026' : ask.body.text ? 'Reading it\u2026' : 'Fetching it\u2026'; render();
     let j = {}, ok = false;
     try {
       const { data: sess } = await sb.auth.getSession();
@@ -11214,7 +11283,7 @@
     const e = mealEdit = { id: '', name: String(got.name || ''), cats: (got.cats || []).filter(c => mealCatName(c)), mins: got.mins || 0, art: '', pic: '',
       ing: (got.ing || []).map(String), how: String(got.how || ''), url: linkOf(got.url), was: '' };
     render();
-    await mgPicture(e, j.image ? blobFrom(j.image) : shot ? await cutOut(shot.blob, j.photo) : null);
+    await mgPicture(e, page && page.shot ? blobFrom({ data: page.shot.split(',')[1], media: 'image/jpeg' }) : j.image ? blobFrom(j.image) : shot ? await cutOut(shot.blob, j.photo) : null);
   }
 
   /* A note that is really a recipe, usually because it arrived through the
@@ -19423,6 +19492,15 @@
     }
     if (t('[data-mrnew]')){ mealEditOpen(''); return; }
     if (t('[data-mgopen]')){ mgOpen(''); return; }
+    if (t('[data-mgmark]')){ mgSync(); mealGet.mark = true; render(); return; }
+    // A click here would run it on Athena itself, which is no use to anybody.
+    if (t('[data-mgdrag]')){ e.preventDefault(); mgSync(); mealGet.note = 'Drag it up to your bookmarks bar rather than clicking it.'; render(); return; }
+    if (t('[data-mgcopy]')){
+      mgSync(); const g = mealGet, said = words => { if (mealGet === g){ g.note = words; render(); } };
+      const no = () => said('This browser would not copy it. Drag the button instead.');
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(saveMark(homeURL())).then(() => said('Copied. Make a new bookmark and paste this as its address.'), no); else no();
+      return;
+    }
     if (t('[data-mgcancel]')){ mgClose(); return; }
     if (t('[data-mggo]')){ mgGo(); return; }
     if (t('[data-mgshot]')){ mgSync(); const f = document.getElementById('mgfile'); if (f) f.click(); return; }
@@ -20795,6 +20873,7 @@
       calLoad();           // last known calendar, so the day draws complete at once
       render();
       consumeShare();      // anything Android handed us on the way in
+      consumeSave();       // or a recipe the Save to Athena button carried in
       snapToday();         // a copy of this morning, before the day touches it
       wxLoad();            // last known forecast, drawn at once if there is one
       // Then ask for a newer one, after the first paint. A forecast is never
@@ -20821,6 +20900,7 @@
   }
 
   async function boot(){
+    stashSave();      // before anything can reload the page
     keepDrafts();
     timerLoad();
     timerLoop();      // a timer left running survives a reload and picks up where it was

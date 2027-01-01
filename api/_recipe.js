@@ -104,17 +104,15 @@ const decode = s => s.replace(/&(#x[0-9a-f]+|#\d+|[a-z0-9]+);/gi, (all, k) => {
 export const clean = s => decode(decode(String(s ?? '')).replace(/<[^>]*>/g, ' ')).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').replace(/\(\s*,\s*/g, '(').replace(/\(\(([^()]*)\)\)/g, '($1)').trim();
 
 /* ---- the tidy copy most recipe sites keep for search engines ---- */
+function recipeIn(block){
+  const raw = String(block).trim().replace(/^<!\[CDATA\[/, '').replace(/\]\]>$/, '');
+  try { return dig(JSON.parse(raw), 0); }
+  catch (_){ try { return dig(JSON.parse(raw.replace(/[\u0000-\u001f]+/g, ' ')), 0); } catch (_2){ return null; } }
+}
 export function findRecipe(html){
   const re = /<script\b[^>]*type\s*=\s*["']?application\/ld\+json["']?[^>]*>([\s\S]*?)<\/script>/gi;
   let m;
-  while ((m = re.exec(html))){
-    const raw = m[1].trim().replace(/^<!\[CDATA\[/, '').replace(/\]\]>$/, '');
-    let data = null;
-    try { data = JSON.parse(raw); }
-    catch (_){ try { data = JSON.parse(raw.replace(/[\u0000-\u001f]+/g, ' ')); } catch (_2){ continue; } }
-    const hit = dig(data, 0);
-    if (hit) return hit;
-  }
+  while ((m = re.exec(html))){ const hit = recipeIn(m[1]); if (hit) return hit; }
   return null;
 }
 function dig(node, depth){
@@ -190,7 +188,14 @@ export function tidy(r){
 /* What the page itself can tell us, with no reading needed. null when there is
    no recipe card worth the name. */
 export function fromCard(html, url){
-  const r = findRecipe(html);
+  return lay(findRecipe(html), url, meta(html, 'og:image'));
+}
+// The same, from the card alone: what the Save to Athena button sends.
+export function fromCards(blocks, url, spare){
+  for (const b of blocks){ const r = recipeIn(b); if (r){ const out = lay(r, url, spare); if (out) return out; } }
+  return null;
+}
+function lay(r, url, spare){
   if (!r) return null;
   const ing = [].concat(r.recipeIngredient || r.ingredients || []).map(x => clean(x)).filter(Boolean);
   if (!ing.length) return null;
@@ -200,7 +205,7 @@ export function fromCard(html, url){
     cats: guessCats(name, [].concat(r.recipeCategory || []).join(' '), ing),
     ing: ing, how: steps(r.recipeInstructions, [], 0)
   });
-  out.pic = picOf(r.image) || meta(html, 'og:image');
+  out.pic = picOf(r.image) || spare || '';
   if (out.pic){ const u = publicURL(decode(out.pic), url); out.pic = u ? u.href : ''; }
   return out;
 }
