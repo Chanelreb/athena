@@ -17,7 +17,7 @@
   // KEEP IN STEP WITH version.json. The running copy compares itself against
   // that file on the server, so if the two drift the check either never fires
   // or fires forever. Both change together, every release.
-  const BUILD = '2027-01-01.1';
+  const BUILD = '2027-01-01.2';
 
   // --- Supabase client & auth ---------------------------------------------
   // The publishable key is public by design; row-level security is what keeps
@@ -9410,7 +9410,7 @@
     const arg = cut < 0 ? '' : where.slice(cut + 1);
     // Inside a house, a door leads to that house's room or nowhere.
     if (roomIn()){ if (houseHas(houseNow(), id)) houseRoomGo(id); return; }
-    moreOpen = false; openDay = null; lastAdded = null; areaSolo = false; homeEdit = false; areaSub = null; subName = null; mealAim = null; mealOpen = null; mealErr = ''; mealShift = 0; tripOpen = ''; tripDay = ''; mnShift = 0; lwPick = ''; moodAsk = false; rmAll = '';
+    visTag = ''; moreOpen = false; openDay = null; lastAdded = null; areaSolo = false; homeEdit = false; areaSub = null; subName = null; mealAim = null; mealOpen = null; mealErr = ''; mealShift = 0; tripOpen = ''; tripDay = ''; mnShift = 0; lwPick = ''; moodAsk = false; rmAll = '';
     if (id === 'day'){
       // Walking into Today means today, not whichever Thursday was being
       // looked at the last time this room was open.
@@ -10032,6 +10032,48 @@
       (hit && hit.exp > Date.now() && imgShown[p.path] ? ' data-loaded="1" src="' + esc(hit.url) + '"' : '') + '>';
   }
 
+  /* Tags on the board: her own words, or the name of a room. A tag is just the
+     word, kept on the thing it is on, so one nobody wears is gone by itself. */
+  const VTAG_MAX = 8;
+  let visTag = '';               // the one the board is showing, '' for everything
+  const vtSame = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
+  const vtUniq = l => l.filter((t, i) => t && l.findIndex(x => vtSame(x, t)) === i);
+  const vtUsed = () => vtUniq([].concat(...visAll().map(p => p.tags || []))).sort((a, b) => a.localeCompare(b));
+  const vtWears = (p, t) => (p.tags || []).some(x => vtSame(x, t));
+  // Spelt the way it is already spelt somewhere, so "travel" and "Travel" are one.
+  function vtWord(v){
+    const t = String(v || '').replace(/\s+/g, ' ').trim().slice(0, 24);
+    return t && (vtUsed().concat((S.categories || []).map(c => c.label)).find(x => vtSame(x, t)) || t);
+  }
+  function vtFlip(o, tag, on){
+    const t = vtWord(tag); if (!o || !t) return;
+    const has = vtWears(o, t);
+    if (has && on !== true) o.tags = o.tags.filter(x => !vtSame(x, t));
+    else if (!has && on !== false && (o.tags || []).length < VTAG_MAX) o.tags = (o.tags || []).concat(t);
+  }
+  // Whatever is open: a photo is written straight to, words wait for Save.
+  const vtTarget = () => visWords || visFind(visEdit);
+  function vtTyped(o){
+    const el = document.getElementById('vb_tag');
+    if (el && el.value.trim()) vtFlip(o, el.value, true);
+    if (el) el.value = '';
+    clearDraft('vb_tag');
+  }
+  function vtPickHTML(o){
+    const all = vtUniq((o.tags || []).concat(vtUsed(), (S.categories || []).map(c => c.label)));
+    return '<div class="fld"><span>Tags</span>' + (all.length ? '<div class="vb-chips">' + all.map(t => '<button class="vb-chip' + (vtWears(o, t) ? ' on' : '') +
+        '" data-vtag="' + esc(t) + '" aria-pressed="' + vtWears(o, t) + '">' + esc(t) + '</button>').join('') + '</div>' : '') +
+      '<div class="vb-newtag"><input id="vb_tag" type="text" maxlength="24" autocomplete="off" placeholder="A new tag" aria-label="A new tag">' +
+        '<button class="ghost" data-vtagadd>Add</button></div></div>';
+  }
+  function vtBarHTML(){
+    const used = vtUsed();
+    if (visTag && !used.some(t => vtSame(t, visTag))) visTag = '';
+    const chip = (t, say) => '<button class="vb-chip' + (vtSame(t, visTag) ? ' on' : '') + '" data-vfilter="' + esc(t) + '" aria-pressed="' + vtSame(t, visTag) + '">' + esc(say) + '</button>';
+    return used.length ? '<div class="vb-chips vb-bar">' + chip('', 'All') + used.map(t => chip(t, t)).join('') + '</div>' : '';
+  }
+  const vtLineHTML = p => (p.tags || []).length ? '<p class="vb-tags">' + p.tags.map(esc).join(' \u00b7 ') + '</p>' : '';
+
   async function visionAdd(files){
     visErr = '';
     const list = Array.prototype.slice.call(files || []).filter(f => /^image\//.test(f.type || '') ||
@@ -10042,7 +10084,7 @@
     }
     const room = VISION_MAX - visPics().length;
     if (room <= 0){ visErr = 'The board holds ' + VISION_MAX + ' and it is full. Take one down first.'; render(); return; }
-    const take = list.slice(0, room);
+    const take = list.slice(0, room), tags = visTag ? [visTag] : [];
     for (let i = 0; i < take.length; i++){
       visBusy = take.length > 1 ? 'Putting up ' + (i + 1) + ' of ' + take.length + '\u2026' : 'Putting it up\u2026';
       render();
@@ -10054,7 +10096,7 @@
           .upload(path, shrunk.blob, { contentType: 'image/jpeg', upsert: false });
         if (error) throw error;
         // Read S again here, not before the wait: a sync can have replaced it.
-        visAll().push({ id: id, path: path, w: shrunk.w, h: shrunk.h, caption: '', fav: false,
+        visAll().push({ id: id, path: path, w: shrunk.w, h: shrunk.h, caption: '', fav: false, tags: tags.slice(),
           createdAt: new Date().toISOString() });
         save();
       } catch (e){
@@ -10073,7 +10115,7 @@
     if (!p) return;
     markUndo(p.kind ? 'Taken down' : 'Photo taken down');
     S.vision = visAll().filter(x => x.id !== id);
-    visEdit = null; visWords = null; clearDraft('vb_cap'); save(); render();
+    visEdit = null; visWords = null; clearDraft('vb_cap'); clearDraft('vb_tag'); save(); render();
     if (!p.path) return;
     // The file waits for the undo bar to go. Undo puts the record back, and a
     // record pointing at a file that has been deleted is a hole in the board.
@@ -10089,6 +10131,7 @@
   function visSaveCaption(){
     const p = visFind(visEdit), el = document.getElementById('vb_cap');
     if (p && el && p.caption !== el.value.trim()){ p.caption = el.value.trim().slice(0, 80); save(); }
+    if (p){ const was = String(p.tags); vtTyped(p); if (String(p.tags) !== was) save(); }
     visEdit = null; clearDraft('vb_cap'); render();
   }
 
@@ -10108,12 +10151,12 @@
   };
   const visTile = p => p.kind ? visWordHTML(p) : picHTML(p);
   const visSay = p => p.kind ? p.text : p.caption || '';
-  const vwClear = () => ['vw_text', 'vw_by'].forEach(clearDraft);
+  const vwClear = () => ['vw_text', 'vw_by', 'vb_tag'].forEach(clearDraft);
   function visWordsOpen(kind, id){
     const p = id && visFind(id);
     vwClear();
-    visWords = p ? { id: p.id, kind: p.kind, text: p.text || '', by: p.by || '', tint: p.tint || 'blush', fav: !!p.fav }
-      : { id: '', kind: kind, text: '', by: '', tint: VIS_TINTS[(visAll().length - visPics().length) % VIS_TINTS.length], fav: false };
+    visWords = p ? { id: p.id, kind: p.kind, text: p.text || '', by: p.by || '', tint: p.tint || 'blush', fav: !!p.fav, tags: (p.tags || []).slice() }
+      : { id: '', kind: kind, text: '', by: '', tint: VIS_TINTS[(visAll().length - visPics().length) % VIS_TINTS.length], fav: false, tags: visTag ? [visTag] : [] };
     render();
     const el = !p && document.getElementById('vw_text'); if (el) el.focus();
   }
@@ -10129,7 +10172,8 @@
     const text = e.text.trim().slice(0, k.max);
     if (!text){ const el = document.getElementById('vw_text'); if (el) el.focus(); return; }
     const was = e.id && visFind(e.id), p = was || { id: 'vb_' + uid8(), kind: e.kind, createdAt: new Date().toISOString() };
-    p.text = text; p.by = e.kind === 'quote' ? e.by.trim().slice(0, 80) : ''; p.tint = e.tint; p.fav = e.fav;
+    vtTyped(e);
+    p.text = text; p.by = e.kind === 'quote' ? e.by.trim().slice(0, 80) : ''; p.tint = e.tint; p.fav = e.fav; p.tags = (e.tags || []).slice();
     if (!was) visAll().push(p);
     visWords = null; vwClear(); save(); render();
   }
@@ -10140,7 +10184,7 @@
         ? '<input id="vw_text" type="text" maxlength="' + k.max + '" autocomplete="off" placeholder="' + k.hint + '" value="' + esc(e.text) + '">'
         : '<textarea id="vw_text" rows="' + (e.kind === 'note' ? 6 : 4) + '" maxlength="' + k.max + '" placeholder="' + k.hint + '">' + esc(e.text) + '</textarea>') + '</label>' +
       (e.kind === 'quote' ? '<label class="fld"><span>Who said it, if you know</span><input id="vw_by" type="text" maxlength="80" autocomplete="off" value="' + esc(e.by) + '"></label>' : '') +
-      '<div class="fld"><span>Colour</span><div class="vb-tints">' + VIS_TINTS.map(t => '<button class="' + t + (t === e.tint ? ' on' : '') + '" data-vwtint="' + t + '" aria-label="' + t + '" aria-pressed="' + (t === e.tint) + '"></button>').join('') + '</div></div>' +
+      '<div class="fld"><span>Colour</span><div class="vb-tints">' + VIS_TINTS.map(t => '<button class="' + t + (t === e.tint ? ' on' : '') + '" data-vwtint="' + t + '" aria-label="' + t + '" aria-pressed="' + (t === e.tint) + '"></button>').join('') + '</div></div>' + vtPickHTML(e) +
       '<div class="modal-actions">' + (e.id ? '<button class="ghost danger" data-visdel="' + e.id + '">Take it down</button>' : '') +
         '<span style="flex:1"></span><button class="ghost" data-vwclose>Cancel</button><button class="go" data-vwsave>' + (e.id ? 'Save' : 'Put it up') + '</button></div></div>';
   }
@@ -10152,18 +10196,18 @@
     const all = visSort(visAll());
     let h = roomHeadHTML('The life you are building, where you can see it.',
       '<div class="vb-adds"><button class="go" data-visadd>Add photos</button>' + Object.keys(VIS_KINDS).map(k =>
-        '<button class="ghost" data-visnew="' + k + '">+ ' + VIS_KINDS[k].name + '</button>').join('') + '</div>') + visNote();
+        '<button class="ghost" data-visnew="' + k + '">+ ' + VIS_KINDS[k].name + '</button>').join('') + '</div>') + visNote() + vtBarHTML();
     if (!all.length)
       return h + '<button class="hm-card hm-blank blush" data-visadd><b>An empty wall.</b>' +
         '<p>The trip, the kitchen, the person you are becoming. Choose a few photos, or start with a quote, a note or one word. They go up here, ' +
         'and your favourite photos sit along the top of Home every morning.</p></button>';
-    return h + '<div class="vb-wall">' + all.map(p => (p.kind
+    return h + '<div class="vb-wall">' + all.filter(p => !visTag || vtWears(p, visTag)).map(p => (p.kind
       ? '<figure class="vb"><button class="vb-words" data-visopen="' + p.id + '">' + visWordHTML(p) + '</button>'
       : '<figure class="vb"><button class="vb-pic" data-visopen="' + p.id + '" style="aspect-ratio:' +
         (p.w || 4) + '/' + (p.h || 3) + '" aria-label="' + esc(p.caption || 'Open this photo') + '">' + picHTML(p) + '</button>') +
       '<button class="vb-fav' + (p.fav ? ' on' : '') + '" data-visfav="' + p.id + '" aria-pressed="' + !!p.fav + '" ' +
         'aria-label="' + (p.kind ? 'Keep at the front' : 'Keep on Home') + '" title="' + (p.kind ? 'Keep at the front' : 'Keep on Home') + '">' + ROOM_ICON.commitments + '</button>' +
-      (p.caption ? '<figcaption>' + esc(p.caption) + '</figcaption>' : '') + '</figure>').join('') + '</div>';
+      (p.caption ? '<figcaption>' + esc(p.caption) + '</figcaption>' : '') + vtLineHTML(p) + '</figure>').join('') + '</div>';
   }
   function visionEditorHTML(){
     const p = visFind(visEdit);
@@ -10171,7 +10215,7 @@
     return '<div class="modal-back" data-visclose></div><div class="modal vb-modal">' +
       '<div class="vb-big">' + picHTML(p) + '</div>' +
       '<label class="fld"><span>What is it</span><input id="vb_cap" type="text" maxlength="80" autocomplete="off" ' +
-        'placeholder="Lisbon in April" value="' + esc(p.caption || '') + '"></label>' +
+        'placeholder="Lisbon in April" value="' + esc(p.caption || '') + '"></label>' + vtPickHTML(p) +
       '<div class="modal-actions"><button class="ghost danger" data-visdel="' + p.id + '">Take it down</button>' +
         '<button class="ghost" data-visfav="' + p.id + '">' + (p.fav ? 'Off Home' : 'Keep on Home') + '</button>' +
         '<span style="flex:1"></span><button class="go" data-visclose>Done</button></div></div>';
@@ -19220,6 +19264,9 @@
     }
     if ((m = t('[data-visdel]'))){ visDelete(m.dataset.visdel); return; }
     if (t('[data-visclose]')){ visSaveCaption(); return; }
+    if ((m = t('[data-vfilter]'))){ visTag = m.dataset.vfilter; render(); return; }
+    if ((m = t('[data-vtag]'))){ visWordsSync(); vtFlip(vtTarget(), m.dataset.vtag); if (!visWords) save(); render(); return; }
+    if (t('[data-vtagadd]')){ visWordsSync(); vtTyped(vtTarget()); if (!visWords) save(); render(); return; }
     if ((m = t('[data-pane]'))){
       if (m.dataset.pane === 'home'){ goRoom('home'); return; }
       pane = m.dataset.pane;
@@ -20190,6 +20237,7 @@
     if (e.key === 'Enter' && e.target.id === 'mn_new'){ e.preventDefault(); menuAdd(); return; }
     if (e.key === 'Enter' && e.target.id === 'fm_name'){ e.preventDefault(); famSave(); return; }
     if (e.key === 'Enter' && e.target.id === 'ar_title'){ e.preventDefault(); const b = app.querySelector('[data-aradd]'); if (b) b.click(); return; }
+    if (e.key === 'Enter' && e.target.id === 'vb_tag'){ e.preventDefault(); const b = app.querySelector('[data-vtagadd]'); if (b) b.click(); return; }
     if (e.key === 'Enter' && e.target.id === 'nt_quick'){ e.preventDefault(); const b = app.querySelector('[data-notequick]'); if (b) b.click(); return; }
     if (e.key === 'Enter' && e.target.id === 'fd_name'){ e.preventDefault(); const b = app.querySelector('[data-foldersave]'); if (b) b.click(); return; }
     if (e.key === 'Enter' && e.target.id === 'ne_newfolder'){ e.preventDefault(); const b = app.querySelector('[data-foldermake]'); if (b) b.click(); return; }
