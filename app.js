@@ -17,7 +17,7 @@
   // KEEP IN STEP WITH version.json. The running copy compares itself against
   // that file on the server, so if the two drift the check either never fires
   // or fires forever. Both change together, every release.
-  const BUILD = '2027-01-01.6';
+  const BUILD = '2027-01-01.7';
 
   // --- Supabase client & auth ---------------------------------------------
   // The publishable key is public by design; row-level security is what keeps
@@ -5734,7 +5734,7 @@
     return !!(g.by && g.by < today && goalPct(g, now) < 1);
   }
 
-  function ringHTML(pct, col, size){
+  function goalRingHTML(pct, col, size){
     const r = (size - 5) / 2, c = 2 * Math.PI * r, mid = size / 2;
     return '<svg class="gring" width="'+size+'" height="'+size+'" viewBox="0 0 '+size+' '+size+'" aria-hidden="true">'+
       '<circle cx="'+mid+'" cy="'+mid+'" r="'+r+'" fill="none" stroke="var(--line)" stroke-width="4"/>'+
@@ -6072,12 +6072,15 @@
     }
     goalEditOpen(''); save(); render();
   }
+  function goalTask(g, title, due){
+    (S.tasks || (S.tasks = [])).push({ id: 'tk_' + uid8(), title: title.slice(0, 140), note: '', cat: g.cat, sub: g.sub || null, priority: 'normal',
+      due: due, dateType: 'by', mins: null, repeat: null, at: null, createdAt: new Date().toISOString(), doneAt: null, goal: g.id });
+  }
   function goalAddTask(gid){
     const g = (S.goals || []).find(x => x.id === gid), el = document.getElementById('gk_' + gid), v = ((el && el.value) || '').trim();
     if (!g || !v){ if (el) el.focus(); return; }
     const due = (document.getElementById('gkd_' + gid) || {}).value || null;
-    (S.tasks || (S.tasks = [])).push({ id: 'tk_' + uid8(), title: v.slice(0, 140), note: '', cat: g.cat, sub: g.sub || null, priority: 'normal',
-      due: due, dateType: 'by', mins: null, repeat: null, at: null, createdAt: new Date().toISOString(), doneAt: null, goal: gid });
+    goalTask(g, v, due);
     clearDraft('gk_' + gid); clearDraft('gkd_' + gid); save(); render();
     const next = document.getElementById('gk_' + gid); if (next){ next.value = ''; next.focus(); }
   }
@@ -6135,7 +6138,9 @@
       measureBoxes(g)+
       '<button class="go" data-goalsave="'+g.id+'">Save changes</button></div>'+
       '<button class="del wide" data-delgoal="'+g.id+'">Remove this goal</button></section>';
+    const last = goalLastHTML(g);
     if (g.why) h += '<p class="gp-why">'+esc(g.why)+'</p>';
+    h += last;
     h += '<div class="clm-wrap">' + climbHTML(g, now, false) + climbNextHTML(g, now) + '</div>';
 
     if (m){
@@ -11949,6 +11954,7 @@
       wheel: { label: 'Life wheel', w: 1, h: 4, html: hwWheel },
       count: { label: 'Countdown', w: 1, h: 2, bare: 1, html: hwCount },
       climb: { label: 'The climb', w: 1, h: 2, html: hwClimb },
+      goalweek: { label: 'Goal check-in', w: 2, h: 2, start: 2, grow: 1, html: hwGoalWeek },
       scratch: { label: 'Scratchpad', w: 1, h: 3, grow: parkOpen !== null || parkEdit !== null, html: hwScratch },
       areas: { label: 'All your rooms', w: 1, h: 2, bare: 1, html: hwAreas },
       quick: { label: 'Quick buttons', w: 1, h: 1, bare: 1, grow: 1, html: hwQuick },
@@ -12165,6 +12171,64 @@
     if (!c) return '<button class="hm-card hm-blank butter" data-cdnew><b>What are you looking forward to?</b>' + (h < 4 ? '' : '<p>Name it and Athena counts the sleeps.</p>') + '</button>';
     return h >= 4 ? cdCardHTML(c, now, w > 1 && h >= 5) : cdCardHTML(c, now, false).replace('class="cdn', 'class="cdn low');
   }
+  /* ---- the weekly goal check-in ----
+     g.checks = { monday: { f: 1..3 } or { skip: 1 } }, one answer a week for
+     each goal. A number goes on the goal's own log, and the one thing for the
+     week is an ordinary task, so neither is kept twice. */
+  const GC_FEEL = ['On track', 'A bit behind', 'Stuck'];
+  const GC_ASK = ['One thing you will do for it this week', 'What would catch you up a little?', 'What is the smallest next step?'];
+  const GC_KEEP = 26;
+  let gcFeel = {};
+  const goalChecked = (g, now) => (g.checks || {})[weekKey(now)];
+  const goalsDue = now => (S.goals || []).filter(g => !goalChecked(g, now) && (!g.summitAt || goalPct(g, now) < 0.999))
+    .sort((a, b) => String(a.by || '9999').localeCompare(String(b.by || '9999')));
+  function goalMark(g, now, mark){
+    const c = Object.assign({}, g.checks);
+    if (mark) c[weekKey(now)] = mark; else delete c[weekKey(now)];
+    Object.keys(c).sort().slice(0, -GC_KEEP).forEach(k => delete c[k]);
+    g.checks = c;
+  }
+  function goalCheckSave(gid){
+    const g = (S.goals || []).find(x => x.id === gid); if (!g) return;
+    const now = clock(), vEl = document.getElementById('gcv_' + gid), tEl = document.getElementById('gct_' + gid);
+    const v = vEl && vEl.value !== '' && isFinite(+vEl.value) ? +vEl.value : null;
+    const thing = ((tEl && tEl.value) || '').trim(), f = gcFeel[gid] || 0;
+    // An empty check-in is a slip of the thumb, not an answer.
+    if (!f && v == null && !thing){ const first = document.querySelector('[data-gcfeel^="' + gid + ':"]'); if (first) first.focus(); return; }
+    goalMark(g, now, f ? { f: f } : {});
+    if (v != null){ g.log = (g.log || []).concat([{ d: dayKey(now), v: v }]); maybeSummit(g, now); }
+    if (thing){ const end = parseDay(weekKey(now)); end.setDate(end.getDate() + 6); goalTask(g, thing, dayKey(end)); }
+    clearDraft('gcv_' + gid); clearDraft('gct_' + gid); delete gcFeel[gid];
+    buzz(10); save(); render();
+  }
+  function goalCheckMark(gid, mark){
+    const g = (S.goals || []).find(x => x.id === gid); if (!g) return;
+    goalMark(g, clock(), mark); delete gcFeel[gid]; save(); render();
+  }
+  function hwGoalWeek(now){
+    const all = S.goals || [], due = goalsDue(now), done = all.filter(g => goalChecked(g, now)), total = due.length + done.length;
+    const head = hmHead('Goal', 'check-in', 'goals', due.length && total > 1 ? (done.length + 1) + ' of ' + total : '');
+    if (!total) return head + hwCalm(all.length ? 'Every goal is at the summit. Set a new one when you are ready.' : 'Add a goal and it turns up here once a week.');
+    const pct = g => Math.round(goalPct(g, now) * 100) + '%', g = due[0];
+    if (!g) return head + '<ul class="gwk-done">' + done.map(x => { const c = goalChecked(x, now);
+      return '<li style="--gc:' + catColor(x.cat) + '"><button class="gwk-name" data-gotogoal="' + x.id + '"><b>' + esc(x.title) + '</b><small>' +
+        (c.skip ? 'Skipped' : (c.f ? GC_FEEL[c.f - 1] + ' \u00b7 ' : '') + pct(x)) + '</small></button>' +
+        '<button class="linkish" data-gcredo="' + x.id + '">Change</button></li>'; }).join('') + '</ul>' + hwCalm('All checked in. Back again on Monday.');
+    const pic = picOf(g.pic), m = measureOf(g), f = gcFeel[g.id] || 0;
+    return head + '<div class="gwk" style="--gc:' + catColor(g.cat) + '">' +
+      '<button class="gwk-goal" data-gotogoal="' + g.id + '">' + (pic ? '<span class="gwk-pic">' + picHTML(pic) + '</span>' : goalRingHTML(goalPct(g, now), catColor(g.cat), 52)) +
+        '<span class="gwk-say"><b>' + esc(g.title) + '</b><small>' + esc((pic ? pct(g) + ' \u00b7 ' : '') + (m ? measureSay(g) : goalNext(g, now) || 'How is this one going?')) + '</small></span></button>' +
+      '<div class="gwk-feel" role="group" aria-label="How is it going?">' + GC_FEEL.map((w, i) => '<button class="vb-chip' + (f === i + 1 ? ' on' : '') + '" data-gcfeel="' + g.id + ':' + (i + 1) + '" aria-pressed="' + (f === i + 1) + '">' + w + '</button>').join('') + '</div>' +
+      (m ? '<input id="gcv_' + g.id + '" type="number" step="any" inputmode="decimal" autocomplete="off" placeholder="' + esc(m.label + ' now' + (m.unit ? ', in ' + m.unit : '')) + '" aria-label="' + esc(m.label) + ' now">' : '') +
+      '<input id="gct_' + g.id + '" type="text" maxlength="140" autocomplete="off" placeholder="' + GC_ASK[f ? f - 1 : 0] + '" aria-label="One thing for this week">' +
+      '<div class="gwk-go"><button class="go" data-gcsave="' + g.id + '">Check in</button><button class="linkish" data-gcskip="' + g.id + '">Skip this week</button></div></div>';
+  }
+  // The last answer, for the goal's own page.
+  function goalLastHTML(g){
+    const k = Object.keys(g.checks || {}).sort().reverse().find(x => g.checks[x].f);
+    return k ? '<p class="gwk-last">Last check-in: <b>' + GC_FEEL[g.checks[k].f - 1] + '</b>, week of ' + goalDate(k) + '</p>' : '';
+  }
+
   function hwClimb(now, w, h){
     const g = homeGoal();
     if (!g) return hmHead('The', 'climb', 'goals') + hwCalm('No goal on the go.');
@@ -19925,6 +19989,10 @@
     if ((m = t('[data-mssave]'))){ goalEditSave('ms', m.dataset.mssave); return; }
     if ((m = t('[data-stsave]'))){ goalEditSave('st', m.dataset.stsave); return; }
     if ((m = t('[data-goaltask]'))){ goalAddTask(m.dataset.goaltask); return; }
+    if ((m = t('[data-gcfeel]'))){ const [gid, f] = m.dataset.gcfeel.split(':'); gcFeel[gid] = gcFeel[gid] === +f ? 0 : +f; render(); return; }
+    if ((m = t('[data-gcsave]'))){ goalCheckSave(m.dataset.gcsave); return; }
+    if ((m = t('[data-gcskip]'))){ goalCheckMark(m.dataset.gcskip, { skip: 1 }); return; }
+    if ((m = t('[data-gcredo]'))){ goalCheckMark(m.dataset.gcredo, null); return; }
     if ((m = t('[data-mstick]'))){
       const [gid, mid] = m.dataset.mstick.split(':');
       const g = S.goals.find(x => x.id === gid);
@@ -20315,6 +20383,7 @@
     if (e.key === 'Enter' && e.target.id === 'mn_new'){ e.preventDefault(); menuAdd(); return; }
     if (e.key === 'Enter' && e.target.id === 'fm_name'){ e.preventDefault(); famSave(); return; }
     if (e.key === 'Enter' && e.target.id === 'ar_title'){ e.preventDefault(); const b = app.querySelector('[data-aradd]'); if (b) b.click(); return; }
+    if (e.key === 'Enter' && /^gc[vt]_/.test(e.target.id)){ e.preventDefault(); goalCheckSave(e.target.id.slice(4)); return; }
     if (e.key === 'Enter' && e.target.id === 'vb_tag'){ e.preventDefault(); const b = app.querySelector('[data-vtagadd]'); if (b) b.click(); return; }
     if (e.key === 'Enter' && /^(gk|eml|esl)_/.test(e.target.id)){ e.preventDefault(); const b = app.querySelector(e.target.id.charAt(1) === 'k' ? '[data-goaltask]' : e.target.id.charAt(1) === 'm' ? '[data-mssave]' : '[data-stsave]'); if (b) b.click(); return; }
     if (e.key === 'Enter' && e.target.id === 'nt_quick'){ e.preventDefault(); const b = app.querySelector('[data-notequick]'); if (b) b.click(); return; }

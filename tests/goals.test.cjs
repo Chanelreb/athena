@@ -28,7 +28,7 @@ ok('no target, no number', m.measureFrom(box({ gml: 'Weight', gms: '80' })), nul
 ok('a typed nought start stays nought', m.goalPct({ measure: m.measureFrom(box({ gms: '0', gmt: '10' })), log: [{ v: 12 }] }), 1);
 
 ok('a goal that was wrongly flagged comes back to Home', /!g\.summitAt \|\| goalPct\(g, clock\(\)\) < 0\.999/.test(app), true);
-ok('a task added from a goal is tied to it', /dateType: 'by', mins: null, repeat: null, at: null, createdAt: new Date\(\)\.toISOString\(\), doneAt: null, goal: gid/.test(app), true);
+ok('a task added from a goal is tied to it', /dateType: 'by', mins: null, repeat: null, at: null, createdAt: new Date\(\)\.toISOString\(\), doneAt: null, goal: g\.id/.test(app), true);
 ok('a new goal keeps why and the number', /why:why, measure:measure/.test(app), true);
 
 // ---- the top, once, and again only for a number that went back up ----
