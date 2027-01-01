@@ -5008,6 +5008,47 @@
   #soft-app .wx-set p { margin: 6px 0; font-size: 13px; }
   #soft-app .wx-set > small { display: block; margin-top: 8px; font-size: 11.5px; opacity: .7; }
   #soft-app .wx-set input { background: #fff; color: #241E28; min-width: 0; }
+  /* the weather, small */
+  #soft-app .hw .wx { flex: 1 0 auto; box-sizing: border-box; min-width: 0; }
+  #soft-app .wx-h1 { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 2px 12px; }
+  #soft-app .wx-h1 > .wx-ico { width: 30px; height: 30px; }
+  #soft-app .wx-line { min-width: 0; line-height: 1.25; }
+  #soft-app .wx-line span { display: block; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #soft-app .wx-line span b { font-family: var(--serif); font-weight: 400; font-size: 17px; }
+  #soft-app .wx-line small { display: flex; gap: 8px; font-size: 11px; white-space: nowrap; overflow: hidden; }
+  #soft-app .wx-line :is(.linkish, a) { color: inherit; font-size: 11px; opacity: .72; padding: 0; min-height: 0; line-height: 1.25; }
+  #soft-app .wx-h2 { display: flex; flex-direction: column; justify-content: center; padding: 8px 12px; }
+  #soft-app .wx-h2 .wx-now { gap: 8px; }
+  #soft-app .wx-h2 .wx-now .wx-ico { width: 46px; height: 46px; }
+  #soft-app .wx-h2 .wx-now b { font-size: 30px; line-height: 1; margin-right: 6px; }
+  #soft-app .wx-h2 .wx-now span { font-size: 13.5px; line-height: 1.25; }
+  #soft-app .wx-h2 .wx-now small { font-size: 11.5px; line-height: 1.25; margin-top: 1px; }
+  #soft-app .wx-h2 .wx-foot { flex-wrap: nowrap; margin-top: 3px; line-height: 1.3; }
+  #soft-app .wx-h2 .wx-foot :is(.linkish, a) { font-size: 11px; line-height: 1.3; white-space: nowrap; padding: 0; margin: 0; min-height: 0; }
+  #soft-app .wx-h2 .wx-days { display: none; }
+  @container (min-width: 320px) {
+    #soft-app .wx-h2:not(.wx-set) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 12px; }
+    #soft-app .wx-h2 .wx-days { display: flex; grid-column: 2; grid-row: 1; margin: 0; padding: 0; border: 0; gap: 12px; }
+    #soft-app .wx-h2 .wx-days span { flex-direction: column; gap: 0; font-size: 12px; line-height: 1.25; }
+    #soft-app .wx-h2 .wx-days .wx-ico { width: 26px; height: 26px; }
+    #soft-app .wx-h2 .wx-days i { display: none; }
+    #soft-app .wx-h2 .wx-foot { grid-column: 1 / -1; }
+  }
+  @container (max-width: 260px) {
+    #soft-app .wx:not(.wx-set) { padding-left: 10px; padding-right: 10px; }
+    #soft-app .wx-now { gap: 8px; }
+    #soft-app .wx:not(.wx-h2) .wx-now .wx-ico { width: 52px; height: 52px; }
+    #soft-app .wx:not(.wx-h2) .wx-now b { font-size: 34px; }
+    #soft-app .wx-now b { display: block; margin: 0; }
+    #soft-app .wx-now span { white-space: normal; }
+    #soft-app .wx-h2 { padding-top: 7px; padding-bottom: 7px; }
+    #soft-app .wx-h2 .wx-now .wx-ico { width: 40px; height: 40px; }
+    #soft-app .wx-h2 .wx-now b { font-size: 28px; }
+    #soft-app .wx-h2 .wx-now span { display: block; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #soft-app .wx-h2 .wx-now small { font-size: 10.5px; white-space: nowrap; }
+    #soft-app .wx-h3 .wx-days { display: none; }
+    #soft-app .wx-days span { flex-direction: column; gap: 2px; }
+  }
   #soft-app .wx-found { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
   #soft-app .wx-found button { text-align: left; min-height: 42px; padding: 8px 12px; border: 1px solid rgba(120,110,140,.25); border-radius: 12px; background: #fff; color: #241E28; font: inherit; font-size: 14px; cursor: pointer; }
   @media (max-width: 999px) { #soft-app .wx-days span { flex-direction: column; gap: 2px; } }

@@ -80,7 +80,7 @@ ok('put away, it stays put away', ids(noSky(was.homeLayout())), ['week', 'needs'
 
 // ---- the weather card, for a Home arranged before there was one ----
 const sky = { profile: { home: { small: [['hello', 2, 2], ['week', 2, 2]], v: { small: 2 } } }, categories: cats }, sk = make(sky, true);
-ok('it arrives under the greeting', say(sk.homeLayout()), ['hello 2x2', 'weather 2x4', 'week 2x2']);
+ok('it arrives under the greeting', say(sk.homeLayout()), ['hello 2x2', 'weather 1x2', 'week 2x2']);
 ok('without saving anything', sky.profile.home.small.length, 2);
 sk.hwOff('weather');
 ok('and once put away it stays away', ids(sk.homeLayout()), ['hello', 'week']);
@@ -137,13 +137,19 @@ const home = lift('homeHTML');
 ok('Must not miss is a block like the rest, and only that', [/hardBannerHTML/.test(home), /hard: \{ label: 'Must not miss'/.test(lift('homeBlocks'))], [false, true]);
 ok('Today still says it whatever Home is doing', /inPane\('today'\)\) h \+= hardBannerHTML\(now\)/.test(app), true);
 ok('the corner being held is never redrawn', /render\(\)/.test(lift('hwPull')), false);
-ok('a tap only picks a block while editing', /if \(homeEdit && view === 'home' && \(paned\(\) \|\| e\.pointerType === 'touch'\)/.test(app), true);
+ok('a tap or a click only picks a block while editing', /if \(homeEdit && view === 'home' && \(m = t\('\.hw'\)\)\)\{/.test(app), true);
+// A big weather card arranged earlier is made small once, and a size chosen since is kept.
+const bigSky = { profile: { home: { small: [['weather', 2, 4], ['week', 2, 2]], v: { small: 3 } } }, categories: cats };
+ok('an old big weather card comes in small', say(make(bigSky, true).homeLayout()), ['weather 1x2', 'week 2x2']);
+bigSky.profile.home.v.small = 4;
+ok('and is left alone once it has been sized', say(make(bigSky, true).homeLayout()), ['weather 2x4', 'week 2x2']);
 ok('nothing moves until Edit is pressed', /if \(!homeEdit\)\{\s+if \(e\.pointerType !== 'touch'/.test(lift('hwListen')), true);
 ok('another device cannot redraw it mid drag', /\(homeEdit && view === 'home'\)/.test(lift('userBusy')), true);
 ok('Ask Athena has a page of its own, whatever is on Home', [/if \(t\('\[data-houseask\]'\)\)\{ freshAsk\(\); return; \}/.test(app), /goRoom\('ask'\)/.test(lift('freshAsk'))], [true, true]);
 ok('a clock on Home is redrawn when its button is pressed', /timerPaint = \(\) => \{ if \(twoPanels\(\) && view !== 'home'\) paintPanels\(\); else render\(\); \}/.test(app), true);
 ok('putting it back can itself be undone', /data-hwreset\]'\)\)\{\s+markUndo/.test(app), true);
 ok('the page and the sums agree on a row', [/HW_ROW = 40, HW_GAP = 14/.test(app), /grid-auto-rows: 40px; grid-auto-flow: row dense; gap: 14px/.test(css)], [true, true]);
+ok('a card drawn for its size can always be asked to go shorter', /!el\.hasAttribute\('data-redraws'\) && document\.getElementById\('hp_less'\)/.test(app), true);
 
 console.log(bad ? '\n' + bad + ' failed' : '\n' + ran + ' home tests pass');
 process.exit(bad ? 1 : 0);

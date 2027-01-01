@@ -11911,7 +11911,7 @@
       '<div class="wx-foot">' + (geo ? '<button class="linkish" data-wxhere>' + (wxFinding === 'device' ? 'Asking\u2026' : 'Use where I am now') + '</button>' : '') + (changing ? '<button class="linkish" data-wxcancel>Cancel</button>' : '') + '</div>' +
       '<small>The town, or your position rounded to about a kilometre, is sent to Open-Meteo to get the forecast.</small></div>';
   }
-  function hwWeather(now){
+  function hwWeather(now, w, h){
     if (!wxOn() || wxSetting) return wxSetupHTML();
     // Asked for at most once in five minutes, or a failure would redraw and ask for ever.
     if ((Date.now() - wx.at >= WX_STALE || !wx.now) && !wx.busy && Date.now() - wxAsked >= 5 * 60000){ wxAsked = Date.now(); setTimeout(() => wxFetch(true), 0); }
@@ -11923,11 +11923,15 @@
     const code = c ? c.code : d.code, night = !!c && !c.day, deg = n => Math.round(n) + '\u00b0';
     const word = night && code <= 2 ? (code === 0 ? 'Clear' : 'Mostly clear') : wxWords(code).t;
     const next = Object.keys(wx.days).filter(k => k > today).sort().slice(0, 3);
-    return '<div class="wx wx-' + (night ? 'night' : wxSky(code)) + '"><div class="wx-now">' + wxArt(code, night) +
+    // Drawn for the rows it has been given, so it can be as small as a strip.
+    const rows = h || 4, sky = 'wx wx-' + (night ? 'night' : wxSky(code)) + ' wx-h' + Math.min(rows, 4);
+    const credit = '<a href="https://open-meteo.com" target="_blank" rel="noopener">' + (rows < 3 ? 'Open-Meteo' : 'Weather by Open-Meteo') + '</a>';
+    if (rows === 1) return '<div class="' + sky + '">' + wxArt(code, night) + '<div class="wx-line"><span><b>' + deg(c ? c.temp : d.hi) + '</b> ' + word + '</span><small>' + town + credit + '</small></div></div>';
+    return '<div class="' + sky + '"><div class="wx-now">' + wxArt(code, night) +
       '<div><b>' + deg(c ? c.temp : d.hi) + '</b><span>' + word + '</span><small>High ' + deg(d.hi) + ' \u00b7 Low ' + deg(d.lo) +
-      (d.wet != null ? ' \u00b7 Rain ' + d.wet + '%' : '') + (c && c.feels != null ? ' \u00b7 Feels ' + deg(c.feels) : '') + '</small></div></div>' +
+      (rows > 2 && d.wet != null ? ' \u00b7 Rain ' + d.wet + '%' : '') + (rows > 2 && c && c.feels != null ? ' \u00b7 Feels ' + deg(c.feels) : '') + '</small></div></div>' +
       '<div class="wx-days">' + next.map(k => '<span><small>' + SD[parseDay(k).getDay()] + '</small>' + wxArt(wx.days[k].code, false) + '<b>' + deg(wx.days[k].hi) + '</b><i>' + deg(wx.days[k].lo) + '</i></span>').join('') + '</div>' +
-      '<div class="wx-foot">' + town + '<a href="https://open-meteo.com" target="_blank" rel="noopener">Weather by Open-Meteo</a></div></div>';
+      '<div class="wx-foot">' + town + credit + '</div></div>';
   }
 
   /* id: [name, least wide on a laptop, least tall, tint, what it says].
@@ -11938,7 +11942,7 @@
       photos: { label: 'Photo strip', w: 2, h: 2, bare: 1, html: hwPhotos },
       hello: { label: 'Greeting', w: 2, h: 2, bare: 1, grow: 1, html: hwHello },
       week: { label: 'Your week', w: 2, h: 2, bare: 1, grow: 1, html: now => homeWeekHTML(now) },
-      weather: { label: 'Weather', w: 1, h: 3, bare: 1, grow: 1, html: hwWeather },
+      weather: { label: 'Weather', w: 1, h: 1, start: 2, bare: 1, grow: 1, redraws: 1, html: hwWeather },
       ask: { label: 'Ask Athena', w: 2, h: 2, bare: 1, grow: 1, html: (now, w, h) => '<div class="askbig' + (h < 3 ? ' slimask' : '') + '">' + askBarHTML() + '</div>' },
       rocks: { label: 'Rocks', w: 1, h: 3, grow: !!rockEdit, html: hwRocks },
       hard: { label: 'Must not miss', w: 2, h: 2, tint: 'warn', grow: 1, html: now => hardBannerHTML(now) },
@@ -11975,9 +11979,9 @@
     // Nothing is given room for something that is not there yet.
     const pics = visFront(1).length ? 3 : 2, people = fam().people.length;
     return paned()
-      ? [['photos', 2, pics], ['hello', 2, 2], ['weather', 2, 4], ['week', 2, 2], ['rocks', 2, 5], ['hard', 2, 2], ['needs', 2, 6], ['next', 2, 3], ['habits', 2, 6],
+      ? [['photos', 2, pics], ['hello', 2, 2], ['weather', 1, 2], ['week', 2, 2], ['rocks', 2, 5], ['hard', 2, 2], ['needs', 2, 6], ['next', 2, 3], ['habits', 2, 6],
          ['count', 2, 4], ['climb', 2, 5], ['areas', 2, 7], ['quick', 2, 2]].concat(people ? [['family', 2, 4]] : [])
-      : [['photos', 4, pics], ['hello', 4, 2], ['weather', 4, 3], ['week', 4, 2], ['ask', 4, 3], ['rocks', 2, 5], ['next', 1, 5], ['count', 1, 5],
+      : [['photos', 4, pics], ['hello', 4, 2], ['weather', 1, 2], ['week', 4, 2], ['ask', 4, 3], ['rocks', 2, 5], ['next', 1, 5], ['count', 1, 5],
          ['hard', 4, 2], ['needs', 2, 5], ['habits', 2, 5], ['climb', 2, 5]].concat(people ? [['scratch', 1, 5], ['family', 1, 5]] : [['scratch', 2, 5]], [ ['areas', 4, 3], ['quick', 4, 1]]);
   }
 
@@ -11996,8 +12000,12 @@
     }
     if (Array.isArray(kept) && !((S.profile.home.v || {})[hwKey()] >= 3) && !from.some(x => x && x[0] === 'weather')){
       const i = from.findIndex(x => x && x[0] === 'hello') + 1;
-      from = from.slice(0, i).concat([['weather', cols, paned() ? 4 : 3]], from.slice(i));
+      from = from.slice(0, i).concat([['weather', 1, 2]], from.slice(i));
     }
+    // It used to be a big card that could not be made small, so a Home arranged
+    // then gets the little one, once. Any size chosen after this is kept.
+    if (Array.isArray(kept) && !((S.profile.home.v || {})[hwKey()] >= 4))
+      from = from.map(x => x && x[0] === 'weather' ? ['weather', 1, 2] : x);
     return from.filter(x => Array.isArray(x) && all[x[0]] && !seen[x[0]] && (seen[x[0]] = 1))
       .map(x => hwSized({ id: x[0], w: x[1], h: x[2] }, all, cols));
   }
@@ -12008,7 +12016,7 @@
   function homeSave(list){
     if (!S.profile) S.profile = blank().profile;
     const was = S.profile.home || {}, key = hwKey();
-    S.profile.home = Object.assign({}, was, { [key]: list.map(x => [x.id, x.w, x.h]), v: Object.assign({}, was.v, { [key]: 3 }) });
+    S.profile.home = Object.assign({}, was, { [key]: list.map(x => [x.id, x.w, x.h]), v: Object.assign({}, was.v, { [key]: 4 }) });
     save(); render();
   }
   function hwOff(id){ if (homePick === id) homePick = null; homeSave(homeLayout().filter(x => x.id !== id)); }
@@ -12288,7 +12296,7 @@
       if (!said && !homeEdit) return '';
       const tint = d.tint ? ' ' + d.tint : '';
       return '<section class="hw' + tint + (d.bare ? ' bare' : '') + (d.ac ? ' ac' : '') + (hwDrag && hwDrag.id === x.id ? ' up' : '') + (homeEdit && homePick === x.id ? ' picked' : '') + '" id="hw_' + esc(x.id) + '" data-hw="' + esc(x.id) + '"' +
-        (d.grow ? ' data-grow' : '') + ' style="grid-column:span ' + x.w + ';grid-row:span ' + x.h + (d.ac ? ';--ac:' + d.ac : '') + '"' +
+        (d.grow ? ' data-grow' : '') + (d.redraws ? ' data-redraws' : '') + ' style="grid-column:span ' + x.w + ';grid-row:span ' + x.h + (d.ac ? ';--ac:' + d.ac : '') + '"' +
         (homeEdit ? ' tabindex="0" role="group" aria-label="' + esc(d.label) + ', ' + x.w + ' wide and ' + x.h + ' tall. Arrow keys move it, Shift and an arrow resizes it, Delete puts it away."' : '') + '>' +
         '<div class="hw-b"' + (homeEdit ? ' inert' : '') + '>' + (said || hwCalm(esc(d.label) + ' shows up here once there is something in it.')) + '</div>' +
         (homeEdit ? '<i class="hw-grip" aria-hidden="true">' + HW_DOTS + '</i><button class="hw-x" data-hwoff="' + esc(x.id) + '" aria-label="Put away ' + esc(d.label) + '">\u00d7</button><i class="hw-rz" aria-hidden="true">' + HW_PULL + '</i>' : '') +
@@ -12317,7 +12325,7 @@
       const has = Number(el.style.gridRow.replace(/\D/g, '')) || 1;
       if (rows > has) el.style.gridRow = 'span ' + rows;
       // It is as short as what is in it already.
-      const less = rows >= has && homeEdit && el.dataset.hw === homePick && document.getElementById('hp_less');
+      const less = rows >= has && homeEdit && el.dataset.hw === homePick && !el.hasAttribute('data-redraws') && document.getElementById('hp_less');
       if (less) less.disabled = true;
     });
     const jobs = [];
@@ -12451,7 +12459,7 @@
       if (hwHeld){ hwHeld = false; swallowNextClick(); }
       const d = hwDrag; if (!d || e.pointerId !== d.pid) return;
       hwDrag = null; if (!d.moved) return;
-      swallowNextClick(); if (e.pointerType === 'touch' || paned()) homePick = d.id;
+      swallowNextClick(); homePick = d.id;
       homeSave(d.list); hwFocus(d.id); hwShow();
     });
     shell.addEventListener('pointercancel', e => { letGo(); hwHeld = false; if (hwDrag && e.pointerId === hwDrag.pid){ hwDrag = null; render(); } });
@@ -19159,8 +19167,8 @@
     if ((m = t('[data-hwwide]'))){ hwSize(+m.dataset.hwwide, 0); return; }
     if ((m = t('[data-hwtall]'))){ hwSize(0, +m.dataset.hwtall); return; }
     if ((m = t('[data-hwshift]'))){ hwShift(+m.dataset.hwshift); return; }
-    // A mouse has the corners. A finger, or a small screen, gets the buttons.
-    if (homeEdit && view === 'home' && (paned() || e.pointerType === 'touch') && (m = t('.hw'))){
+    // A mouse has the corners too, but the buttons say what can be done.
+    if (homeEdit && view === 'home' && (m = t('.hw'))){
       hwPick(homePick === m.dataset.hw ? null : m.dataset.hw); return;
     }
     if (t('[data-hwreset]')){
