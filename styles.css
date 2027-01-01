@@ -2613,7 +2613,6 @@
   #soft-app .gc-l b { display: block; font-size: 15.5px; font-weight: 500; line-height: 1.3; }
   #soft-app .gc-l small { display: block; font-size: 12.5px; color: var(--dim); margin-top: 3px; }
   #soft-app .gc-l small.late { color: var(--warn); }
-  #soft-app .gc-go { flex: 0 0 auto; color: var(--ghost); font-size: 20px; line-height: 1; }
   #soft-app .gc-meas {
     display: flex; justify-content: space-between; gap: 10px;
     font-size: 12.5px; color: var(--dim); margin-top: 12px;
@@ -2624,24 +2623,6 @@
     font-style: normal; font-size: 10.5px; letter-spacing: .09em; text-transform: uppercase;
     color: var(--ghost); margin-right: 8px;
   }
-
-  /* the milestone line. Dots are evenly spaced, so the labels stay readable */
-  #soft-app .gtl { position: relative; height: 12px; margin: 14px 2px 0; }
-  #soft-app .gtl-line {
-    position: absolute; top: 5px; left: 0; right: 0; height: 2px;
-    background: var(--line); border-radius: 1px;
-  }
-  #soft-app .gtl-line.on { right: auto; }
-  #soft-app .gtl-dot {
-    position: absolute; top: 0; width: 12px; height: 12px; border-radius: 50%;
-    border: 2px solid var(--ghost); background: var(--raise); box-sizing: border-box;
-  }
-  #soft-app .gtl-lbl { display: flex; justify-content: space-between; gap: 12px; margin: 4px 2px 0; }
-  #soft-app .gtl-lbl span {
-    max-width: 46%; font-size: 10.5px; color: var(--ghost);
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  }
-  #soft-app .gtl-lbl span:last-child { text-align: right; }
 
   /* the page for one goal */
   #soft-app .gp-back {
@@ -2681,7 +2662,41 @@
 
   #soft-app .mslist { display: flex; flex-direction: column; }
   #soft-app .gp-ed { flex: 0 0 auto; padding: 8px 6px; font-size: 13px; color: var(--dim); }
-  #soft-app .gp-edit { margin: 8px 0; } #soft-app .gp-edit .gform-hint { margin-bottom: 10px; }
+  #soft-app .gp-edit { margin: 8px 0; }
+  /* goals, as cards with pictures */
+  #soft-app .gwall { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 14px; margin-bottom: 16px; align-items: start; }
+  #soft-app .gwall .gcard { margin: 0; padding: 0; border: 0; border-radius: 22px; overflow: hidden; background: var(--bg); }
+  #soft-app .gwall .gcard-h { display: block; }
+  #soft-app .gc-art, #soft-app .gc-body, #soft-app .gc-l small, #soft-app .gc-l b, #soft-app .gc-bar, #soft-app .gc-bar i, #soft-app .gwall .gc-next { display: block; }
+  #soft-app .gc-art { position: relative; height: 128px; overflow: hidden; background: linear-gradient(165deg, color-mix(in srgb, var(--gc) 34%, var(--bg)), color-mix(in srgb, var(--gc) 9%, var(--bg))); }
+  #soft-app .gc-art.has { height: 172px; }
+  #soft-app .gc-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  #soft-app .gc-art .clm.thumb .clm-ridge { stroke-width: 3.5; opacity: 1; }
+  #soft-app .gc-art .clm.thumb { position: absolute; left: 20px; bottom: 0; width: calc(100% - 40px); height: 84px; }
+  #soft-app .gc-when { position: absolute; top: 12px; right: 12px; padding: 5px 12px; border-radius: 999px; background: var(--bg); color: var(--text); font-size: 12px; }
+  #soft-app .gc-when.late { color: var(--warn); }
+  #soft-app .gc-body { padding: 14px 18px 16px; }
+  #soft-app .gwall .gc-l b { font: 400 22px/1.22 var(--serif); margin-top: 2px; }
+  #soft-app .gc-bar { height: 8px; margin-top: 12px; border-radius: 99px; overflow: hidden; background: var(--line); }
+  #soft-app .gc-bar i { height: 100%; border-radius: 99px; background: var(--gc); }
+  #soft-app .gwall .gc-meas { margin-top: 8px; }
+  #soft-app .gp-hero { position: relative; display: flex; align-items: flex-end; min-height: 132px; margin-bottom: 10px; border-radius: 22px; overflow: hidden; background: linear-gradient(165deg, color-mix(in srgb, var(--gc) 36%, var(--bg)), color-mix(in srgb, var(--gc) 10%, var(--bg))); }
+  #soft-app .gp-hero.has { min-height: 236px; }
+  #soft-app .gp-hero img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  #soft-app .gp-hero .gp-ht { position: relative; width: 100%; padding: 18px 20px 16px; }
+  #soft-app .gp-hero .gp-ht h1 { font: 400 28px/1.18 var(--serif); }
+  #soft-app .gp-hero .gp-ht p { font-size: 13.5px; color: var(--text); opacity: .75; margin-top: 6px; }
+  #soft-app .gp-hero.has .gp-ht { padding-top: 56px; background: linear-gradient(transparent, rgba(20, 14, 20, .72)); }
+  #soft-app .gp-hero.has .gp-ht h1, #soft-app .gp-hero.has .gp-ht p { color: #fff; opacity: 1; }
+  #soft-app .gp-acts { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
+  #soft-app .gp-sec { margin: 0 0 14px; }
+  #soft-app .gp-sec .gform { margin: 10px 0 0; padding: 0; border: 0; background: none; }
+  #soft-app .gp-sec > .gp-add { margin-top: 12px; }
+  #soft-app .gp-sec .ml-photo { display: block; margin-top: 12px; min-height: 42px; padding: 0 18px; border: 0; border-radius: 12px; background: var(--live); color: var(--on-live); font: inherit; font-size: 14.5px; cursor: pointer; }
+  #soft-app .vb-goal { display: block; padding: 0 14px 12px; font-size: 13px; color: var(--live); text-align: left; }
+  #soft-app .airy .clm-wrap, #soft-app.airy .clm-wrap { padding: 12px 16px 14px; margin: 0 0 14px; border-radius: 22px; background: var(--bg); }
+  #soft-app.airy .gp-meas { margin: 0 0 14px; padding: 16px 18px; border-radius: 22px; background: var(--bg); }
+  #soft-app.airy .gp-why { margin: 0 4px 14px; } #soft-app .gp-edit .gform-hint { margin-bottom: 10px; }
   #soft-app .msrow {
     display: flex; align-items: center; gap: 10px;
     padding: 9px 0; border-bottom: 1px solid var(--line);
@@ -3509,7 +3524,6 @@
   @media (prefers-reduced-motion: reduce) { #soft-app .clm-flag.just { animation: none; } }
 
   /* Small, on a card. */
-  #soft-app .gcard-h .clm.thumb { width: 108px; height: 46px; flex: 0 0 auto; }
   #soft-app .clm.thumb .clm-trail { stroke-width: 4; }
   #soft-app .clm.thumb .clm-ridge { stroke-width: 2; stroke-dasharray: 4 5; }
   #soft-app .clm.thumb .clm-base { display: none; }

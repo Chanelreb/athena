@@ -89,8 +89,8 @@ ok('only once there are two', /if \(!m \|\| log\.length < 2\) return '';/.test(A
 ok('with the target drawn across', /clm-spark-t/.test(A), true);
 
 // ---- the cards ----
-ok('a card carries its mountain', /data-goalopen="'\+g\.id\+'">'\+climbHTML\(g, now, true\)\+/.test(A), true);
-ok('and the percentage in words', /sub = Math\.round\(pct \* 100\) \+ '% \\u00b7 ' \+ sub;/.test(A), true);
+ok('a card carries its mountain, unless it has a photo', /pic \? picHTML\(pic\) : climbHTML\(g, now, true\)/.test(A), true);
+ok('and the percentage in words', /'<span class="gc-meas"><span>' \+ pct \+ '%<\/span>'/.test(A), true);
 ok('the rings are gone from both', /ringHTML\(pct, col, (46|58)\)/.test(A), false);
 
 // ---- how it looks ----
@@ -102,7 +102,7 @@ ok('the cap is white', /\.clm-peak \{ fill: var\(--bg\)/.test(css), true);
 ok('a cloud is drawn, not filled', /\.clm-cloud \{ fill: var\(--bg\); stroke: var\(--ghost\)/.test(css), true);
 ok('as one path, not a pile of discs', /class="clm-cloud" transform=[^>]*d="' \+ CLOUD/.test(A), true);
 ok('reduced motion is respected', /prefers-reduced-motion: reduce\) \{ #soft-app \.clm-flag\.just \{ animation: none; \} \}/.test(css), true);
-ok('a thumbnail has a fixed width', /\.gcard-h \.clm\.thumb \{ width: 108px/.test(css), true);
+ok('a thumbnail is given a size', /\.gc-art \.clm\.thumb \{[^}]*width: calc\(100% - 40px\); height: 84px/.test(css), true);
 ok('and nothing unused is left behind', /clm-plant/.test(css), false);
 
 console.log(bad ? '\n' + bad + ' failed' : '\n55 climb tests pass');

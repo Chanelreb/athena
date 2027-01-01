@@ -47,5 +47,11 @@ ok('a number that climbs back and comes down again is cheered again', said, 2);
 // A box that is emptied loses its words, so the date is read first.
 ok('a finish date typed by hand is kept', /const by = box\('gb'\);\s*\[[^\]]*'gb'[^\]]*\]\.forEach\(clearDraft\);/.test(app) && /by:by,\s*cat:gc\.cat/.test(app), true);
 
+// ---- the photo on a goal, and the board ----
+ok('a photo a goal wears is not thrown away', /\(S\.goals \|\| \[\]\)\.some\(g => g\.pic === v\)/.test(app), true);
+ok('removing a goal lets its own photo go, once undo has had its chance', /picLet\(\(\(S\.goals \|\| \[\]\)\.find\(x => x\.id === m\.dataset\.delgoal\) \|\| \{\}\)\.pic\)/.test(app), true);
+ok('the board says which goal a photo is for', /vtLineHTML\(p\) \+ goalLinksHTML\(p\)/.test(app), true);
+ok('a photo can be given to a goal from the board', /goalChipsHTML\(p\) \+ vtPickHTML\(p\)/.test(app), true);
+
 if (bad){ console.log(bad + ' FAILED'); process.exit(1); }
 console.log(ran + ' goal tests pass');

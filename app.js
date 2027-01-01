@@ -17,7 +17,7 @@
   // KEEP IN STEP WITH version.json. The running copy compares itself against
   // that file on the server, so if the two drift the check either never fires
   // or fires forever. Both change together, every release.
-  const BUILD = '2027-01-01.4';
+  const BUILD = '2027-01-01.5';
 
   // --- Supabase client & auth ---------------------------------------------
   // The publishable key is public by design; row-level security is what keeps
@@ -5743,30 +5743,6 @@
       '<text x="'+mid+'" y="'+(mid + 4)+'" text-anchor="middle" class="gringt">'+Math.round(pct * 100)+'</text></svg>';
   }
 
-  /* The milestones as a line from here to the date. Dots sit at even spacing
-     rather than by date: with one milestone a fortnight away and the next in
-     June, true spacing squashes the near ones into an unreadable clump. */
-  function timelineHTML(g, col){
-    const ms = goalMs(g);
-    if (ms.length < 2) return '';
-    const n = ms.length;
-    const pos = i => i / (n - 1) * 100;
-    const edge = i => i === 0 ? 'translateX(0)' : i === n - 1 ? 'translateX(-100%)' : 'translateX(-50%)';
-    let lastDone = -1;
-    ms.forEach((x, i) => { if (x.doneAt) lastDone = i; });
-    let h = '<div class="gtl"><i class="gtl-line"></i>'+
-      '<i class="gtl-line on" style="width:'+(lastDone < 0 ? 0 : pos(lastDone))+'%;background:'+col+'"></i>';
-    ms.forEach((x, i) => {
-      h += '<span class="gtl-dot'+(x.doneAt ? ' on' : '')+'" style="left:'+pos(i)+'%;transform:'+edge(i)+';'+
-        (x.doneAt ? 'background:'+col+';border-color:'+col : 'border-color:'+col)+'"></span>';
-    });
-    // Only the ends are named. A label per dot collides as soon as there are
-    // four of them on a phone, and the card already says which one is next.
-    h += '</div><div class="gtl-lbl"><span>'+esc(ms[0].label)+'</span>'+
-      '<span>'+esc(ms[n - 1].label)+'</span></div>';
-    return h;
-  }
-
   /* When the goal began. Written down for new goals; for older ones the
      earliest thing that happened to it, failing that a season before its
      date, failing that a month ago. Stable across renders, which matters
@@ -6035,36 +6011,39 @@
   }
 
   function goalCardHTML(g, now){
-    const today = dayKey(now), col = catColor(g.cat);
-    const pct = goalPct(g, now), late = goalLate(g, today, now), nxt = goalNext(g, now);
-    let sub;
-    if (!g.by) sub = 'No date set';
-    else {
-      const left = daysBetween(today, g.by);
-      sub = left > 1 ? goalDate(g.by)+' · '+left+' days to go'
-          : left === 1 ? 'Tomorrow · '+goalDate(g.by)
-          : left === 0 ? 'Today is the day'
-          : 'Date passed · '+goalDate(g.by);
-    }
-    sub = Math.round(pct * 100) + '% \u00b7 ' + sub;
-    let h = '<div class="gcard'+(late ? ' late' : '')+'" style="--gc:'+col+'">'+
-      '<button class="gcard-h" data-goalopen="'+g.id+'">'+climbHTML(g, now, true)+
-      '<span class="gc-l"><b>'+esc(g.title)+'</b>'+
-      '<small'+(late ? ' class="late"' : '')+'>'+esc(sub)+'</small></span>'+
-      '<span class="gc-go" aria-hidden="true">›</span></button>';
-    const m = measureOf(g);
-    if (m) h += '<div class="gc-meas"><span>'+esc(m.label)+'</span>'+
-      '<b>'+esc(measureSay(g))+'</b></div>';
-    if (nxt) h += '<div class="gc-next"><em>Next</em>'+esc(nxt)+'</div>';
-    h += timelineHTML(g, col);
-    return h + '</div>';
+    const today = dayKey(now), col = catColor(g.cat), m = measureOf(g), pic = picOf(g.pic);
+    const pct = Math.round(goalPct(g, now) * 100), late = goalLate(g, today, now), nxt = goalNext(g, now);
+    const left = g.by ? daysBetween(today, g.by) : null;
+    const when = left == null ? '' : left > 1 ? left + ' days to go' : left === 1 ? 'Tomorrow' : left === 0 ? 'Today is the day' : 'Date passed';
+    return '<div class="gcard' + (late ? ' late' : '') + '" style="--gc:' + col + '"><button class="gcard-h" data-goalopen="' + g.id + '">' +
+      '<span class="gc-art' + (pic ? ' has' : '') + '">' + (pic ? picHTML(pic) : climbHTML(g, now, true)) +
+        (when ? '<span class="gc-when' + (late ? ' late' : '') + '">' + when + '</span>' : '') + '</span>' +
+      '<span class="gc-body"><span class="gc-l"><small>' + esc(catOf(g.cat).label) + (g.by ? ' \u00b7 ' + goalDate(g.by) : '') + '</small><b>' + esc(g.title) + '</b></span>' +
+        '<span class="gc-bar"><i style="width:' + pct + '%"></i></span>' +
+        '<span class="gc-meas"><span>' + pct + '%</span>' + (m ? '<b>' + esc(measureSay(g)) + '</b>' : '') + '</span>' +
+        (nxt ? '<span class="gc-next"><em>Next</em>' + esc(nxt) + '</span>' : '') + '</span></button></div>';
+  }
+  // The photo on a goal: one off the vision board, or one added just for it.
+  let goalPic = null;
+  function goalPicHome(){
+    const id = openGoal, find = () => (S.goals || []).find(g => g.id === id);
+    if (!id || !find()) return null;
+    // Looked up each time, as a sync can replace everything while a photo is on its way.
+    if (!goalPic || goalPic.id !== id) goalPic = { id: id, get pic(){ return (find() || {}).pic || ''; }, set pic(v){ const g = find(); if (g){ g.pic = v; save(); } } };
+    return goalPic;
+  }
+  function goalWear(gid, v){
+    const g = (S.goals || []).find(x => x.id === gid); if (!g) return;
+    const was = g.pic || '';
+    g.pic = v; if (was && was !== v) picLet(was);
+    save(); render();
   }
 
   let goalEdit = '';       // the one milestone or step being changed
   // Opens one and shuts whatever was open, forgetting anything half typed in either.
   const goalEditOpen = ref => {
     [goalEdit, ref].forEach(r => ['eml', 'emd', 'esl', 'esf', 'esd', 'est'].forEach(k => clearDraft(k + '_' + r.slice(3))));
-    goalEdit = ref;
+    goalEdit = ref; picErr = '';
   };
   const editButtons = (attr, ref) => '<div class="frow"><button class="go" ' + attr + '="' + ref + '">Save</button><button class="ghostbtn" data-gecancel>Cancel</button></div>';
   function msEditHTML(g, x){
@@ -6109,20 +6088,19 @@
       if (g) return goalPageHTML(g, now);
       openGoal = null;
     }
-    const CATOPTS = catOpts();
-    let h = wheelHTML() + '<h2>What you are building</h2>';
-    h += '<div class="dayadd" style="margin:0 0 16px"><button class="ai-btn" data-goalai>\u2726 Plan a goal with Athena</button></div>';
-    if (!(S.goals || []).length){
-      h += '<p class="park-empty">Nothing set yet. Name one thing you are building toward, give it a date, then open it and break it into milestones and small repeatable steps. Daily steps join your everyday ticks, and weekly steps land on your calendar.</p>';
-    }
-    (S.goals || []).forEach(g => { h += goalCardHTML(g, now); });
-    h += '<h2>New goal</h2><div class="gform">'+
+    const adding = goalEdit === 'add:new', all = S.goals || [];
+    let h = roomHeadHTML('Where you are headed, and how far you have come.',
+      '<div class="vb-adds"><button class="go" data-goalai>\u2726 Plan with Athena</button><button class="ghost" data-geopen="add:new">' + (adding ? 'Close' : '+ New goal') + '</button></div>');
+    if (adding) h += '<section class="hm-card gp-sec">' + hmHead('A new', 'goal') + '<div class="gform">' +
       '<input id="gt" type="text" placeholder="What are you building toward?" autocomplete="off">'+
       '<input id="gw" type="text" maxlength="200" placeholder="Why it matters, in one line" autocomplete="off">'+
-      '<div class="frow"><input id="gb" type="date" aria-label="Finish by"><select id="gc">'+CATOPTS+'</select></div>'+
+      '<div class="frow"><input id="gb" type="date" aria-label="Finish by"><select id="gc">'+catOpts()+'</select></div>'+
       measureBoxes(null)+
-      '<button class="go" data-addgoal>Add goal</button></div>';
-    return h;
+      '<button class="go" data-addgoal>Add goal</button></div></section>';
+    else if (!all.length) h += '<button class="hm-card hm-blank blush" data-geopen="add:new"><b>Nothing to climb yet.</b>' +
+      '<p>Name one thing you are building toward. Give it a picture, a date and a few small steps.</p></button>';
+    h += '<div class="gwall">' + all.map(g => goalCardHTML(g, now)).join('') + '</div>';
+    return h + wheelHTML();
   }
 
   /* A goal gets a page of its own. On a card there is room for how far along
@@ -6130,8 +6108,10 @@
   function goalPageHTML(g, now){
     const today = dayKey(now), col = catColor(g.cat), m = measureOf(g);
     const pct = goalPct(g, now), late = goalLate(g, today, now);
-    const ms = goalMs(g), steps = g.steps || [], tasks = goalTasks(g);
+    const ms = goalMs(g), steps = g.steps || [], tasks = goalTasks(g), pic = picOf(g.pic);
     const CATOPTS = catOpts(catKey(g));
+    const pill = (ref, say) => '<button class="vb-chip gp-add" data-geopen="' + ref + '">' + (goalEdit === ref ? 'Close' : say) + '</button>';
+    const sec = (title, count) => '<section class="hm-card gp-sec">' + hmHead(title, '', '', count || '');
     const DAYOPTS = [1,2,3,4,5,6,0].map(d => "<option value='"+d+"'>"+SD[d]+"</option>").join('');
 
     let when = 'No date set';
@@ -6142,9 +6122,19 @@
     }
 
     let h = '<button class="gp-back" data-goalback>‹ All goals</button>'+
-      '<div class="gp-h" style="--gc:'+col+'">'+
+      '<div class="gp-hero'+(pic ? ' has' : '')+'" style="--gc:'+col+'">'+(pic ? picHTML(pic) : '')+
       '<div class="gp-ht"><h1>'+esc(g.title)+'</h1>'+
-      '<p'+(late ? ' class="late"' : '')+'>'+esc(catOf(g.cat).label)+' · '+esc(when)+'</p></div></div>';
+      '<p'+(late ? ' class="late"' : '')+'>'+esc(catOf(g.cat).label)+' · '+esc(when)+'</p></div></div>'+
+      '<div class="gp-acts">'+pill('add:pic', pic ? 'Change the picture' : '+ Add a picture')+pill('add:goal', 'Edit goal')+'</div>';
+    if (goalEdit === 'add:pic') h += '<section class="hm-card gp-sec">' + hmHead('Its', 'picture') +
+      ownPicHTML('From your vision board, or a new one', 'goal', { pic: g.pic || '' }, 'data-goalpic') + '</section>';
+    if (goalEdit === 'add:goal') h += sec('The goal itself') + '<div class="gform">'+
+      '<input id="gt_'+g.id+'" type="text" value="'+esc(g.title)+'" autocomplete="off">'+
+      '<input id="gw_'+g.id+'" type="text" value="'+esc(g.why || '')+'" placeholder="Why it matters, in one line" autocomplete="off">'+
+      '<div class="frow"><input id="gb_'+g.id+'" type="date" value="'+esc(g.by || '')+'"><select id="gc_'+g.id+'">'+CATOPTS+'</select></div>'+
+      measureBoxes(g)+
+      '<button class="go" data-goalsave="'+g.id+'">Save changes</button></div>'+
+      '<button class="del wide" data-delgoal="'+g.id+'">Remove this goal</button></section>';
     if (g.why) h += '<p class="gp-why">'+esc(g.why)+'</p>';
     h += '<div class="clm-wrap">' + climbHTML(g, now, false) + climbNextHTML(g, now) + '</div>';
 
@@ -6168,7 +6158,7 @@
       h += '</div>';
     }
 
-    h += '<h2>Milestones</h2>';
+    h += sec('Milestones', ms.length);
     if (!ms.length) h += '<p class="park-empty">None yet. A milestone is a point you can name and tick off on the way, like "3km without walking".</p>';
     h += '<div class="mslist">' + ms.map(x => goalEdit === 'ms:' + x.id ? msEditHTML(g, x) :
       '<div class="msrow'+(x.doneAt ? ' done' : '')+(!x.doneAt && x.by && x.by < today ? ' late' : '')+'">'+
@@ -6178,14 +6168,15 @@
           (x.by ? '<em>'+esc(x.doneAt ? 'done '+goalDate(x.doneAt) : goalDate(x.by))+'</em>' : '')+'</span>'+
         '<button class="linkish gp-ed" data-geopen="ms:'+x.id+'" aria-label="Change '+esc(x.label)+'">Edit</button>'+
         '<button class="del" data-delms="'+g.id+':'+x.id+'" aria-label="Remove milestone">×</button></div>').join('') + '</div>';
-    h += '<div class="gform"><input id="ml_'+g.id+'" type="text" placeholder="A point on the way" autocomplete="off">'+
+    if (goalEdit === 'add:ms') h += '<div class="gform"><input id="ml_'+g.id+'" type="text" placeholder="A point on the way" autocomplete="off">'+
       '<div class="frow"><input id="mld_'+g.id+'" type="date">'+
       '<button class="go" data-addms="'+g.id+'">Add milestone</button></div></div>';
+    h += pill('add:ms', '+ Milestone') + '</section>';
 
-    h += '<h2>The steps</h2>';
+    h += sec('Steps', steps.length);
     if (!steps.length) h += '<p class="park-empty">No repeating steps yet. What will you do daily, weekly or monthly to get there?</p>';
     steps.forEach(st => { h += goalEdit === 'st:' + st.id ? stepEditHTML(g, st) : stepRowHTML(g, st, now, col); });
-    h += '<div class="gform">'+
+    if (goalEdit === 'add:st') h += '<div class="gform">'+
       '<input id="sl_'+g.id+'" type="text" placeholder="A step you will repeat" autocomplete="off">'+
       '<div class="frow">'+
         '<select id="sf_'+g.id+'"><option value="daily">Daily</option><option value="weekly" selected>Weekly</option><option value="monthly">Monthly</option></select>'+
@@ -6194,20 +6185,14 @@
       '</div>'+
       '<button class="go" data-addstep="'+g.id+'">Add step</button>'+
       '<small class="gform-hint">Day and time apply to weekly steps, which then appear on your calendar.</small></div>';
+    h += pill('add:st', '+ Step') + '</section>';
 
-    h += '<h2>Tasks for this</h2>';
+    h += sec('Tasks', tasks.length);
     if (!tasks.length) h += '<p class="park-empty">Nothing yet. What is the first thing to do?</p>';
     else h += '<div class="tlist">'+tasks.slice().sort(taskSorter(now)).map(tk => taskRow(tk, now, true)).join('')+'</div>';
-    h += '<div class="gform"><input id="gk_'+g.id+'" type="text" maxlength="140" placeholder="Something to do for this" autocomplete="off">'+
+    if (goalEdit === 'add:tk') h += '<div class="gform"><input id="gk_'+g.id+'" type="text" maxlength="140" placeholder="Something to do for this" autocomplete="off">'+
       '<div class="frow"><input id="gkd_'+g.id+'" type="date" aria-label="Due by"><button class="go" data-goaltask="'+g.id+'">Add task</button></div></div>';
-
-    h += '<h2>The goal itself</h2><div class="gform">'+
-      '<input id="gt_'+g.id+'" type="text" value="'+esc(g.title)+'" autocomplete="off">'+
-      '<input id="gw_'+g.id+'" type="text" value="'+esc(g.why || '')+'" placeholder="Why it matters, in one line" autocomplete="off">'+
-      '<div class="frow"><input id="gb_'+g.id+'" type="date" value="'+esc(g.by || '')+'"><select id="gc_'+g.id+'">'+CATOPTS+'</select></div>'+
-      measureBoxes(g)+
-      '<button class="go" data-goalsave="'+g.id+'">Save changes</button></div>';
-    h += '<button class="del wide" data-delgoal="'+g.id+'">Remove this goal</button>';
+    h += pill('add:tk', '+ Task') + '</section>';
     return h;
   }
 
@@ -9433,7 +9418,7 @@
   // These own the whole screen: no schedule beside them, no scratchpad, and
   // cards sitting straight on the page rather than on one big sheet.
   const AIRY = ['home', 'family', 'meals', 'vision', 'countdowns', 'travel', 'money', 'ask'];
-  const isAiry = () => AIRY.indexOf(view) >= 0 || (view === 'grow' && growMode === 'shelf');
+  const isAiry = () => AIRY.indexOf(view) >= 0 || (view === 'grow' && (growMode === 'shelf' || growMode === 'goals'));
   // On an area by way of its own heading, rather than looking across them all.
   let areaSolo = false;
   const soloArea = () => areaSolo && (S.categories || []).find(c => c.id === areaCat);
@@ -9487,7 +9472,7 @@
     const arg = cut < 0 ? '' : where.slice(cut + 1);
     // Inside a house, a door leads to that house's room or nowhere.
     if (roomIn()){ if (houseHas(houseNow(), id)) houseRoomGo(id); return; }
-    visTag = ''; moreOpen = false; openDay = null; lastAdded = null; areaSolo = false; homeEdit = false; areaSub = null; subName = null; mealAim = null; mealOpen = null; mealErr = ''; mealShift = 0; tripOpen = ''; tripDay = ''; mnShift = 0; lwPick = ''; moodAsk = false; rmAll = '';
+    visTag = ''; goalEdit = ''; moreOpen = false; openDay = null; lastAdded = null; areaSolo = false; homeEdit = false; areaSub = null; subName = null; mealAim = null; mealOpen = null; mealErr = ''; mealShift = 0; tripOpen = ''; tripDay = ''; mnShift = 0; lwPick = ''; moodAsk = false; rmAll = '';
     if (id === 'day'){
       // Walking into Today means today, not whichever Thursday was being
       // looked at the last time this room was open.
@@ -10072,7 +10057,7 @@
   // held by its own path in the photo store.
   const ownPic = v => String(v || '').indexOf('/') >= 0;
   const picOf = v => !v ? null : ownPic(v) ? { path: v, caption: '' } : visFind(v) || null;
-  const picWorn = v => ((S.family && S.family.people) || []).some(p => p.pic === v) || (S.countdowns || []).some(c => c.pic === v);
+  const picWorn = v => ((S.family && S.family.people) || []).some(p => p.pic === v) || (S.countdowns || []).some(c => c.pic === v) || (S.goals || []).some(g => g.pic === v);
   // Waits out the undo bar, and keeps the file if anything is still wearing it.
   const picLet = v => { if (ownPic(v)) picDrop(v, () => picWorn(v)); };
   function ownPicHTML(label, kind, e, attr){
@@ -10149,6 +10134,10 @@
     const chip = (t, say) => '<button class="vb-chip' + (vtSame(t, visTag) ? ' on' : '') + '" data-vfilter="' + esc(t) + '" aria-pressed="' + vtSame(t, visTag) + '">' + esc(say) + '</button>';
     return used.length ? '<div class="vb-chips vb-bar">' + chip('', 'All') + used.map(t => chip(t, t)).join('') + '</div>' : '';
   }
+  // Which goals wear this photo, and choosing one from the board's side.
+  const goalLinksHTML = p => (S.goals || []).filter(g => g.pic === p.id).map(g => '<button class="linkish vb-goal" data-gotogoal="' + g.id + '">' + esc(g.title) + ' \u203a</button>').join('');
+  const goalChipsHTML = p => (S.goals || []).length ? '<div class="fld"><span>The picture for a goal</span><div class="vb-chips">' + S.goals.map(g =>
+    '<button class="vb-chip' + (g.pic === p.id ? ' on' : '') + '" data-vgoal="' + g.id + '" aria-pressed="' + (g.pic === p.id) + '">' + esc(g.title) + '</button>').join('') + '</div></div>' : '';
   const vtLineHTML = p => (p.tags || []).length ? '<p class="vb-tags">' + p.tags.map(esc).join(' \u00b7 ') + '</p>' : '';
 
   async function visionAdd(files){
@@ -10284,7 +10273,7 @@
         (p.w || 4) + '/' + (p.h || 3) + '" aria-label="' + esc(p.caption || 'Open this photo') + '">' + picHTML(p) + '</button>') +
       '<button class="vb-fav' + (p.fav ? ' on' : '') + '" data-visfav="' + p.id + '" aria-pressed="' + !!p.fav + '" ' +
         'aria-label="' + (p.kind ? 'Keep at the front' : 'Keep on Home') + '" title="' + (p.kind ? 'Keep at the front' : 'Keep on Home') + '">' + ROOM_ICON.commitments + '</button>' +
-      (p.caption ? '<figcaption>' + esc(p.caption) + '</figcaption>' : '') + vtLineHTML(p) + '</figure>').join('') + '</div>';
+      (p.caption ? '<figcaption>' + esc(p.caption) + '</figcaption>' : '') + vtLineHTML(p) + goalLinksHTML(p) + '</figure>').join('') + '</div>';
   }
   function visionEditorHTML(){
     const p = visFind(visEdit);
@@ -10292,7 +10281,7 @@
     return '<div class="modal-back" data-visclose></div><div class="modal vb-modal">' +
       '<div class="vb-big">' + picHTML(p) + '</div>' +
       '<label class="fld"><span>What is it</span><input id="vb_cap" type="text" maxlength="80" autocomplete="off" ' +
-        'placeholder="Lisbon in April" value="' + esc(p.caption || '') + '"></label>' + vtPickHTML(p) +
+        'placeholder="Lisbon in April" value="' + esc(p.caption || '') + '"></label>' + goalChipsHTML(p) + vtPickHTML(p) +
       '<div class="modal-actions"><button class="ghost danger" data-visdel="' + p.id + '">Take it down</button>' +
         '<button class="ghost" data-visfav="' + p.id + '">' + (p.fav ? 'Off Home' : 'Keep on Home') + '</button>' +
         '<span style="flex:1"></span><button class="go" data-visclose>Done</button></div></div>';
@@ -11142,8 +11131,8 @@
      vision board, under a folder of its own. */
   let picFor = '', picBusy = '', picErr = '';
   const picHome = () => picFor === 'meal' ? mealEdit : picFor === 'shelf' ? shelfEdit : picFor === 'trip' ? tripEdit :
-    picFor === 'countdown' ? cdEdit : picFor === 'person' && famEdit && famEdit.kind === 'person' ? famEdit : null;
-  const picSync = kind => kind === 'meal' ? mealSync() : kind === 'trip' ? tripSync() : kind === 'countdown' ? cdSync() : kind === 'person' ? famSync() : shelfSync();
+    picFor === 'goal' ? goalPicHome() : picFor === 'countdown' ? cdEdit : picFor === 'person' && famEdit && famEdit.kind === 'person' ? famEdit : null;
+  const picSync = kind => kind === 'goal' ? null : kind === 'meal' ? mealSync() : kind === 'trip' ? tripSync() : kind === 'countdown' ? cdSync() : kind === 'person' ? famSync() : shelfSync();
   async function picTake(file){
     if (picFor === 'hnote') return houseShot(file);
     const kind = picFor, e = picHome(); if (!file || !e) return;
@@ -19215,7 +19204,7 @@
     if ((m = t('[data-moodmove]'))){ moodLighten(m.dataset.moodmove); return; }
     // ---- the wheel ----
     if ((m = t('[data-lwset]'))){ const p = m.dataset.lwset.split('|'); lwSet(p[0], +p[1], today); tingPlay('pip'); save(); lwTouch(); return; }
-    if ((m = t('[data-lwgoal]'))){ const x = wheel().parts.find(p => p.id === m.dataset.lwgoal), g = document.getElementById('gt'); if (g && x){ g.placeholder = 'One thing that would lift ' + x.label.toLowerCase(); g.scrollIntoView({ block: 'center', behavior: hwStill() ? 'auto' : 'smooth' }); g.focus({ preventScroll: true }); } return; }
+    if ((m = t('[data-lwgoal]'))){ const x = wheel().parts.find(p => p.id === m.dataset.lwgoal); if (x){ goalEditOpen('add:new'); render(); } const g = document.getElementById('gt'); if (g && x){ g.placeholder = 'One thing that would lift ' + x.label.toLowerCase(); g.scrollIntoView({ block: 'center', behavior: hwStill() ? 'auto' : 'smooth' }); g.focus({ preventScroll: true }); } return; }
     if ((m = t('[data-lw]'))){ lwPick = lwPick === m.dataset.lw ? '' : m.dataset.lw; lwTouch(); return; }
     if (t('[data-lwedit]')){ lwClear(); lwEdit = JSON.parse(JSON.stringify(wheel().parts)); render(); return; }
     if ((m = t('[data-lwdel]'))){ lwRead(); lwEdit.splice(+m.dataset.lwdel, 1); lwClear(); render(); return; }
@@ -19929,7 +19918,9 @@
     if ((m = t('[data-day]'))){ const d = +m.dataset.day; openDay = (openDay === d) ? null : d; render(); return; }
     if ((m = t('[data-goalopen]'))){ openGoal = m.dataset.goalopen; goalEditOpen(''); render(); return; }
     if (t('[data-goalback]')){ openGoal = null; goalEditOpen(''); render(); return; }
-    if ((m = t('[data-geopen]'))){ goalEditOpen(m.dataset.geopen); render(); return; }
+    if ((m = t('[data-geopen]'))){ goalEditOpen(goalEdit === m.dataset.geopen ? '' : m.dataset.geopen); render(); return; }
+    if ((m = t('[data-goalpic]'))){ goalWear(openGoal, m.dataset.goalpic); return; }
+    if ((m = t('[data-vgoal]'))){ const g = (S.goals || []).find(x => x.id === m.dataset.vgoal); if (g && visFind(visEdit)) goalWear(g.id, g.pic === visEdit ? '' : visEdit); return; }
     if (t('[data-gecancel]')){ goalEditOpen(''); render(); return; }
     if ((m = t('[data-mssave]'))){ goalEditSave('ms', m.dataset.mssave); return; }
     if ((m = t('[data-stsave]'))){ goalEditSave('st', m.dataset.stsave); return; }
@@ -19984,6 +19975,7 @@
       g.measure = measureFrom(val, g.measure);
       // Wrongly called done by the old sum: take the flag down.
       if (goalPct(g, now) < 0.999) delete g.summitAt;
+      goalEditOpen('');
       ['gt','gw','gb','gc','gml','gmt','gmu','gms'].forEach(k => clearDraft(k+'_'+gid));
       save(); render(); return;
     }
@@ -20063,7 +20055,7 @@
       S.goals.push({ id, title:ti.trim().slice(0,120), by:by,
         cat:gc.cat, sub:gc.sub,
         why:why, measure:measure, log:[], milestones:[], steps:[], since: today });
-      openGoal = id; save(); render(); return;
+      goalEditOpen(''); openGoal = id; save(); render(); return;
     }
     if ((m = t('[data-addstep]'))){
       const gid = m.dataset.addstep, g = S.goals.find(x=>x.id===gid); if (!g) return;
@@ -20080,7 +20072,7 @@
       save(); render(); return;
     }
     if ((m = t('[data-delstep]'))){ markUndo('Step removed'); const [gid, sid] = m.dataset.delstep.split(':'); const g = S.goals.find(x=>x.id===gid); if (g) g.steps = g.steps.filter(s=>s.id!==sid); save(); render(); return; }
-    if ((m = t('[data-delgoal]'))){ markUndo('Goal removed'); S.goals = S.goals.filter(x=>x.id!==m.dataset.delgoal); if (openGoal===m.dataset.delgoal) openGoal=null; save(); render(); return; }
+    if ((m = t('[data-delgoal]'))){ markUndo('Goal removed'); goalEditOpen(''); picLet(((S.goals || []).find(x => x.id === m.dataset.delgoal) || {}).pic); S.goals = S.goals.filter(x=>x.id!==m.dataset.delgoal); if (openGoal===m.dataset.delgoal) openGoal=null; save(); render(); return; }
 
     if (t('[data-park]')){ const i = document.getElementById('sk'); const v = i && i.value.trim(); if (!v){ if (i) i.focus(); return; } S.parked.push({ t:v.slice(0,200), at:dayKey(clock()) }); clearDraft('sk'); save(); render(); const j = document.getElementById('sk'); if (j) j.focus(); return; }
     // Opening a block's detail. An explicit empty string means "closed", which

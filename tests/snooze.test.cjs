@@ -131,7 +131,7 @@ ok('nobody is given any to start with', /subs\s*:\s*\[/.test(app.replace(/\/\*[\
 S.vision = [{ id: 'a', path: 'p', createdAt: '1' }, { id: 'b', kind: 'quote', text: 'x', fav: true, createdAt: '2' }, { id: 'c', path: 'q', createdAt: '3' }];
 ok('a picture is only ever a picture', w.visFront(9).map(p => p.id), ['c', 'a']);
 ok('the wall has everything, favourites first', w.visSort(w.visAll()).map(p => p.id), ['b', 'c', 'a']);
-ok('both picture pickers ask for pictures', [/const pics = roomIn\(\) \? \[\] : visPics\(\), own = ownPic/.test(app), (app.match(/ownPicHTML\('[A-Z]/g) || []).length], [true, 2]);
+ok('every picture picker asks for pictures', [/const pics = roomIn\(\) \? \[\] : visPics\(\), own = ownPic/.test(app), (app.match(/ownPicHTML\('[A-Z]/g) || []).length], [true, 3]);
 ok('taking words down leaves the photo store alone', /if \(!p\.path\) return;/.test(app));
 ok('what is typed is always escaped', /'<span class="vb-t">' \+ esc\(p\.text \|\| ''\)/.test(app) && /<cite>' \+ esc\(p\.by\)/.test(app));
 
